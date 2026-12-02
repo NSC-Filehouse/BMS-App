@@ -806,7 +806,7 @@ export default function CustomersList({ supplierOnly = false }) {
           {items.map((row) => {
             const id = row?.kd_KdNR;
             const name = getCustomerDisplayName(row);
-            const customerLocation = supplierOnly ? '' : formatCustomerLocation(row);
+            const customerLocation = formatCustomerLocation(row);
             const isSelected = selectedCustomer?.id && String(selectedCustomer.id) === String(id);
             const appCreation = row?.appCreation;
             const rollbackState = String(appCreation?.rollbackStatus || '').toLowerCase();
