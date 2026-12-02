@@ -116,7 +116,12 @@ export default function OrderCart() {
       navigateToReturn(navigate, location.state.shoppingReturnTo, '/customers');
       return;
     }
-    if (location.state?.fromVl || location.state?.returnTo?.pathname === '/vl') {
+    const returnTo = location.state?.returnTo;
+    if (returnTo?.pathname?.startsWith('/vl-new/positions/')) {
+      navigateToReturn(navigate, returnTo.state?.returnTo, '/vl-new');
+      return;
+    }
+    if (location.state?.fromVl || ['/vl', '/vl-new'].includes(returnTo?.pathname)) {
       handleBack();
       return;
     }

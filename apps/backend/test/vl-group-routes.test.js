@@ -36,6 +36,9 @@ require.cache[require.resolve('../src/db/temp-order-planning')] = { exports: {
     ...key, amountInKg: companyId === 3 ? 5 : 8, ownerShortCode: 'NSC',
   })), 'NSC'),
 } };
+require.cache[require.resolve('../src/options/read')] = { exports: {
+  loadOffers: async () => [{ id: 1, sourceMandantId: 3, positions: [{ id: 2, plastic: 'PP', articleName: 'Test option' }] }],
+} };
 const router = require('../src/routes/products.routes');
 const pilot = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
 const employee = { shortCode: 'DRE', userId: 'employee', mainCompanyId: 3, active: true };
@@ -46,9 +49,26 @@ function request(path, query = {}, identity = pilot, method = 'get', body = {}) 
   return new Promise((resolve, reject) => {
     const req = { query, params: { id: 'Shared PP||Warehouse||10-01-26-001-01||PP||Copo' }, body, userIdentity: identity, mandant: 'Frupack', database: databases[0] };
     const res = { status: () => res, json: resolve };
-    route.stack.at(-1).handle(req, res, reject);
+    const runHandler = () => route.stack.at(-1).handle(req, res, reject);
+    if (path.endsWith('/entries')) {
+      route.stack.at(-2).handle(req, res, (error) => error ? reject(error) : runHandler());
+    } else runHandler();
   });
 }
+
+test('only NSC can load the redesigned VL and its data matches the existing pilot list', async () => {
+  reset();
+  const otherPilot = { shortCode: 'MFR', personNumber: 130, userId: 'm.frank', active: true };
+  const query = { vlScope: 'frupack-group', pageSize: 10 };
+  await assert.rejects(request('/vl-new/entries', query, otherPilot), { status: 403 });
+  await assert.rejects(request('/vl-new/entries', query, { ...pilot, active: false }), { status: 403 });
+  assert.equal(queries.length, 0);
+  const classic = await request('/vl/entries', query, otherPilot);
+  const redesigned = await request('/vl-new/entries', query, pilot);
+  assert.deepEqual(redesigned, classic);
+  assert.equal(redesigned.meta.optionPositions, 1);
+  assert.equal(redesigned.data.filter((item) => item.kind === 'stock').length, 2);
+});
 
 test('both list routes reject other companies and inactive Frupack employees before any tenant query', async () => {
   reset();

@@ -16,12 +16,13 @@ import {
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { navigateToReturn } from '../utils/navigation.js';
 import { getSelectedCustomer } from '../utils/customerSelection.js';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
+import { PositionDetailHeader, PositionDetailRow } from '../components/PositionDetail.jsx';
 
 function tomorrow() {
   const d = new Date();
@@ -35,7 +36,7 @@ function getAvailableAmount(product) {
   return Math.max(Number(product?.amount || 0) - Number(product?.reserved || 0), 0);
 }
 
-export default function OrderCreate() {
+export default function OrderCreate({ redesigned = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
@@ -69,9 +70,9 @@ export default function OrderCreate() {
     setForm((prev) => ({
       ...prev,
       beNumber: String(source.beNumber || '').trim(),
-      warehouseId: String(source.storageId || source.warehouse || '').trim(),
+      warehouseId: String(source.storageId || (redesigned ? '' : source.warehouse) || '').trim(),
     }));
-  }, [location.state]);
+  }, [location.state, redesigned]);
 
   const availableAmount = React.useMemo(() => {
     if (!selectedProduct) return null;
@@ -79,6 +80,7 @@ export default function OrderCreate() {
   }, [selectedProduct]);
 
   React.useEffect(() => {
+    if (redesigned) return;
     const h = setTimeout(async () => {
       const q = productQuery.trim();
       if (!q) {
@@ -96,7 +98,7 @@ export default function OrderCreate() {
       }
     }, 300);
     return () => clearTimeout(h);
-  }, [productQuery]);
+  }, [productQuery, redesigned]);
 
   const onChooseProduct = (product) => {
     setSelectedProduct(product);
@@ -169,20 +171,20 @@ export default function OrderCreate() {
       replace: true,
       state: {
         afterSelect: {
-          to: '/orders/new',
+          to: location.pathname,
           state: location.state || null,
         },
       },
     });
-  }, [location.state, navigate]);
+  }, [location.pathname, location.state, navigate]);
 
   const handleBack = React.useCallback(() => {
     if (location.state?.returnTo?.pathname) {
       navigateToReturn(navigate, location.state.returnTo, '/orders');
       return;
     }
-    if (location.state?.fromVl) {
-      navigate('/vl', {
+    if (redesigned || location.state?.fromVl) {
+      navigate(redesigned ? '/vl-new' : '/vl', {
         replace: true,
         state: location.state?.vlReturnState
           ? { vlReturnState: location.state.vlReturnState }
@@ -191,41 +193,52 @@ export default function OrderCreate() {
       return;
     }
     navigate('/orders', { replace: true });
-  }, [location.state, navigate]);
+  }, [location.state, navigate, redesigned]);
+
+  if (redesigned && !location.state?.source) return <Navigate to="/vl-new" replace />;
 
   return (
     <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', overflowX: 'hidden' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, minWidth: 0 }}>
+      {redesigned ? <PositionDetailHeader title={t('reservation_create_title')} onBack={handleBack} backDisabled={saving} sx={{ mb: 1.5 }} /> : <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, minWidth: 0 }}>
         <DisclosureBackButton aria-label="back" onClick={handleBack}>
           <ArrowBackIcon />
         </DisclosureBackButton>
         <Typography variant="h5" sx={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{t('reservation_create_title')}</Typography>
-      </Box>
+      </Box>}
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {success && <Alert severity="success" sx={{ mb: 2 }}>{success}</Alert>}
 
-      <Card sx={{ width: '100%', minWidth: 0 }}>
-        <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <Autocomplete
-            options={productOptions}
-            value={selectedProduct}
-            loading={loading}
-            getOptionLabel={(opt) => String(opt?.article || '')}
-            onChange={(e, value) => onChooseProduct(value)}
-            inputValue={productQuery}
-            onInputChange={(e, value) => setProductQuery(value)}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label={t('product_select')}
-                fullWidth
-              />
-            )}
-          />
+      {redesigned && selectedProduct && <Card sx={{ mb: 1.5 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{selectedProduct.article || form.beNumber}</Typography>
+          <PositionDetailRow label={t('product_be_number')} value={form.beNumber} />
+          <PositionDetailRow label={t('product_warehouse')} value={selectedProduct.warehouse} />
+        </CardContent>
+      </Card>}
 
-          <TextField label={t('product_be_number')} value={form.beNumber} fullWidth disabled />
-          <TextField label={t('product_storage_id')} value={form.warehouseId} fullWidth disabled />
+      <Card sx={{ width: '100%', minWidth: 0 }}>
+        <CardContent sx={{ display: redesigned ? 'grid' : 'flex', flexDirection: 'column', gap: redesigned ? 1 : 2, minWidth: 0 }}>
+          {!redesigned && <>
+            <Autocomplete
+              options={productOptions}
+              value={selectedProduct}
+              loading={loading}
+              getOptionLabel={(opt) => String(opt?.article || '')}
+              onChange={(e, value) => onChooseProduct(value)}
+              inputValue={productQuery}
+              onInputChange={(e, value) => setProductQuery(value)}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label={t('product_select')}
+                  fullWidth
+                />
+              )}
+            />
+            <TextField label={t('product_be_number')} value={form.beNumber} fullWidth disabled />
+            <TextField label={t('product_storage_id')} value={form.warehouseId} fullWidth disabled />
+          </>}
 
           <TextField
             type="number"
@@ -233,6 +246,8 @@ export default function OrderCreate() {
             value={form.amount}
             onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
             fullWidth
+            required={redesigned}
+            size={redesigned ? 'small' : 'medium'}
             helperText={availableAmount !== null ? `${t('product_available_now')}: ${availableAmount} ${selectedProduct?.unit || ''}` : ''}
           />
           <TextField
@@ -242,6 +257,8 @@ export default function OrderCreate() {
             onChange={(e) => setForm((p) => ({ ...p, reservationEndDate: e.target.value }))}
             InputLabelProps={{ shrink: true }}
             fullWidth
+            required={redesigned}
+            size={redesigned ? 'small' : 'medium'}
           />
           <TextField
             multiline
@@ -250,6 +267,7 @@ export default function OrderCreate() {
             value={form.comment}
             onChange={(e) => setForm((p) => ({ ...p, comment: e.target.value }))}
             fullWidth
+            size={redesigned ? 'small' : 'medium'}
           />
 
           <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>

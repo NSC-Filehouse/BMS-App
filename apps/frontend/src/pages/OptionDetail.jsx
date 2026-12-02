@@ -1,13 +1,12 @@
 import React from 'react';
-import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, Tooltip, Typography } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckIcon from '@mui/icons-material/Check';
 import PhoneIcon from '@mui/icons-material/Phone';
 import OptionOfferCustomers from '../components/OptionOfferCustomers.jsx';
 import OptionPurchaseControls from '../components/OptionPurchaseControls.jsx';
 import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import OptionSourceDocuments from '../components/OptionSourceDocuments.jsx';
+import { PositionDetailHeader, PositionDetailRow as InfoRow } from '../components/PositionDetail.jsx';
 import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
@@ -17,14 +16,6 @@ import { getMandant } from '../utils/mandant.js';
 import { TEMP_ORDER_STATUS } from '../utils/tempOrderStatus.js';
 import { createPurchaseLineId } from '../utils/purchaseCart.js';
 import { hasRecordedOffer, optionDate, optionNumber, optionPrice, optionQuantity, optionMfi, optionPackagingLayout, optionPositionTitle, optionPositionPath, optionDeliveryTerm } from '../utils/optionDisplay.js';
-
-function InfoRow({ label, value }) {
-  if (value === null || value === undefined || value === '') return null;
-  return <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.5fr)', alignItems: 'start', columnGap: 1.5, py: 0.7, minWidth: 0 }}>
-    <Typography variant="body2" color="text.secondary">{label}</Typography>
-    <Typography component="div" variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{value}</Typography>
-  </Box>;
-}
 
 const commitmentLabels = {
   [TEMP_ORDER_STATUS.DRAFT]: 'option_purchase_amount_draft',
@@ -167,11 +158,10 @@ export default function OptionDetail() {
   }
 
   return <Box sx={{ width: '100%', maxWidth: 900, minWidth: 0, mx: 'auto' }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-      <DisclosureBackButton onClick={() => navigateToReturn(navigate, location.state?.returnTo, '/options')} aria-label={t('back_label')}><ArrowBackIcon /></DisclosureBackButton>
-      <Typography variant="h5">{t('option_detail_title')}</Typography>
-      {offer && !offer.actionsReadOnly && <Button color="error" disabled={deleting} onClick={()=>setDeleteConfirm(true)} sx={{ ml: 'auto' }}>{t('option_delete')}</Button>}
-    </Box>
+    <PositionDetailHeader title={t('option_detail_title')} sx={{ mb: 1.5 }}
+      onBack={() => navigateToReturn(navigate, location.state?.returnTo, '/options')}
+      actions={offer && !offer.actionsReadOnly && <Button color="error" disabled={deleting} onClick={()=>setDeleteConfirm(true)}>{t('option_delete')}</Button>}
+    />
     {loading && <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>}
     {error && <Alert severity="error">{error}</Alert>}
     {orderStartError && <Alert severity="error">{orderStartError}</Alert>}

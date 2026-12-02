@@ -233,6 +233,7 @@ export default function Layout() {
       <Divider />
       <List>
         <NavItem to="/vl" label={t('vl_title')} onClick={closeDrawer} />
+        {features.vlRedesign && <NavItem to="/vl-new" label={t('vl_new_title')} onClick={closeDrawer} />}
         <NavItem to="/timeline" label={t('timeline_title')} onClick={closeDrawer} />
         <NavItem to="/customers" label={t('customers_title')} onClick={closeDrawer} />
         <NavItem to="/suppliers" label={t('suppliers_title')} onClick={closeDrawer} />

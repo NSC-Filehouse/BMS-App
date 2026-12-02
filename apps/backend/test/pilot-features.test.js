@@ -7,7 +7,8 @@ test('pilot features belong to the three verified employee identities', () => {
     ['AKI', 1, 'Kimaz'], ['MFR', 130, 'M.Frank'], ['NSC', 227, 'n.schroeder'],
   ]) {
     assert.deepEqual(pilotFeaturesForIdentity({ shortCode, personNumber, userId, active: true }), {
-      offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionsVlPreview: true, forecast: true, frupackGroupVl: true,
+      offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionsVlPreview: true,
+      vlRedesign: shortCode === 'NSC', forecast: true, frupackGroupVl: true,
     });
   }
 });
@@ -21,7 +22,7 @@ test('PBO and KMU can place purchases and see the same pilot sections as AKI', (
   assert.deepEqual(pilotFeaturesForIdentity(pbo), { ...expected, offerToOrder: false, linkedProcurement: false });
   assert.deepEqual(pilotFeaturesForIdentity(pbo, { readOnly: false }), {
     offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: true, options: true,
-    optionsVlPreview: false, forecast: false, frupackGroupVl: true,
+    optionsVlPreview: false, vlRedesign: false, forecast: false, frupackGroupVl: true,
   });
   assert.deepEqual(pilotFeaturesForIdentity(kmu, { readOnly: false }), {
     ...expected, optionsVlPreview: false, forecast: false,
@@ -35,6 +36,7 @@ test('a matching short code alone never opens pilot features', () => {
     { shortCode: 'NSC', personNumber: 228, userId: 'n.schroeder', active: true },
     { shortCode: 'NSC', personNumber: 227, userId: 'other', active: true },
     { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: false },
+    { shortCode: 'OTHER', personNumber: 227, userId: 'n.schroeder', active: true },
     { shortCode: 'PBO', personNumber: 81, userId: 'other', active: true },
     { shortCode: 'PBO', personNumber: 82, userId: 'bohmbach', active: true },
     { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: false },
@@ -44,7 +46,8 @@ test('a matching short code alone never opens pilot features', () => {
     null,
   ]) {
     assert.deepEqual(pilotFeaturesForIdentity(identity), {
-      offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, optionsVlPreview: false, forecast: false, frupackGroupVl: false,
+      offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, optionsVlPreview: false,
+      vlRedesign: false, forecast: false, frupackGroupVl: false,
     });
   }
 });
@@ -52,7 +55,8 @@ test('a matching short code alone never opens pilot features', () => {
 test('active employees of every Frupack company receive group VL without other pilot features', () => {
   for (const mainCompanyId of [3, 10, 11, 12, 19]) {
     assert.deepEqual(pilotFeaturesForIdentity({ mainCompanyId, shortCode: 'TST', active: true }), {
-      offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, optionsVlPreview: false, forecast: false, frupackGroupVl: true,
+      offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, optionsVlPreview: false,
+      vlRedesign: false, forecast: false, frupackGroupVl: true,
     });
     assert.equal(pilotFeaturesForIdentity({ mainCompanyId, active: false }).frupackGroupVl, false);
   }

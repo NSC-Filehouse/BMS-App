@@ -1,6 +1,7 @@
 const express = require('express');
 const { asyncHandler, createHttpError, sendEnvelope, parseListParams } = require('../utils');
 const { requireMandant, requireMandantRead } = require('../middlewares/mandant.middleware');
+const { requirePilotFeature } = require('../middlewares/pilot-feature.middleware');
 const { runSQLQueryAccess } = require('../db/access');
 const { getDatabaseConnectionForIdentityById, getDatabaseConnectionForCompanyId } = require('../db/databases');
 const {
@@ -338,8 +339,8 @@ async function sendFrupackGroupVl(req, res, grouped) {
   });
 }
 
-// Pilot-only union: stocks retain their product actions; options are informational entries.
-router.get('/vl/entries', requireMandant, require('../middlewares/pilot-feature.middleware').requirePilotFeature('optionsVlPreview'), asyncHandler(async (req, res) => {
+// Stocks and options share the same search, sort and pagination in both VL views.
+const loadVlEntries = asyncHandler(async (req, res) => {
   const { loadOffers } = require('../options/read');
   const { buildOptionEntries } = require('../options/vl-preview');
   const scope = getVlScope(req.query);
@@ -382,7 +383,10 @@ router.get('/vl/entries', requireMandant, require('../middlewares/pilot-feature.
       optionsPreview: true, includeExpired: false, search: searchMetadata(search),
       optionPositions: all.filter(item => item.kind === 'option').length,
       viewMandants: databases.map(database => ({ id: database.firmaId, name: database.name })) }, error: null });
-}));
+});
+
+router.get('/vl/entries', requireMandant, requirePilotFeature('optionsVlPreview'), loadVlEntries);
+router.get('/vl-new/entries', requireMandant, requirePilotFeature('vlRedesign'), loadVlEntries);
 
 router.get('/products', requireMandant, asyncHandler(async (req, res) => {
   if (getVlScope(req.query)) return sendFrupackGroupVl(req, res, false);

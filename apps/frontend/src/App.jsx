@@ -115,6 +115,9 @@ function AppRoutes() {
             </MandantGuard>
           }
         />
+        <Route path="/vl-new" element={<FeatureGuard feature="vlRedesign"><MandantGuard><VlList key="vl-new" redesigned /></MandantGuard></FeatureGuard>} />
+        <Route path="/vl-new/positions/:id" element={<FeatureGuard feature="vlRedesign"><MandantGuard><ProductDetail redesigned /></MandantGuard></FeatureGuard>} />
+        <Route path="/vl-new/reserve" element={<FeatureGuard feature="vlRedesign"><MandantGuard><OrderCreate redesigned /></MandantGuard></FeatureGuard>} />
         <Route
           path="/timeline"
           element={

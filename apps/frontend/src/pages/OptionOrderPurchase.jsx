@@ -1,10 +1,9 @@
 import React from 'react';
 import { Alert, Autocomplete, Box, Card, CardContent, Checkbox, CircularProgress, FormControlLabel, IconButton, MenuItem, TextField, Typography } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
-import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
+import { PositionDetailHeader } from '../components/PositionDetail.jsx';
 import { PurchaseOptionArticleNames } from '../components/PurchaseOrderSummary.jsx';
 import PurchaseOrderEditor from '../components/PurchaseOrderEditor.jsx';
 import { useI18n } from '../utils/i18n.jsx';
@@ -203,13 +202,11 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
     /> : null;
 
   return <Box sx={{ maxWidth: 900, mx: 'auto', width: '100%', minWidth: 0, display: 'grid', gap: 1.5 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <DisclosureBackButton onClick={back} disabled={saving || locked} aria-label={t('back_label')}><ArrowBackIcon /></DisclosureBackButton>
-      <Typography variant="h5" sx={{ flex: 1 }}>{t(base ? 'purchase_option_title' : offerPosition
-        ? 'procurement_offer_purchase_title' : 'procurement_purchase_title')}</Typography>
-      <IconButton disabled={!supplier || !availability || saving || locked} onClick={() => attachmentInputRef.current?.click()}
-        aria-label={t('temp_order_attachment_add')}><AttachFileIcon /></IconButton>
-    </Box>
+    <PositionDetailHeader onBack={back} backDisabled={saving || locked}
+      title={t(base ? 'purchase_option_title' : offerPosition ? 'procurement_offer_purchase_title' : 'procurement_purchase_title')}
+      actions={<IconButton disabled={!supplier || !availability || saving || locked} onClick={() => attachmentInputRef.current?.click()}
+        aria-label={t('temp_order_attachment_add')}><AttachFileIcon /></IconButton>}
+    />
     {base && <PurchaseOptionArticleNames positions={[{ optionId: option.optionId,
       article: state.supplierArticleName || availability?.sourceArticleName || option.article, masterArticleName: option.article }]} />}
     <Alert severity="info">{t((offerPosition?.candidates?.length || stockLots.length)

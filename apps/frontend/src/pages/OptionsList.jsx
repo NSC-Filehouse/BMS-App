@@ -1,12 +1,12 @@
 import React from 'react';
 import { Alert, Box, CircularProgress, FormControlLabel, InputAdornment, Radio, RadioGroup, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { createReturnTo } from '../utils/navigation.js';
-import { optionDate, optionPrice, optionQuantity, optionPositionTitle, optionCategory, optionPositionPath, optionPackaging, optionDeliveryTerm } from '../utils/optionDisplay.js';
+import OptionPositionListCard from '../components/OptionPositionListCard.jsx';
+import { optionDate, optionCategory, optionPositionPath } from '../utils/optionDisplay.js';
 import { useOptionValidityRefresh } from '../utils/useOptionValidityRefresh.js';
 
 export default function OptionsList() {
@@ -76,38 +76,14 @@ export default function OptionsList() {
               {listView === 'received' ? (optionDate(key) || t('options_list_received_unknown')) : key}
             </Typography>
             {entries.map(({ offer, position }) => (
-              <Box
+              <OptionPositionListCard
                 key={`${offer.id}-${position.id}`}
-                role="button" tabIndex={0}
-                onClick={() => navigate(optionPositionPath(offer.id,position.id), { state: { returnTo: createReturnTo(location) } })}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    navigate(optionPositionPath(offer.id,position.id), { state: { returnTo: createReturnTo(location) } });
-                  }
-                }}
-                sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.8, mb: 0.4,
-                  border: '1px solid', borderColor: 'divider', borderRadius: 1,
-                  bgcolor: 'background.paper', cursor: 'pointer', minWidth: 0,
-                  '&:hover': { bgcolor: 'action.hover' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}
-              >
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                    <Box component="span" sx={{ fontWeight: 600 }}>{optionPositionTitle(position)}</Box>
-                    {offer.isDemo && <Box component="span" sx={{ color: 'warning.dark', fontWeight: 600 }}> · {t('option_demo')}</Box>}
-                  </Typography>
-                  {position.singleCandidateName && <Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>{position.singleCandidateName}</Typography>}
-                  <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{t('option_from')}: {offer.supplierName}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
-                    {[optionQuantity(position, t), optionPrice(position, t), optionPackaging(position, lang),
-                      position.mfiTestCondition?`${lang==='en'?'Test method':'Messmethode'}: ${position.mfiTestCondition}`:null,
-                      position.deliveryTermDisplay ?? optionDeliveryTerm(offer.incoterm, offer.loadingLocation),
-                      `${t('option_valid_until')} ${optionDate(position.validUntil || offer.validUntil)}`]
-                      .filter(Boolean).join(' · ')}
-                  </Typography>
-                </Box>
-                <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
-              </Box>
+                offer={offer}
+                position={position}
+                onOpen={() => navigate(optionPositionPath(offer.id, position.id), { state: { returnTo: createReturnTo(location) } })}
+                t={t}
+                lang={lang}
+              />
             ))}
           </Box>
         ))}

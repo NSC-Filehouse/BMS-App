@@ -22,13 +22,14 @@ import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
-import { navigateToReturn } from '../utils/navigation.js';
+import { createReturnTo, navigateToReturn } from '../utils/navigation.js';
 import { addProductsToOrderCart } from '../utils/orderCartProducts.js';
 import { getSelectedCustomer, setSelectedCustomer } from '../utils/customerSelection.js';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
 import TempPlanningHint from '../components/TempPlanningHint.jsx';
 import { getMandant } from '../utils/mandant.js';
 import ProductOfferCustomers from '../components/ProductOfferCustomers.jsx';
+import { PositionDetailHeader, PositionDetailRow } from '../components/PositionDetail.jsx';
 import { buildProductSourceQuery } from '../utils/vlScope.js';
 
 function formatPrice(value) {
@@ -45,6 +46,12 @@ function formatDateDe(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleDateString('de-DE');
+}
+
+function productReturnTo(location) {
+  const state = { ...location.state };
+  delete state.pendingCustomerAction;
+  return createReturnTo(location, state);
 }
 
 function InfoRow({ label, value, valueColor }) {
@@ -85,16 +92,70 @@ function InfoRow({ label, value, valueColor }) {
   );
 }
 
-export default function ProductDetail({ modal = false }) {
+function VlPositionDetails({ item, availableAmount, readOnly, cartAdding, wpzLink, onAction, onEmployeeClick, t }) {
+  const quantity = (amount) => amount == null ? null : `${Number(amount).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${item.unit || 'kg'}`;
+  const hasReservation = Number(item.reserved) > 0;
+  return <>
+    <Card>
+      <CardContent>
+        <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{item.article || item.beNumber}</Typography>
+        <Typography variant="h6" sx={{ my: 1 }}>{t('product_price')} {formatPrice(item.acquisitionPrice)}</Typography>
+        <PositionDetailRow label={t('vl_mandant_label')} value={item.sourceMandantName} />
+        <PositionDetailRow label={t('product_be_number')} value={item.beNumber} />
+        <PositionDetailRow label={t('product_category')} value={item.category} />
+        <PositionDetailRow label={t('product_vl_remark')} value={item.about} />
+        {!readOnly && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
+          <Button variant="contained" startIcon={<ShoppingCartIcon />}
+            onClick={() => onAction('cart')} disabled={cartAdding || !(availableAmount > 0)}>
+            {t('cart_add')}
+          </Button>
+          <Button variant="outlined" onClick={() => onAction('reserve')}>{t('product_reserve_submit')}</Button>
+        </Box>}
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent>
+        <Typography variant="subtitle1" fontWeight={600}>{t('vl_stock_details')}</Typography>
+        <PositionDetailRow label={t('product_available_now')} value={quantity(availableAmount)} />
+        <PositionDetailRow label={t('product_amount')} value={quantity(item.amount)} />
+        <PositionDetailRow label={t('product_warehouse')} value={item.warehouse} />
+        <PositionDetailRow label={t('product_description')} value={item.description} />
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent>
+        <Typography variant="subtitle1" fontWeight={600}>{t('vl_stock_quality')}</Typography>
+        <PositionDetailRow label={t('product_mfi')} value={item.mfi} />
+        <PositionDetailRow label={t('product_mfi_measured')} value={item.mfiMeasured} />
+        <PositionDetailRow label={t('product_mfi_method')} value={item.mfiTestMethod} />
+        <PositionDetailRow label={t('wpz_label')} value={wpzLink} />
+      </CardContent>
+    </Card>
+    {(hasReservation || item.tempPlannedBy?.length > 0) && <Card>
+      <CardContent>
+        <Typography variant="subtitle1" fontWeight={600}>{t('vl_reservation_details')}</Typography>
+        {hasReservation && <>
+          <PositionDetailRow label={t('product_reserved')} value={quantity(item.reserved)} />
+          <PositionDetailRow label={t('product_reserved_by')} value={item.reservedBy} />
+          <PositionDetailRow label={t('product_reserved_until')} value={formatDateDe(item.reservedUntil)} />
+        </>}
+        <TempPlanningHint item={item} onEmployeeClick={onEmployeeClick} t={t} />
+      </CardContent>
+    </Card>}
+  </>;
+}
+
+export default function ProductDetail({ modal = false, redesigned = false }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
-  const vlMandantId = String(location.state?.vlMandantId || '').trim();
-  const sourceQuery = buildProductSourceQuery(vlMandantId, location.state?.vlScope);
+  const source = redesigned ? Object.fromEntries(new URLSearchParams(location.search)) : location.state;
+  const vlMandantId = String(source?.vlMandantId || '').trim();
+  const sourceQuery = buildProductSourceQuery(vlMandantId, source?.vlScope);
 
   const stockParams = new URLSearchParams(sourceQuery);
-  if (location.state?.stockStorageId != null) stockParams.set('stockStorageId', location.state.stockStorageId);
+  if (source?.stockStorageId != null) stockParams.set('stockStorageId', source.stockStorageId);
   const stockQuery = stockParams.size ? `?${stockParams}` : '';
   const [item, setItem] = React.useState(null);
   const readOnlyVl = Boolean(location.state?.vlReadOnly)
@@ -146,6 +207,10 @@ export default function ProductDetail({ modal = false }) {
       setReserveInfo(msg);
       return;
     }
+    if (redesigned) {
+      navigate('/vl-new/reserve', { state: { source: item, vlMandantId, returnTo: productReturnTo(location) } });
+      return;
+    }
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     setReserveDate(tomorrow.toISOString().slice(0, 10));
@@ -154,7 +219,7 @@ export default function ProductDetail({ modal = false }) {
     setReserveInfo('');
     setReserveError('');
     setReserveOpen(true);
-  }, [isAlreadyReserved, readOnlyVl, reservedBy, t]);
+  }, [isAlreadyReserved, item, location, navigate, readOnlyVl, redesigned, reservedBy, t, vlMandantId]);
 
   const addProductToCart = React.useCallback(async () => {
     if (readOnlyVl) return;
@@ -171,13 +236,18 @@ export default function ProductDetail({ modal = false }) {
         wpzOriginal: wpzId ? true : null,
         wpzComment: 'Original verwenden',
       }], { vlMandantId });
-      setCartSuccess(t('cart_added'));
+      if (redesigned) {
+        const returnTo = productReturnTo(location);
+        navigate('/order-cart', { state: {
+          fromVl: true, returnTo, shoppingReturnTo: location.state?.returnTo || { pathname: '/vl-new' },
+        } });
+      } else setCartSuccess(t('cart_added'));
     } catch (e) {
       setCartError(e?.message || t('loading_error'));
     } finally {
       setCartAdding(false);
     }
-  }, [availableAmount, item, readOnlyVl, t, vlMandantId, wpzId]);
+  }, [availableAmount, item, location, navigate, readOnlyVl, redesigned, t, vlMandantId, wpzId]);
 
   const requestProductAction = React.useCallback((action) => {
     if (readOnlyVl) return;
@@ -217,7 +287,7 @@ export default function ProductDetail({ modal = false }) {
       replace: true,
       state: {
         afterSelect: {
-          to: location.pathname,
+          to: redesigned ? `${location.pathname}${location.search}` : location.pathname,
           state: {
             ...(location.state || {}),
             pendingCustomerAction,
@@ -225,7 +295,7 @@ export default function ProductDetail({ modal = false }) {
         },
       },
     });
-  }, [location.pathname, location.state, navigate, pendingCustomerAction]);
+  }, [location.pathname, location.search, location.state, navigate, pendingCustomerAction, redesigned]);
 
   React.useEffect(() => {
     let alive = true;
@@ -283,7 +353,7 @@ export default function ProductDetail({ modal = false }) {
 
     const nextState = { ...(location.state || {}) };
     delete nextState.pendingCustomerAction;
-    navigate(location.pathname, {
+    navigate(redesigned ? `${location.pathname}${location.search}` : location.pathname, {
       replace: true,
       state: Object.keys(nextState).length ? nextState : null,
     });
@@ -293,11 +363,11 @@ export default function ProductDetail({ modal = false }) {
     } else if (action === 'cart') {
       void addProductToCart();
     }
-  }, [addProductToCart, item, location.pathname, location.state, navigate, openReserveDialog, readOnlyVl]);
+  }, [addProductToCart, item, location.pathname, location.search, location.state, navigate, openReserveDialog, readOnlyVl, redesigned]);
 
   const handleBack = React.useCallback(() => {
-    if (location.state?.returnTo?.pathname) {
-      navigateToReturn(navigate, location.state.returnTo, '/products');
+    if (redesigned || location.state?.returnTo?.pathname) {
+      navigateToReturn(navigate, location.state?.returnTo, redesigned ? '/vl-new' : '/products');
       return;
     }
     const fromVl = Boolean(location.state?.fromVl);
@@ -316,7 +386,12 @@ export default function ProductDetail({ modal = false }) {
       return;
     }
     navigate('/products', { replace: true });
-  }, [location.state, navigate]);
+  }, [location.state, navigate, redesigned]);
+
+  const onEmployeeClick = (shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, { state: { returnTo: createReturnTo(location) } });
+  const wpzLink = wpzLoading ? t('products_loading_items') : wpzExists ? (
+    <Button size="small" sx={redesigned ? { p: 0 } : undefined} onClick={() => setWpzOpen(true)}>{t('wpz_available')}</Button>
+  ) : t('wpz_not_available');
 
   const detailBody = (
     <>
@@ -332,7 +407,10 @@ export default function ProductDetail({ modal = false }) {
       {reserveSuccess && <Alert severity="success" sx={{ mb: 2 }}>{reserveSuccess}</Alert>}
       {cartSuccess && <Alert severity="success" sx={{ mb: 2 }}>{cartSuccess}</Alert>}
 
-      {!loading && !error && item && (
+      {!loading && !error && item && (redesigned ? (
+        <VlPositionDetails item={item} availableAmount={availableAmount} readOnly={readOnlyVl}
+          cartAdding={cartAdding} onAction={requestProductAction} onEmployeeClick={onEmployeeClick} wpzLink={wpzLink} t={t} />
+      ) : (
         <Card sx={{ width: '100%', minWidth: 0 }}>
           <CardContent sx={{ pt: 2, minWidth: 0 }}>
             <Box
@@ -389,7 +467,7 @@ export default function ProductDetail({ modal = false }) {
             )}
             <TempPlanningHint
               item={item}
-              onEmployeeClick={(shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, { state: { returnTo: createReturnTo(location) } })}
+              onEmployeeClick={onEmployeeClick}
               t={t}
             />
             <InfoRow label={t('product_unit')} value={item.unit} />
@@ -404,15 +482,7 @@ export default function ProductDetail({ modal = false }) {
             <InfoRow label={t('product_mfi_method')} value={item.mfiTestMethod} />
             <InfoRow
               label={t('wpz_label')}
-              value={
-                wpzLoading ? t('products_loading_items') : (
-                  wpzExists ? (
-                    <Button size="small" onClick={() => setWpzOpen(true)}>
-                      {t('wpz_available')}
-                    </Button>
-                  ) : t('wpz_not_available')
-                )
-              }
+              value={wpzLink}
             />
             {Number(item?.reserved) > 0 && (
               <>
@@ -434,8 +504,8 @@ export default function ProductDetail({ modal = false }) {
             </Box>
           </CardContent>
         </Card>
-      )}
-      {!loading && !error && item && location.state?.fromVl && (
+      ))}
+      {!loading && !error && item && (redesigned || location.state?.fromVl) && (
         <ProductOfferCustomers key={JSON.stringify([getMandant(), id, stockQuery])}
           item={item} query={stockQuery} readOnly={readOnlyVl} />
       )}
@@ -582,6 +652,15 @@ export default function ProductDetail({ modal = false }) {
       else navigate('/products', { replace: true });
     }
   };
+
+  if (redesigned) return (
+    <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', display: 'grid', gap: 1.5 }}>
+      <PositionDetailHeader title={t('vl_position_title')} onBack={handleBack} />
+      {detailBody}
+      {wpzDialog}
+      {customerDialog}
+    </Box>
+  );
 
   if (modal) {
     return (

@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import SearchIcon from '@mui/icons-material/Search';
 import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCart';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import EventAvailableIcon from '@mui/icons-material/EventAvailable';
@@ -39,6 +40,8 @@ import { getSelectedCustomer } from '../utils/customerSelection.js';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
 import TempPlanningHint from '../components/TempPlanningHint.jsx';
 import OptionVlRow from '../components/OptionVlRow.jsx';
+import OptionPositionListCard from '../components/OptionPositionListCard.jsx';
+import PositionListCard from '../components/PositionListCard.jsx';
 import { formatMfiValue, sortVlItems } from '../utils/mfi.js';
 import { formatSearchCondition, formatSearchMatch } from '../utils/productSearch.js';
 import {
@@ -431,9 +434,60 @@ function SwipeableProductRow({
   );
 }
 
-export default function VlList() {
+function StockPositionListCard({
+  item, selected, inCart, readOnly, showSource, onOpen, onSelect, onReserve, onCart, onEmployeeClick, t, lang,
+}) {
+  const available = getAvailableAmount(item);
+  const unit = item.unit || 'kg';
+  const mfi = formatMfiValue(item.mfiMeasured ?? item.mfi);
+  const summary = [
+    item.beNumber,
+    item.warehouse,
+    `${t('product_available_now')} ${formatNumber(available, 2)} ${unit}`,
+    item.amount != null && Number(item.amount) !== available ? `${t('product_amount')} ${formatNumber(item.amount, 2)} ${unit}` : '',
+    item.acquisitionPrice != null ? `${t('product_price')} ${formatNumber(item.acquisitionPrice, 2)} EUR` : '',
+    mfi ? `MFI ${mfi}${item.mfiTestMethod ? ` (${item.mfiTestMethod})` : ''}` : '',
+  ].filter(Boolean).join(' · ');
+  const match = item.searchMatch && formatSearchMatch(item.searchMatch, t, lang);
+
+  return <PositionListCard
+    title={item.article || item.beNumber}
+    onOpen={onOpen}
+    inCart={inCart}
+    leading={!readOnly && <Checkbox
+      size="small"
+      checked={selected}
+      disabled={available <= 0 && !selected}
+      onChange={onSelect}
+      inputProps={{ 'aria-label': `${t(selected ? 'vl_deselect' : 'vl_select')} ${item.article || ''} ${item.beNumber || ''}`.trim() }}
+      sx={{ p: 0.5, mr: 0.5 }}
+    />}
+    details={<>
+      {showSource && <Typography component="span" variant="caption" sx={{ display: 'block', color: readOnly ? 'primary.main' : 'text.secondary' }}>
+        {item.sourceMandantName}
+      </Typography>}
+      <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{summary}</Typography>
+      {item.about && <Typography component="span" variant="caption" color="error.main" sx={{ display: 'block' }}>{item.about}</Typography>}
+      {match && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{match}</Typography>}
+    </>}
+    actions={!readOnly && <Box sx={{ display: 'flex', flexShrink: 0, ml: 0.5 }}>
+      <IconButton size="small" color="warning" aria-label={t('product_reserve_submit')} title={t('product_reserve_submit')} onClick={onReserve}>
+        <EventAvailableIcon fontSize="small" />
+      </IconButton>
+      <IconButton size="small" color={inCart ? 'error' : 'primary'} disabled={!inCart && available <= 0}
+        aria-label={t(inCart ? 'vl_cart_remove' : 'cart_add')} title={t(inCart ? 'vl_cart_remove' : 'cart_add')} onClick={onCart}>
+        {inCart ? <ShoppingCartIcon fontSize="small" /> : <AddShoppingCartIcon fontSize="small" />}
+      </IconButton>
+    </Box>}
+    footer={item.tempPlannedBy?.length > 0 && <TempPlanningHint item={item} onEmployeeClick={onEmployeeClick} t={t} />}
+  />;
+}
+
+export default function VlList({ redesigned = false }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const vlPath = redesigned ? '/vl-new' : '/vl';
+  const reservationPath = redesigned ? '/vl-new/reserve' : '/orders/new';
   const { lang, t } = useI18n();
   const validityRefresh=useOptionValidityRefresh();
   const isFinePointer = useMediaQuery('(pointer: fine)');
@@ -587,7 +641,8 @@ export default function VlList() {
       if (query) params.set('q', query);
       if (vlMandantId === FRUPACK_GROUP_SCOPE) params.set('vlScope', FRUPACK_GROUP_SCOPE);
       else if (vlMandantId) params.set('vlMandantId', vlMandantId);
-      const res = await apiRequest(`${optionsPreview ? '/vl/entries' : '/products'}?${params.toString()}`, { signal: controller.signal });
+      const endpoint = redesigned ? '/vl-new/entries' : optionsPreview ? '/vl/entries' : '/products';
+      const res = await apiRequest(`${endpoint}?${params}`, { signal: controller.signal });
       if (activeRequestRef.current !== requestToken) return;
       const data = Array.isArray(res?.data) ? res.data : [];
       setGroupSourceNames((res?.meta?.viewMandants || []).map((mandant) => mandant.name));
@@ -606,7 +661,7 @@ export default function VlList() {
         loadingRef.current = false;
       }
     }
-  }, [t, vlMandantId, vlMandantsLoaded, optionsPreview]);
+  }, [t, vlMandantId, vlMandantsLoaded, optionsPreview, redesigned]);
 
   const loadNextPage = React.useCallback(async () => {
     if (searchPending) return;
@@ -755,7 +810,7 @@ export default function VlList() {
       setCustomerRequiredOpen(true);
       return;
     }
-    if (action === 'reserve') navigate('/orders/new', {
+    if (action === 'reserve') navigate(reservationPath, {
       state: {
         source: item,
         fromVl: true,
@@ -766,7 +821,7 @@ export default function VlList() {
       },
     });
     else if (action === 'cart') void addItemsToCart(sourceItems);
-  }, [addItemsToCart, cartIds, getAddableSelectedItems, getVlReturnState, isItemReadOnly, location, navigate, vlMandantId]);
+  }, [addItemsToCart, cartIds, getAddableSelectedItems, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId]);
 
   const requestBatchCart = React.useCallback(() => {
     if (isForeignVl) return;
@@ -787,12 +842,12 @@ export default function VlList() {
       replace: true,
       state: {
         afterSelect: {
-          to: '/vl',
+          to: vlPath,
           state: { ...(location.state || {}), pendingCustomerAction, vlReturnState: getVlReturnState() },
         },
       },
     });
-  }, [getVlReturnState, location.state, navigate, pendingCustomerAction]);
+  }, [getVlReturnState, location.state, navigate, pendingCustomerAction, vlPath]);
 
   React.useEffect(() => {
     const pending = location.state?.pendingCustomerAction;
@@ -808,7 +863,7 @@ export default function VlList() {
       void addItemsToCart(pending.items);
     } else if (pending.type === 'reserve' && pending.product && !isItemReadOnly(pending.product)) {
       const vlReturnState = pending.vlReturnState || getVlReturnState();
-      navigate('/orders/new', {
+      navigate(reservationPath, {
         state: {
           source: pending.product,
           fromVl: true,
@@ -820,7 +875,7 @@ export default function VlList() {
     } else if (pending.type === 'cart' && pending.product) {
       void addItemsToCart([pending.product]);
     }
-  }, [addItemsToCart, getVlReturnState, isForeignVl, isItemReadOnly, location, navigate, vlMandantId, vlMandantsLoaded]);
+  }, [addItemsToCart, getVlReturnState, isForeignVl, isItemReadOnly, location, navigate, reservationPath, vlMandantId, vlMandantsLoaded]);
 
   const handleAction = React.useCallback((action, item) => {
     setRevealedRow({ id: '', side: '' });
@@ -837,6 +892,15 @@ export default function VlList() {
       });
       return;
     }
+    if (redesigned) {
+      const params = new URLSearchParams({ vlMandantId: getProductSourceMandantId(item, vlMandantId) });
+      if (isGroupVl) params.set('vlScope', FRUPACK_GROUP_SCOPE);
+      if (item.storageId != null) params.set('stockStorageId', item.storageId);
+      navigate(`${vlPath}/positions/${encodeURIComponent(getItemId(item))}?${params}`, {
+        state: { returnTo: createVlReturnTo(location, getVlReturnState()) },
+      });
+      return;
+    }
     navigate(`/products/${encodeURIComponent(getItemId(item))}`, {
       state: {
         backgroundLocation: location,
@@ -848,7 +912,7 @@ export default function VlList() {
         returnTo: createVlReturnTo(location, getVlReturnState()),
       },
     });
-  }, [getVlReturnState, isGroupVl, isItemReadOnly, location, navigate, vlMandantId]);
+  }, [getVlReturnState, isGroupVl, isItemReadOnly, location, navigate, redesigned, vlMandantId, vlPath]);
 
   const handleRowTap = React.useCallback((item) => {
     const itemId = getVlPositionKey(item);
@@ -878,16 +942,45 @@ export default function VlList() {
   }, [vlMandantId]);
 
   let lastClassicGroup = '';
-  const renderClassic = () => sortVlItems(classicItems).map((item, index) => {
+  const renderPositions = () => sortVlItems(classicItems).map((item, index) => {
     const group = buildGroupTitle(item, lang);
     const showHeader = group !== lastClassicGroup;
     if (showHeader) lastClassicGroup = group;
+    const readOnly = isItemReadOnly(item);
+    const selected = selectedItems.some((entry) => getVlPositionKey(entry) === getVlPositionKey(item));
+    const inCart = !readOnly && cartIds.has(getItemId(item));
+    const openEmployee = (shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, {
+      state: { returnTo: redesigned ? createVlReturnTo(location, getVlReturnState()) : createReturnTo(location) },
+    });
     return (
-      <Box key={getVlPositionKey(item)} sx={{ mb: 0.4 }}>
+      <Box key={getVlPositionKey(item)} sx={{ mb: redesigned ? 0 : 0.4 }}>
         {showHeader && <Typography variant="subtitle2" sx={{ mt: 1.2, mb: 0.35, fontWeight: 700 }}>{group}</Typography>}
-        {item.kind === 'option' ? <OptionVlRow item={item} onOpen={openProductDetail} showSource={isGroupVl} t={t} lang={lang} /> : <SwipeableProductRow
+        {redesigned && item.kind === 'option' && <OptionPositionListCard
+          offer={item.option}
+          position={item.option}
+          source={isGroupVl || isForeignVl ? item.sourceMandantName : ''}
+          highlighted
+          onOpen={() => openProductDetail(item)}
+          t={t}
+          lang={lang}
+        />}
+        {redesigned && item.kind !== 'option' && <StockPositionListCard
           item={item}
-          selected={selectedItems.some((entry) => getVlPositionKey(entry) === getVlPositionKey(item))}
+          selected={selected}
+          inCart={inCart}
+          readOnly={readOnly}
+          showSource={isGroupVl || isForeignVl}
+          onOpen={() => openProductDetail(item)}
+          onSelect={() => toggleSelection(item)}
+          onReserve={() => handleAction('reserve', item)}
+          onCart={() => handleAction('cart', item)}
+          onEmployeeClick={openEmployee}
+          t={t}
+          lang={lang}
+        />}
+        {!redesigned && (item.kind === 'option' ? <OptionVlRow item={item} onOpen={openProductDetail} showSource={isGroupVl} t={t} lang={lang} /> : <SwipeableProductRow
+          item={item}
+          selected={selected}
           index={index}
           isFinePointer={isFinePointer}
           revealedRow={revealedRow}
@@ -895,14 +988,14 @@ export default function VlList() {
           onToggleSelection={toggleSelection}
           onTap={handleRowTap}
           onAction={handleAction}
-          onEmployeeClick={(shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, { state: { returnTo: createReturnTo(location) } })}
-          inCart={!isItemReadOnly(item) && cartIds.has(getItemId(item))}
-          readOnly={isItemReadOnly(item)}
-          foreign={isGroupVl && isItemReadOnly(item)}
+          onEmployeeClick={openEmployee}
+          inCart={inCart}
+          readOnly={readOnly}
+          foreign={isGroupVl && readOnly}
           showSource={isGroupVl}
           t={t}
           lang={lang}
-        />}
+        />)}
       </Box>
     );
   });
@@ -913,7 +1006,7 @@ export default function VlList() {
   });
 
   return (
-    <Box sx={{ maxWidth: 980, width: '100%', minWidth: 0, mx: 'auto', height: 'calc(100vh - 96px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <Box sx={{ maxWidth: redesigned ? 'none' : 980, width: '100%', minWidth: 0, mx: 'auto', height: 'calc(100vh - 96px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Box
         sx={{
           position: 'sticky',
@@ -921,7 +1014,7 @@ export default function VlList() {
           zIndex: 3,
           flexShrink: 0,
           bgcolor: 'background.default',
-          pt: 0.25,
+          pt: redesigned ? 0.75 : 0.25,
           pb: 1,
           borderBottom: '1px solid',
           borderColor: 'divider',
@@ -937,7 +1030,7 @@ export default function VlList() {
                 <ArrowBackIcon />
               </DisclosureBackButton>
             )}
-            <Typography variant="h5">{t('vl_title')}</Typography>
+            <Typography variant="h5">{t(redesigned ? 'vl_new_title' : 'vl_title')}</Typography>
           </Box>
           <TextField
             select
@@ -981,6 +1074,7 @@ export default function VlList() {
           inputProps={{ 'aria-label': t('vl_search'), maxLength: 500 }}
           sx={{ mt: 0.75 }}
           InputProps={{
+            startAdornment: redesigned ? <InputAdornment position="start"><SearchIcon /></InputAdornment> : undefined,
             endAdornment: (
               <InputAdornment position="end">
                 {searchPending && <CircularProgress size={16} sx={{ mr: 0.5 }} />}
@@ -1026,7 +1120,7 @@ export default function VlList() {
           </Box>
         )}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, mt: 0.5 }}>
-          {renderClassic()}
+          {renderPositions()}
         </Box>
         <Box ref={sentinelRef} sx={{ height: 18 }} />
         {loading && (
