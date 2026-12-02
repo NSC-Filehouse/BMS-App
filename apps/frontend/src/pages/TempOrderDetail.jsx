@@ -139,7 +139,8 @@ export default function TempOrderDetail() {
   }, []);
 
   const orderStatus = normalizeTempOrderStatus(item?.orderStatus, item?.completed);
-  const orderIsEditable = item && !item.readOnly && isTempOrderEditableStatus(orderStatus, item.completed);
+  const orderHasEditableStatus = isTempOrderEditableStatus(orderStatus);
+  const orderIsEditable = item && !item.readOnly && orderHasEditableStatus;
   const orderIsFinalized = item ? isTempOrderFinalizedStatus(orderStatus, item.completed) : false;
   const procurement = item?.procurement;
   const awaitingProcurement = procurement && procurement.status !== 'ready';
@@ -421,7 +422,12 @@ export default function TempOrderDetail() {
                   value={getTempOrderStatusLabel(t, orderStatus, item.completed)}
                 />
               )}
-              {orderStatus === TEMP_ORDER_STATUS.NEEDS_REWORK && (
+              {orderHasEditableStatus && item.readOnly && (
+                <Alert severity="info" sx={{ mt: 0.75 }}>
+                  {t('temp_order_read_only_hint')}
+                </Alert>
+              )}
+              {orderStatus === TEMP_ORDER_STATUS.NEEDS_REWORK && orderIsEditable && (
                 <Typography variant="caption" sx={{ color: getTempOrderStatusColor(orderStatus), display: 'block', mt: -0.25 }}>
                   {t('temp_order_status_rework_hint')}
                 </Typography>
