@@ -38,7 +38,7 @@
 
 ## Übergabe, Berechtigungen und Freigabe
 
-- **Zugriff.** Der Menüeintrag und die neuen Detail- und Reservierungsrouten sind für den aufgelösten aktiven SSO-/Mitarbeiterdatensatz von NSC freigeschaltet. Der neue Listenendpunkt prüft dieselbe Identität serverseitig. Mandanten- und Aktionsrechte werden weiterhin in den vorhandenen Endpunkten geprüft.
+- **Zugriff.** Der Menüeintrag und die neuen Detail- und Reservierungsrouten sind für die aufgelösten aktiven SSO-/Mitarbeiterdatensätze von NSC und AKI freigeschaltet. Der neue Listenendpunkt prüft dieselben Identitäten serverseitig. Mandanten- und Aktionsrechte werden weiterhin in den vorhandenen Endpunkten geprüft.
 - **Daten und Aktionen.** Beide VL-Einstiege verwenden die bestehende Bestands- und Optionsquelle. Für den Pilotbetrieb gilt derselbe Warenkorb pro aktivem Mandanten. Bewusst ausgelöste Reservierungen, Speichervorgänge und Versandaktionen laufen über die regulären Endpunkte und wirken nach Bereitstellung auf die gewählten Daten.
 - **Abschluss.** Die App-Auftragsfinalisierung behält ihren bestehenden CS-Mail- und gegebenenfalls Kreditlimit-/Bankhinweisprozess. Verkaufs-Push und VL-Verkaufsmail werden vom bestehenden Abgleich ausgelöst, wenn der Auftrag im ERP als übernommen gemeldet wird und die Positionsdaten übereinstimmen. Für den Optionen-Einkauf gelten die separaten Bestellstatus und die bestehende Bestellübergabe. Der Pilot benötigt keine Datenbankmigration.
 - **Freigabe.** Beide Menüeinträge sind parallel vorhanden. Für eine spätere Ablösung sind neben dem Menü auch die Einstiege aus der Kundenansicht und den Warenkörben, Rücksprünge aus Details sowie die Rechte für Gruppen-VL und Optionsanzeige relevant. Die Umschaltung erfolgt erst nach fachlicher Freigabe.

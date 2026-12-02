@@ -25,7 +25,7 @@ function pilotFeaturesForIdentity(identity, { readOnly = true } = {}) {
     purchaseOrders: purchasingEnabled || akiReadAccess,
     options: purchasingEnabled || akiReadAccess,
     optionsVlPreview: visibleFeatures,
-    vlRedesign: matches(OFFER_ORDER_USER),
+    vlRedesign: matches(AKI) || matches(OFFER_ORDER_USER),
     forecast: visibleFeatures,
     frupackGroupVl: visibleFeatures || isFrupackEmployee(identity),
   };

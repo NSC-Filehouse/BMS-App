@@ -8,16 +8,16 @@ test('pilot features belong to the three verified employee identities', () => {
   ]) {
     assert.deepEqual(pilotFeaturesForIdentity({ shortCode, personNumber, userId, active: true }), {
       offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionsVlPreview: true,
-      vlRedesign: shortCode === 'NSC', forecast: true, frupackGroupVl: true,
+      vlRedesign: shortCode === 'NSC' || shortCode === 'AKI', forecast: true, frupackGroupVl: true,
     });
   }
 });
 
-test('PBO and KMU can place purchases and see the same pilot sections as AKI', () => {
+test('PBO and KMU retain purchasing access and stay outside the VL redesign pilot', () => {
   const aki = { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true };
   const pbo = { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true, mainCompanyId: 3 };
   const kmu = { shortCode: 'KMU', personNumber: 126, userId: 'musah', active: true, mainCompanyId: 3 };
-  const expected = pilotFeaturesForIdentity(aki);
+  const expected = { ...pilotFeaturesForIdentity(aki), vlRedesign: false };
   assert.deepEqual(pilotFeaturesForIdentity(kmu), expected);
   assert.deepEqual(pilotFeaturesForIdentity(pbo), { ...expected, offerToOrder: false, linkedProcurement: false });
   assert.deepEqual(pilotFeaturesForIdentity(pbo, { readOnly: false }), {
@@ -32,6 +32,9 @@ test('PBO and KMU can place purchases and see the same pilot sections as AKI', (
 test('a matching short code alone never opens pilot features', () => {
   for (const identity of [
     { shortCode: 'AKI', personNumber: 999, userId: 'other', active: true },
+    { shortCode: 'AKI', personNumber: 1, userId: 'other', active: true },
+    { shortCode: 'AKI', personNumber: 999, userId: 'kimaz', active: true },
+    { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: false },
     { shortCode: 'MFR', personNumber: 130, userId: 'other', active: true },
     { shortCode: 'NSC', personNumber: 228, userId: 'n.schroeder', active: true },
     { shortCode: 'NSC', personNumber: 227, userId: 'other', active: true },

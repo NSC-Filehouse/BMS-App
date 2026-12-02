@@ -56,16 +56,21 @@ function request(path, query = {}, identity = pilot, method = 'get', body = {}) 
   });
 }
 
-test('only NSC can load the redesigned VL and its data matches the existing pilot list', async () => {
+test('AKI and NSC can load the redesigned VL with the same data as the existing pilot list', async () => {
   reset();
+  const aki = { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true };
   const otherPilot = { shortCode: 'MFR', personNumber: 130, userId: 'm.frank', active: true };
+  const delegate = { shortCode: 'KMU', personNumber: 126, userId: 'musah', active: true };
   const query = { vlScope: 'frupack-group', pageSize: 10 };
   await assert.rejects(request('/vl-new/entries', query, otherPilot), { status: 403 });
+  await assert.rejects(request('/vl-new/entries', query, delegate), { status: 403 });
+  await assert.rejects(request('/vl-new/entries', query, { ...aki, active: false }), { status: 403 });
   await assert.rejects(request('/vl-new/entries', query, { ...pilot, active: false }), { status: 403 });
   assert.equal(queries.length, 0);
   const classic = await request('/vl/entries', query, otherPilot);
   const redesigned = await request('/vl-new/entries', query, pilot);
   assert.deepEqual(redesigned, classic);
+  assert.deepEqual(await request('/vl-new/entries', query, aki), classic);
   assert.equal(redesigned.meta.optionPositions, 1);
   assert.equal(redesigned.data.filter((item) => item.kind === 'stock').length, 2);
 });
