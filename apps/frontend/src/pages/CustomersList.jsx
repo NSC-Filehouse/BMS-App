@@ -55,6 +55,15 @@ function buildAddress(row) {
   return [street, [plz, ort].filter(Boolean).join(' '), lk].filter(Boolean).join(', ');
 }
 
+function formatCustomerLocation(row) {
+  const postalCode = String(row?.kd_PLZ ?? '').trim();
+  const city = String(row?.kd_Ort ?? '').trim();
+  const country = String(row?.kd_LK ?? '').trim().toUpperCase();
+  const countryPrefix = country === 'DE' ? 'D' : country;
+  const prefixedPostalCode = postalCode && countryPrefix ? `${countryPrefix}-${postalCode}` : postalCode;
+  return [prefixedPostalCode, city].filter(Boolean).join(' ');
+}
+
 const ROLLBACK_PREVIEW_LABELS = {
   vorgangId: ['Vorgangs-ID', 'Operation ID'],
   art: ['Vorgangsart', 'Operation type'],
@@ -797,6 +806,7 @@ export default function CustomersList({ supplierOnly = false }) {
           {items.map((row) => {
             const id = row?.kd_KdNR;
             const name = getCustomerDisplayName(row);
+            const customerLocation = supplierOnly ? '' : formatCustomerLocation(row);
             const isSelected = selectedCustomer?.id && String(selectedCustomer.id) === String(id);
             const appCreation = row?.appCreation;
             const rollbackState = String(appCreation?.rollbackStatus || '').toLowerCase();
@@ -856,6 +866,11 @@ export default function CustomersList({ supplierOnly = false }) {
                       <Typography variant="body1" sx={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                         {name || String(id ?? '')}
                       </Typography>
+                      {customerLocation && (
+                        <Typography variant="caption" component="div" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                          {customerLocation}
+                        </Typography>
+                      )}
                       {appCreatedOnly && appCreation && (
                         <Typography variant="caption" sx={{ opacity: 0.72, display: 'block' }}>
                           {t('customer_created_via_app_by', { shortCode: appCreation.createdBy })}
