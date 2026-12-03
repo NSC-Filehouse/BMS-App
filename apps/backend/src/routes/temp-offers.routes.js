@@ -47,6 +47,10 @@ const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
 const { queueManualOffer, discardManualOfferMail, offerMailSchemaReady, storedPdfSql } = require('../db/option-offer-outbox');
+const { usesBmsOfferApi } = require('../offers/bms-offer-api');
+const {
+  apiPendingStatus, offerErpSchemaReady, queueErpSubmission, loadErpSubmission, retryErpSubmission,
+} = require('../offers/erp-submission');
 const offerDownloadPdfSql = `h.tag_status IN (2,4,5) AND ${storedPdfSql}`;
 const notInterestedSourceStatuses = [2, 3, 4];
 
@@ -281,7 +285,7 @@ router.get(
       params.push(year, year + 1);
     }
     const namedStatus = { draft: 0, rework: 3 };
-    if (req.query.status === 'sent') clauses.push('h.tag_status IN (1,2)');
+    if (req.query.status === 'sent') clauses.push(`h.tag_status IN (1,2,${apiPendingStatus})`);
     else if (Object.hasOwn(namedStatus, req.query.status)) {
       clauses.push('h.tag_status=?');
       params.push(namedStatus[req.query.status]);
@@ -392,6 +396,9 @@ router.get(
       row.pdfReady = Number(state?.pdfReady) === 1;
       row.mailStatus = state?.mailStatus ?? null;
       row.generated = Number(state?.generated) === 1;
+    }
+    if ((config.offerApi.enabled || row.status === apiPendingStatus) && row.status !== 0 && await offerErpSchemaReady(query)) {
+      row.erpSubmission = await loadErpSubmission(row.id);
     }
     if (canReadProcurement(req.userIdentity) && (!row.readOnly || hasDelegatedAkiReadAccess(req.userIdentity))
       && await hasOfferOrderSchema(query)) {
@@ -556,6 +563,7 @@ async function save(req) {
         const previous = oldPositionsByKey.get(position.lineKey.toLowerCase());
         if (previous?.articleIndex.toLowerCase() === position.articleIndex.toLowerCase()) {
           position.optionPositionId = previous.optionPositionId;
+          position.description = previous.description;
         }
       }
     } else {
@@ -661,10 +669,12 @@ router.post(
             { code: 'OFFER_ARTICLE_INACTIVE' },
           );
         const mail = await manualOfferMail(req, current, language(req));
+        mail.erpApi = usesBmsOfferApi(req.database.shortName);
         setOfferAmounts(current, current.positions);
+        await queueErpSubmission(tx, req.database, current.id, mail, current, current.positions);
         await queueManualOffer(tx, mail, current.id);
         await tx(
-          `UPDATE ${H} SET tag_status=1,tag_offer_pdf=NULL,[BMS_Angebotsnummer]=NULL,tag_bms_offer_number=NULL,tag_language=?,
+          `UPDATE ${H} SET tag_status=${mail.erpApi ? apiPendingStatus : 1},tag_offer_pdf=NULL,[BMS_Angebotsnummer]=NULL,tag_bms_offer_number=NULL,tag_language=?,
             tag_contact_id=?,tag_contact=?,tag_department=?,tag_sales_rep=?,tag_currency=N'EUR',
             tag_net_amount=?,tag_discount_percent=?,tag_discount_amount=?,tag_subtotal=?,
             tag_released_at=SYSUTCDATETIME(),tag_modified_at=SYSUTCDATETIME(),tag_modified_by=? WHERE tag_id=?`,
@@ -672,10 +682,31 @@ router.post(
             current.netAmount, current.discountPercent, current.discountAmount, current.subtotal,
             owner(req), current.id],
         );
-        return { ...await read(tx, current.id, req.database.firmaId, offerOwnerFilter(req)), mailStatus: 'pending', pdfReady: false };
+        return {
+          ...await read(tx, current.id, req.database.firmaId, offerOwnerFilter(req)), mailStatus: 'pending', pdfReady: false,
+          ...(mail.erpApi ? { erpSubmission: { state: 'pending', warnings: [] } } : {}),
+        };
       },
     );
     sendEnvelope(res, { data: row });
+  }),
+);
+router.post(
+  '/temp-offers/:id/erp-retry',
+  ...gate,
+  asyncHandler(async (req, res) => {
+    const id = offerId(req);
+    await withSqlTransaction(config.sql.database, async ({ query: tx }) => {
+      const current = await read(tx, id, req.database.firmaId, offerOwnerFilter(req), true);
+      if (!current) notFound();
+      requireVersion(current, req.body?.version);
+      if (!await retryErpSubmission(tx, req.database, id)) {
+        throw createHttpError(409, 'Für dieses Angebot kann der BMS-Vorgang derzeit nicht fortgesetzt werden.', {
+          code: 'OFFER_API_RETRY_UNAVAILABLE',
+        });
+      }
+    });
+    sendEnvelope(res, { data: { queued: true } });
   }),
 );
 router.delete(

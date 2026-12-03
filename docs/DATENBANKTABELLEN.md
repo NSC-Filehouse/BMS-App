@@ -18,6 +18,7 @@ Alle Tabellen liegen im Schema `BMSApp` und werden durch
 | `OptionArticleNameRule` | Bestätigte mandantenübergreifende Zuordnung von Lieferant und Optionsartikelname zum BMS-Artikelnamen. |
 | `OptionArticleNameRuleMandant` | Bestätigter Artikelindex je Namensregel und Mandant. |
 | `OptionOfferDocument` | Angebotsdaten und BMS-Originalausgabe für den persönlichen Versand. |
+| `OfferErpSubmission` | Gespeicherter MAJA-Aufruf, Wiederholungsschlüssel, Anlageantwort und Stand des PDF-Abrufs je Temp-Angebot. |
 | `OptionOfferMailOutbox` | Versandstatus je Mandant, Optionsposition und Kunde für persönliche Optionsangebote. |
 | `OrderReminderState` | Erinnerungszustände für noch nicht übergebene App-Aufträge. |
 | `PurchaseOrderCsMailOutbox` | Bestellmails an den Customer Service. |

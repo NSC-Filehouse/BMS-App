@@ -72,7 +72,7 @@ router.get(offerCustomerPath, ...offerCustomerGuard, asyncHandler(async (req, re
  const { offer, position } = await loadOfferPositionForCustomers(req);
  res.set('Cache-Control', 'private, no-store');
  const audience = await loadOptionOfferCustomers(req.database, req.userIdentity, offer, position, req.query.articleIndex, { group: true });
- sendEnvelope(res, { data: { ...audience, sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled() }, meta: { mandant: req.mandant } });
+ sendEnvelope(res, { data: { ...audience, sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
 }));
 router.get(`${offerCustomerPath}/pickup-locations`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
  const position = await loadOptionPosition(positiveId(req.params.id), positiveId(req.params.positionId), null, { identity: req.userIdentity });
@@ -83,7 +83,7 @@ router.get(`${offerCustomerPath}/pickup-locations`, ...offerCustomerGuard, async
  sendEnvelope(res, { data: locations.map(location => location.text), meta: { mandant: req.mandant } });
 }));
 router.post(`${offerCustomerPath}/send`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
- if (!await offerMailSendEnabled()) throw createHttpError(503, 'Der Versand von Optionsangeboten ist noch nicht freigegeben.', { code: 'OPTION_OFFER_SEND_DISABLED' });
+ if (!await offerMailSendEnabled(req.database)) throw createHttpError(503, 'Der Versand von Optionsangeboten ist noch nicht freigegeben.', { code: 'OPTION_OFFER_SEND_DISABLED' });
  const { offer, position } = await loadOfferPositionForCustomers(req);
  const submissions = await buildOfferSubmissions(req, offer, position);
  await queueOptionOffers(req.database, submissions);

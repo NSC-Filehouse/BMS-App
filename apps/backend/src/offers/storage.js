@@ -37,6 +37,7 @@ const positionFields = {
   price: 'tagp_price',
   priceBasis: 'tagp_price_basis',
   total: 'tagp_total',
+  description: 'tagp_description',
   deliveryDate: 'tagp_delivery_date',
   valutaDate: 'tagp_valuta_date',
   costPrice: 'tagp_cost_price',
@@ -103,7 +104,7 @@ async function read(query, id, companyId, owner, locked = false) {
     )
   ).rows;
   const { totals } = require('./values');
-  row.totalAmount = totals(row.positions, 0, 0).netAmount;
+  row.totalAmount = row.netAmount ?? totals(row.positions, 0, 0).netAmount;
   row.currency ??= 'EUR';
   return row;
 }

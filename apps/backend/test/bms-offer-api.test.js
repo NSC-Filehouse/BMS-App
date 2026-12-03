@@ -1,0 +1,171 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createBmsOfferClient, offerRequest, usesBmsOfferApi } = require('../src/offers/bms-offer-api');
+const { processSubmission } = require('../src/offers/erp-submission');
+
+const request = {
+  angelegtVon: 'NSC', externeReferenz: 'BMS-App-0-Angebot-20', kunde: '00123', waehrung: 'EUR',
+  positionen: [{ artikel: 'A', menge: 2000, preis: 1380 }],
+};
+const created = {
+  mandant: 'TES', nummer: '0-01-26-00042', kunde: '00123', externeReferenz: request.externeReferenz,
+  vorgangId: '4de4f1b3-3518-4ea6-9d0b-a541851728bb', aktivitaetId: 321,
+  positionen: [{ posNr: 1, artikel: 'A' }], warnungen: [], ablagepfad: null,
+  summen: { waehrung: 'EUR', netto: '2760', rabattprozent: 0, rabatt: 0, nachRabatt: 2760, mwstSatz: 0.19, mwst: 524.4, brutto: 3284.4 },
+};
+const job = {
+  id: 20, mandant: 'TES', state: 'pending', lease: 'lease', createKey: 'key-for-offer',
+  documentKey: 'key-for-document', request: JSON.stringify(request), attempt: 1,
+};
+const settings = {
+  enabled: true, baseAddress: 'https://erp.example.invalid', apiKey: 'test-key', environment: 'test',
+  mandants: ['TES'], negotiate: true, timeoutSec: 8,
+};
+
+function fakeDatabase({ ownsLease = true } = {}) {
+  const calls = [];
+  async function run(sql, params) {
+    calls.push({ sql, params });
+    return { rows: ownsLease ? [{ id: job.id }] : [] };
+  }
+  return { calls, run, transaction: work => work(run) };
+}
+
+test('the MAJA request uses catalog values and converts per-unit prices without sending address or internal IDs', () => {
+  const result = JSON.parse(JSON.stringify(offerRequest(
+    { senderCode: 'NSC', companyId: 0, contactName: 'Kontakt', contactId: 9, language: 'en' },
+    { customerId: '00123', deliveryTerms: 'FCA', deliveryTermsId: 7, deliveryAddress: 'Werkstraße 1',
+      deliveryAddressId: 29, packaging: 'Sackware', packagingId: 78, paymentId: 43 },
+    [{ articleIndex: 'A', quantity: 2, price: 18.5, priceBasis: 1, unit: 'Stück', deliveryDate: new Date('2026-12-07'), description: 'Charge 5' }],
+    20,
+  )));
+  assert.deepEqual(result, {
+    angelegtVon: 'NSC', externeReferenz: request.externeReferenz, kunde: '00123', waehrung: 'EUR',
+    zahlungsbedingungId: 43, lieferbedingung: 'FCA', verpackung: 'Sackware', kontaktperson: 'Kontakt',
+    positionen: [{ artikel: 'A', menge: 2, preis: 18500, einheit: 'Stück', zusatztext: 'Charge 5', lieferdatum: '2026-12-07' }],
+  });
+  assert.throws(() => offerRequest({}, {}, new Array(100), 20), { status: 422 });
+});
+
+test('the client checks the configured environment via GET before POST and uses the documented JSON and PDF paths', async () => {
+  const calls = [];
+  const client = createBmsOfferClient(settings, async (url, options) => {
+    calls.push({ url, ...options });
+    return { status: options.method === 'POST' ? 201 : 404, contentType: 'application/json',
+      environment: 'test', body: Buffer.from('{}') };
+  });
+  await client.create('TES', job.request, job.createKey);
+  await client.create('TES', job.request, job.createKey);
+  await client.pdf('TES', created.nummer);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'POST', 'POST', 'GET']);
+  assert.ok(calls.every(c => c.negotiate && c.headers['X-Api-Key'] === settings.apiKey));
+  assert.equal(calls[2].url, `${settings.baseAddress}/api/v1/mandanten/TES/angebote`);
+  assert.equal(calls[2].headers['Idempotency-Key'], job.createKey);
+  assert.equal(calls[3].body, calls[2].body);
+  assert.equal(calls[4].url, `${settings.baseAddress}/api/v1/mandanten/TES/dokumente/angebot/${created.nummer}?modus=vorhanden`);
+});
+
+test('a PDF permissions error detected before creation prevents the ERP write', async () => {
+  const methods = [];
+  const client = createBmsOfferClient(settings, async (url, { method }) => {
+    methods.push(method);
+    const pdf = url.includes('/dokumente/');
+    return { status: pdf ? 403 : 404, contentType: 'application/problem+json', environment: 'test',
+      body: Buffer.from(JSON.stringify({ code: pdf ? 'AUTH.RECHT_FEHLT' : 'ANGEBOT.NICHT_GEFUNDEN' })) };
+  });
+  const response = await client.create('TES', job.request, job.createKey);
+  assert.equal(response.data.code, 'AUTH.RECHT_FEHLT');
+  assert.deepEqual(methods, ['GET', 'GET']);
+});
+
+test('a different MAJA environment or a mandant outside the rollout cannot trigger POST', async () => {
+  const methods = [];
+  const client = createBmsOfferClient(settings, async (_url, { method }) => {
+    methods.push(method);
+    return { status: 404, contentType: 'application/json', environment: 'produktiv', body: Buffer.from('{}') };
+  });
+  await assert.rejects(client.create('TES', job.request, job.createKey), { code: 'OFFER_API_ENVIRONMENT' });
+  await assert.rejects(client.create('FRU', job.request, job.createKey), { status: 503 });
+  assert.deepEqual(methods, ['GET']);
+  assert.equal(usesBmsOfferApi('tes', settings), true);
+  assert.equal(usesBmsOfferApi('FRU', settings), false);
+  assert.equal(usesBmsOfferApi('TES', { ...settings, enabled: false }), false);
+});
+
+test('a 201 stores the ERP number and sums before the separate PDF stage', async () => {
+  const db = fakeDatabase();
+  await processSubmission(job, {
+    async create(mandant, body, key) {
+      assert.deepEqual([mandant, body, key], ['TES', job.request, job.createKey]);
+      return { status: 201, data: created };
+    },
+    pdf: () => assert.fail('PDF must wait until the ERP response is committed'),
+  }, db);
+  assert.match(db.calls[0].sql, /State=N'document'/);
+  assert.deepEqual(JSON.parse(db.calls[0].params[0]), created);
+  assert.deepEqual(db.calls[1].params, [created.nummer, 2760, 0, 0, 2760, 19, 524.4, 3284.4, job.id]);
+  assert.doesNotMatch(db.calls[1].sql, /tag_status=2/);
+  assert.match(db.calls[2].sql, /SET anP_AngebotsNr=/);
+  assert.deepEqual(db.calls[2].params, [created.nummer, job.id]);
+});
+
+test('a missing PDF is restored for the existing number, then the original bytes mark the offer ready', async () => {
+  const db = fakeDatabase();
+  const calls = [];
+  const body = Buffer.from('%PDF-1.6 original');
+  await processSubmission({ ...job, state: 'document', response: JSON.stringify(created) }, {
+    create: () => assert.fail('Must never recreate an offer with a known number'),
+    async pdf(mandant, number) {
+      assert.deepEqual([mandant, number], ['TES', created.nummer]);
+      calls.push('PDF');
+      return calls.length === 1 ? { status: 404, data: { code: 'DOKUMENT.NICHT_VORHANDEN' } } : {
+        status: 200, contentType: 'application/pdf', body,
+      };
+    },
+    async documentStatus() {
+      calls.push('status');
+      return { status: 200, data: { nummer: created.nummer, abgelegt: false } };
+    },
+    async createDocument(mandant, number, key) {
+      calls.push('restore');
+      assert.deepEqual([mandant, number, key], ['TES', created.nummer, job.documentKey]);
+      return { status: 200, data: { ...created, ablagepfad: 'example.pdf' } };
+    },
+  }, db);
+  assert.deepEqual(calls, ['PDF', 'status', 'restore', 'PDF']);
+  assert.match(db.calls[0].sql, /State=N'done'/);
+  assert.match(db.calls[1].sql, /tag_status=2,tag_offer_pdf/);
+  assert.deepEqual(db.calls[1].params, [body, job.id]);
+});
+
+test('a PDF permissions error keeps the offer created and blocked for explicit resumption', async () => {
+  const db = fakeDatabase();
+  await processSubmission({ ...job, state: 'document', response: JSON.stringify(created) }, {
+    pdf: async () => ({ status: 403, data: { code: 'AUTH.RECHT_FEHLT' } }),
+  }, db);
+  assert.equal(db.calls.length, 1);
+  assert.deepEqual(db.calls[0].params.slice(0, 2), ['blocked', 'AUTH.RECHT_FEHLT']);
+});
+
+test('an uncertain result keeps its frozen request while confirmed validation sets the draft to rework', async () => {
+  const uncertain = fakeDatabase();
+  await processSubmission(job, { async create() { throw new Error('timeout'); } }, uncertain);
+  assert.equal(uncertain.calls[0].params[0], 'pending');
+  assert.doesNotMatch(uncertain.calls[0].sql, /CreateKey|RequestBody/);
+
+  const invalid = fakeDatabase();
+  await processSubmission(job, { async create() {
+    return { status: 422, data: { code: 'VALIDIERUNG.FEHLGESCHLAGEN', fehler: [{ feld: 'positionen[0].menge', nachricht: 'Ungültige Menge' }] } };
+  } }, invalid);
+  assert.match(invalid.calls[0].sql, /State=N'rejected'/);
+  assert.match(invalid.calls[1].sql, /tag_status=3/);
+  assert.match(invalid.calls[1].params[0], /Ungültige Menge/);
+  assert.match(invalid.calls[2].sql, /OptionOfferMailOutbox SET Status=N'failed'/);
+});
+
+test('a worker that has lost its lease cannot change the offer or trigger mail', async () => {
+  const db = fakeDatabase({ ownsLease: false });
+  await processSubmission(job, { create: async () => ({ status: 201, data: created }) }, db);
+  assert.equal(db.calls.length, 1);
+  assert.match(db.calls[0].sql, /LeaseId=\?/);
+});

@@ -1342,6 +1342,37 @@ BEGIN TRY
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position', N'anP_abgelehnt') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [anP_abgelehnt] AS (CONVERT(bit, ISNULL([tagp_rejected], 0))) PERSISTED NOT NULL;');
 
+ IF OBJECT_ID(N'BMSApp.OfferErpSubmission', N'U') IS NULL
+  EXEC(N'CREATE TABLE [BMSApp].[OfferErpSubmission] (
+    [TempOfferId] int NOT NULL,
+    [Mandant] nvarchar(12) COLLATE Latin1_General_CI_AS NOT NULL,
+    [ApiBaseAddress] nvarchar(300) COLLATE Latin1_General_CI_AS NOT NULL,
+    [Environment] nvarchar(12) COLLATE Latin1_General_CI_AS NOT NULL,
+    [CreateKey] uniqueidentifier NOT NULL,
+    [DocumentKey] uniqueidentifier NOT NULL,
+    [RequestBody] nvarchar(max) COLLATE Latin1_General_CI_AS NOT NULL,
+    [ResponseBody] nvarchar(max) COLLATE Latin1_General_CI_AS NULL,
+    [State] nvarchar(16) COLLATE Latin1_General_CI_AS NOT NULL CONSTRAINT [DF_OfferErpSubmission_State] DEFAULT (N''pending''),
+    [AttemptCount] int NOT NULL CONSTRAINT [DF_OfferErpSubmission_Attempt] DEFAULT (0),
+    [RetryAt] datetime2(7) NOT NULL CONSTRAINT [DF_OfferErpSubmission_RetryAt] DEFAULT (SYSUTCDATETIME()),
+    [LeaseId] uniqueidentifier NULL,
+    [LastError] nvarchar(1500) COLLATE Latin1_General_CI_AS NULL,
+    CONSTRAINT [PK_OfferErpSubmission] PRIMARY KEY ([TempOfferId]),
+    CONSTRAINT [FK_OfferErpSubmission_Offer] FOREIGN KEY ([TempOfferId]) REFERENCES [BMSApp].[tbl_Temp_Angebot] ([tag_id]) ON DELETE CASCADE,
+    CONSTRAINT [CK_OfferErpSubmission_State] CHECK ([State] IN (N''pending'',N''document'',N''done'',N''rejected'',N''blocked'')),
+    CONSTRAINT [CK_OfferErpSubmission_Environment] CHECK ([Environment] IN (N''test'',N''produktiv'')),
+    CONSTRAINT [CK_OfferErpSubmission_Json] CHECK (ISJSON([RequestBody])=1 AND ([ResponseBody] IS NULL OR ISJSON([ResponseBody])=1))
+  );');
+ IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'BMSApp.OfferErpSubmission') AND name=N'IX_OfferErpSubmission_Due')
+  EXEC(N'CREATE INDEX [IX_OfferErpSubmission_Due] ON [BMSApp].[OfferErpSubmission] ([State],[RetryAt],[TempOfferId]);');
+
+ -- Status 1 belongs to the external importer. It must not pick up API jobs.
+ IF EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Angebot')
+    AND name=N'CK_Temp_Angebot_status' AND definition NOT LIKE N'%[(]6[)]%')
+  ALTER TABLE [BMSApp].[tbl_Temp_Angebot] DROP CONSTRAINT [CK_Temp_Angebot_status];
+ IF OBJECT_ID(N'BMSApp.CK_Temp_Angebot_status',N'C') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] WITH CHECK ADD CONSTRAINT [CK_Temp_Angebot_status] CHECK ([tag_status] IN (0,1,2,3,4,5,6));');
+
  IF OBJECT_ID(N'BMSApp.CK_TempBestPosition_ArticleIndex',N'C') IS NULL
         ALTER TABLE BMSApp.tbl_Temp_Best_Position WITH CHECK ADD CONSTRAINT CK_TempBestPosition_ArticleIndex
         CHECK (tbp_article_index IS NOT NULL AND LEN(LTRIM(RTRIM(tbp_article_index)))>0);
@@ -2283,7 +2314,20 @@ BEGIN TRY
 {"table":"tbl_Temp_Ang_Position","column":"anP_Auftrag","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Ang_Position","column":"anP_abgelehnt","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":true,"collation":null},
 {"table":"tbl_Temp_Ang_Position","column":"zz_rowver","type":"timestamp","length":8,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"tbl_Temp_Ang_Position","column":"zz_ID","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null}
+{"table":"tbl_Temp_Ang_Position","column":"zz_ID","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"TempOfferId","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"Mandant","type":"nvarchar","length":24,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"ApiBaseAddress","type":"nvarchar","length":600,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"Environment","type":"nvarchar","length":24,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"CreateKey","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"DocumentKey","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"RequestBody","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"ResponseBody","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"State","type":"nvarchar","length":32,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferErpSubmission","column":"AttemptCount","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"RetryAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"LeaseId","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferErpSubmission","column":"LastError","type":"nvarchar","length":3000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"}
 ]';
  IF EXISTS (
   SELECT e.tableName,e.columnName,e.typeName,e.maxLength,e.precisionValue,e.scaleValue,e.nullableValue,e.identityValue,e.computedValue,e.collationName
@@ -2452,8 +2496,6 @@ BEGIN TRY
   EXEC(N'ALTER TABLE [BMSApp].[PurchaseOrderMailOutbox] WITH CHECK ADD CONSTRAINT [CK_PurchaseOrderMailOutbox_Status] CHECK ([pom_Status]=N''failed'' OR [pom_Status]=N''sent'' OR [pom_Status]=N''sending'' OR [pom_Status]=N''pending'');');
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Ang_Position') AND name=N'CK_Temp_Ang_Position_values')
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] WITH CHECK ADD CONSTRAINT [CK_Temp_Ang_Position_values] CHECK ([tagp_quantity]>(0) AND [tagp_price]>=(0) AND [tagp_price_basis]>(0));');
- IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Angebot') AND name=N'CK_Temp_Angebot_status')
-  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] WITH CHECK ADD CONSTRAINT [CK_Temp_Angebot_status] CHECK ([tag_status] IN (0,1,2,3,4,5));');
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Best_Position') AND name=N'CK_tbl_Temp_Best_Position_amount')
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] WITH CHECK ADD CONSTRAINT [CK_tbl_Temp_Best_Position_amount] CHECK ([tbp_amount]>(0));');
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Best_Position') AND name=N'CK_tbl_Temp_Best_Position_price')
@@ -2584,7 +2626,7 @@ BEGIN TRY
   EXEC(N'ALTER TABLE [BMSApp].[OptionOfferMailOutbox] WITH CHECK ADD CONSTRAINT [FK_OptionOfferMailOutbox_TempOffer] FOREIGN KEY ([TempOfferId]) REFERENCES [BMSApp].[tbl_Temp_Angebot] ([tag_id]);');
 
  COMMIT TRANSACTION;
- SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,47 AS expectedTables,N'installed' AS result;
+ SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,48 AS expectedTables,N'installed' AS result;
 END TRY
 BEGIN CATCH
  IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;

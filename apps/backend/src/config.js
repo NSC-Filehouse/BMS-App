@@ -74,6 +74,15 @@ const config = {
     enabled: toBool(process.env.BMS_OPTION_OFFER_MAIL_ENABLED, true),
     stockEnabled: toBool(process.env.BMS_STOCK_OFFER_MAIL_ENABLED, true),
   },
+  offerApi: {
+    enabled: toBool(process.env.BMS_OFFER_API_ENABLED, false),
+    baseAddress: String(process.env.BMS_OFFER_API_BASE_ADDRESS || '').trim(),
+    apiKey: String(process.env.BMS_OFFER_API_KEY || '').trim(),
+    environment: String(process.env.BMS_OFFER_API_ENVIRONMENT || 'test').trim().toLowerCase(),
+    mandants: String(process.env.BMS_OFFER_API_MANDANTS || 'TES').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
+    negotiate: toBool(process.env.BMS_OFFER_API_WINDOWS_AUTH, process.platform === 'win32'),
+    timeoutSec: Math.min(120, Math.max(5, toInt(process.env.BMS_OFFER_API_TIMEOUT_SEC, 30))),
+  },
 
   orderMail: {
     enabled: toBool(process.env.BMS_ORDER_MAIL_ENABLED, true),

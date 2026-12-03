@@ -8,6 +8,8 @@ const { loadGeneratedOfferHeaders, createGeneratedTempOffer } = require('../offe
 const { H, P, bmsOfferNumberSql, dbIdentifier } = require('../offers/storage');
 const { getUserIdentityByShortCode } = require('./users');
 const { createHttpError } = require('../utils');
+const { apiPendingStatus, offerErpSendEnabled } = require('../offers/erp-submission');
+const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 
 const outbox = 'BMSApp.OptionOfferMailOutbox';
 const documents = 'BMSApp.OptionOfferDocument';
@@ -39,12 +41,12 @@ async function requireOfferMailSchema(query) {
   }
 }
 
-async function offerMailSendEnabled() {
-  return optionOfferMailEnabled() && await offerMailSchemaReady();
+async function offerMailSendEnabled(database) {
+  return optionOfferMailEnabled() && await offerErpSendEnabled(database) && await offerMailSchemaReady();
 }
 
-async function stockOfferMailEnabled() {
-  return config.optionOfferMail.stockEnabled && await offerMailSendEnabled();
+async function stockOfferMailEnabled(database) {
+  return config.optionOfferMail.stockEnabled && await offerMailSendEnabled(database);
 }
 
 async function writeOfferMail(query, offer, tempOfferId, existing) {
@@ -114,14 +116,22 @@ async function queueOptionOffers(database, offers) {
       const sourceColumn = offer.stockPositionKey ? 'StockPositionKey' : 'OptionPositionId';
       const sourceId = offer.stockPositionKey ?? offer.positionId;
       const idQuery = await query(`
-        SELECT Id AS id, Status AS status FROM ${outbox} WITH (UPDLOCK, HOLDLOCK)
-        WHERE CompanyId = ? AND ${sourceColumn} = ? AND CustomerNumber = ?
-          ${offer.stockPositionKey ? 'AND OptionPositionId IS NULL' : ''}
+        SELECT o.Id AS id,o.Status AS status,h.tag_status AS offerStatus,${bmsOfferNumberSql} AS offerNumber
+        FROM ${outbox} o WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN ${H} h ON h.tag_id=o.TempOfferId AND h.tag_company_id=o.CompanyId
+        WHERE o.CompanyId=? AND o.${sourceColumn}=? AND o.CustomerNumber=?
+          ${offer.stockPositionKey ? 'AND o.OptionPositionId IS NULL' : ''}
       `, [offer.companyId, sourceId, offer.customerId]);
       const existing = idQuery.rows[0];
+      if (existing?.offerNumber || [2, 4, 5, apiPendingStatus].includes(Number(existing?.offerStatus))) {
+        throw createHttpError(409, 'Für diesen Kunden ist das Angebot bereits in BMS angelegt oder in Bearbeitung.', {
+          code: 'OPTION_OFFER_ALREADY_QUEUED',
+        });
+      }
       assertOfferMailReplaceable(existing, offer);
-      const id = await createGeneratedTempOffer(query, offer, headers.get(offer.customerId));
-      await writeOfferMail(query, offer, id, existing);
+      const submission = { ...offer, erpApi: usesBmsOfferApi(database.shortName) };
+      const id = await createGeneratedTempOffer(query, submission, headers.get(offer.customerId), database);
+      await writeOfferMail(query, submission, id, existing);
     }
   });
 }
@@ -136,7 +146,8 @@ async function claimOffer() {
       WHERE (o.NextAttemptAt IS NULL OR o.NextAttemptAt <= SYSUTCDATETIME())
         AND (o.Status = N'submitted' OR (o.Status = N'unknown' AND o.MailServiceId IS NOT NULL)
           OR (o.Status IN (N'pending', N'sending') AND h.tag_id IS NOT NULL AND
-            (h.tag_status IN (3,4,5) OR (${readyPdfSql}) OR JSON_VALUE(d.OfferJson, '$.validUntil') < ?))
+            (h.tag_status IN (3,4,5) OR (${readyPdfSql})
+             OR (COALESCE(JSON_VALUE(d.OfferJson, '$.erpApi'),N'false')<>N'true' AND JSON_VALUE(d.OfferJson, '$.validUntil') < ?)))
           OR (o.TempOfferId IS NULL AND o.Status=N'pending' AND o.AttemptCount=0 AND o.MailServiceId IS NULL))
       ORDER BY COALESCE(o.NextAttemptAt, o.CreatedAt), o.Id
     )
@@ -198,7 +209,7 @@ async function deliverOffer(client, row) {
   let request;
   try {
     const offer = JSON.parse(row.offerJson);
-    if (row.status === 'sending' && offer.validUntil && offer.validUntil < berlinDate()) {
+    if (row.status === 'sending' && !offer.erpApi && offer.validUntil && offer.validUntil < berlinDate()) {
       await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', 'Die Option ist abgelaufen.');
       return;
     }

@@ -17,7 +17,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiRequest, apiRequestBlob } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
-import { money, offerStatus } from '../utils/offers.js';
+import { money, offerStatus, OFFER_API_PENDING_STATUS } from '../utils/offers.js';
 import { createReturnTo, navigateToReturn } from '../utils/navigation.js';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import { useFeatureAccess } from '../components/FeatureAccess.jsx';
@@ -62,7 +62,10 @@ export default function TempOfferDetail() {
   const [busy, setBusy] = React.useState(false);
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [action, setAction] = React.useState('');
-  const waiting = offer?.status === 1 || ['pending', 'sending', 'submitted'].includes(offer?.mailStatus);
+  const erp = offer?.erpSubmission;
+  const waiting = erp?.state !== 'blocked' && (
+    [1, OFFER_API_PENDING_STATUS].includes(offer?.status) || ['pending', 'sending', 'submitted'].includes(offer?.mailStatus)
+  );
   React.useEffect(() => {
     if (busy) return;
     let active = true;
@@ -121,6 +124,19 @@ export default function TempOfferDetail() {
     } catch (e) {
       setError(e.message);
       setAction('');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function retryBms() {
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/temp-offers/${id}/erp-retry`, {
+        method: 'POST', body: JSON.stringify({ version: offer.version }),
+      });
+    } catch (e) {
+      setError(e.message);
     } finally {
       setBusy(false);
     }
@@ -196,6 +212,17 @@ export default function TempOfferDetail() {
               label={t('temp_order_status')}
               value={offerStatus(offer.status, t)}
             />
+            {erp?.state === 'document' && <Alert severity="info" sx={{ my: 1 }}>{t('offer_erp_pdf_pending')}</Alert>}
+            {erp?.state === 'blocked' && (
+              <Alert severity="error" sx={{ my: 1 }} action={!offer.readOnly && (
+                <Button color="inherit" disabled={busy} onClick={retryBms}>{t('offer_erp_retry')}</Button>
+              )}>
+                {t('offer_erp_blocked')}{erp.error && <div>{erp.error}</div>}
+              </Alert>
+            )}
+            {erp?.warnings?.length > 0 && (
+              <Alert severity="warning" sx={{ my: 1 }}>{erp.warnings.join(' · ')}</Alert>
+            )}
             {offer.mailStatus && (
               <InfoRow label={t('offer_mail_status')} value={t(
                 ['sent', 'failed', 'unknown'].includes(offer.mailStatus)
@@ -348,7 +375,7 @@ export default function TempOfferDetail() {
                 <Button
                   variant="contained"
                   color="primary"
-                  disabled={busy || offer.status === 1}
+                  disabled={busy || [1, OFFER_API_PENDING_STATUS].includes(offer.status)}
                   onClick={() => navigate(`/temp-offers/${encodeURIComponent(offer.id)}/order/new`, {
                     state: { returnTo: createReturnTo(location, state) },
                   })}

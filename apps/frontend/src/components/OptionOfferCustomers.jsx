@@ -308,7 +308,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
   const visible = customers.filter(customer => (!loading && !error || !stock && hasRecordedOffer(customer))
     && (!filter || customerSalesCodes(customer).includes(filter) || !stock && hasRecordedOffer(customer)));
   if (!stock) visible.sort((a, b) => a.name.localeCompare(b.name, lang));
-  const canSelect = customer => !loading && !error && !customer.readOnly && !customer.sent && !customer.queued && !customer.offerStatus;
+  const canSelect = customer => !loading && !error && !customer.readOnly && !customer.sent && !customer.queued && !customer.offerStatus && !customer.offerCreated;
   const chosen = visible.filter(customer => canSelect(customer) && selection.includes(customer.id));
 
   return <Card component="section" aria-labelledby={titleId} sx={{ mb: 1.5 }}>

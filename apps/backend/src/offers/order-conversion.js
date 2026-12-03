@@ -7,6 +7,7 @@ const { pilotFeaturesForIdentity } = require('../pilot-features');
 const { hasExecutiveAccess } = require('../executive-access');
 const { createHttpError } = require('../utils');
 const { H, P, bmsOfferNumberSql, read } = require('./storage');
+const { apiPendingStatus } = require('./erp-submission');
 
 const orderPositions = appTableSql('tempOrderPosition');
 const offerMail = 'BMSApp.OptionOfferMailOutbox';
@@ -37,7 +38,7 @@ async function readOfferForOrder(query, req, offerId, owner, locked = false) {
   if (!offer) {
     throw createHttpError(404, 'Angebot nicht gefunden.', { code: 'OFFER_NOT_FOUND' });
   }
-  if (offer.status === 1) {
+  if ([1, apiPendingStatus].includes(offer.status)) {
     throw createHttpError(409, 'Bitte zuerst die BMS-Übernahme des Angebots abwarten.', {
       code: 'OFFER_ORDER_WAITING_FOR_BMS',
     });

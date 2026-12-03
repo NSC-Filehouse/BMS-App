@@ -29,6 +29,7 @@ import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
 import TempPlanningHint from '../components/TempPlanningHint.jsx';
 import { getMandant } from '../utils/mandant.js';
 import ProductOfferCustomers from '../components/ProductOfferCustomers.jsx';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { PositionDetailHeader, PositionDetailRow } from '../components/PositionDetail.jsx';
 import { buildProductSourceQuery } from '../utils/vlScope.js';
 import { optionPositionTitle } from '../utils/optionDisplay.js';
@@ -139,6 +140,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
+  const { features } = useFeatureAccess();
   const source = redesigned ? Object.fromEntries(new URLSearchParams(location.search)) : location.state;
   const vlMandantId = String(source?.vlMandantId || '').trim();
   const sourceQuery = buildProductSourceQuery(vlMandantId, source?.vlScope);
@@ -494,7 +496,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
           </CardContent>
         </Card>
       ))}
-      {!loading && !error && item && (redesigned || location.state?.fromVl) && (
+      {features.offers && !loading && !error && item && (redesigned || location.state?.fromVl) && (
         <ProductOfferCustomers key={JSON.stringify([getMandant(), id, stockQuery])}
           item={item} query={stockQuery} readOnly={readOnlyVl} />
       )}

@@ -8,6 +8,7 @@ const { singleEmail } = require('../options/offer-documents');
 const { H, P, headerFields, positionFields, insert } = require('./storage');
 const { offerDate, setOfferAmounts, text: boundedText } = require('./values');
 const { incotermCode } = require('../incoterm');
+const { apiPendingStatus, queueErpSubmission } = require('./erp-submission');
 
 const text = value => String(value ?? '').trim();
 const key = value => text(value).toUpperCase();
@@ -102,24 +103,26 @@ async function loadGeneratedOfferHeaders(database, offers) {
   }));
 }
 
-async function createGeneratedTempOffer(query, offer, header) {
+async function createGeneratedTempOffer(query, offer, header, database) {
   const position = {
     lineNo: 1, lineKey: randomUUID(), articleIndex: offer.articleIndex, article: offer.article.slice(0, 75),
     masterArticle: offer.article.slice(0, 75), quantity: offer.quantityKg, unit: 'KG', price: offer.salePrice,
     priceBasis: 1000, costPrice: offer.costPrice || 0, wpzOriginal: true, wpzComment: 'Original verwenden', reserve: false,
     sourceBeNumber: offer.stockOrderPosition || null,
     optionPositionId: offer.stockPositionKey ? null : offer.positionId,
+    description: offer.batch ? `Charge ${offer.batch}` : null,
   };
   setOfferAmounts(header, [position]);
   const result = await insert(query, H, headerFields, header, {
     tag_company_id: offer.companyId, tag_created_by: offer.senderCode, tag_modified_by: offer.senderCode,
-    tag_client_request_id: offer.messageKey, tag_status: 1, tag_released_at: new Date().toISOString(),
+    tag_client_request_id: offer.messageKey, tag_status: offer.erpApi ? apiPendingStatus : 1, tag_released_at: new Date().toISOString(),
     tag_valid_until: offer.validUntil || null,
   });
   const id = result.rows[0].tag_id;
   await insert(query, P, positionFields, position, {
-    tagp_offer_id: id, tagp_description: offer.batch ? `Charge ${offer.batch}` : null,
+    tagp_offer_id: id,
   });
+  await queueErpSubmission(query, database, id, offer, header, [position]);
   return id;
 }
 

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const calls = [];
+let existingOffer;
 require.cache[require.resolve('../src/db/access')] = { exports: {
   runSQLQueryAccess: async (_database, sql) => {
     assert.match(sql, /SELECT.*[\s\S]*(dbo.tblKunden|dbo.tblBest_Position)/);
@@ -21,7 +22,7 @@ require.cache[require.resolve('../src/db/access')] = { exports: {
     query: async (sql, params) => {
       calls.push({ sql, params, transaction: true });
       if (sql.includes('COL_LENGTH')) return { rows: [{ ready: 1 }] };
-      if (sql.includes('WITH (UPDLOCK')) return { rows: [] };
+      if (sql.includes('WITH (UPDLOCK')) return { rows: existingOffer ? [existingOffer] : [] };
       if (sql.includes('INSERT INTO [BMSApp].[tbl_Temp_Angebot]')) return { rows: [{ tag_id: 81 }] };
       if (sql.includes('OUTPUT inserted.Id AS id')) return { rows: [{ id: 42 }] };
       return { rows: [{ Id: 42 }] };
@@ -50,7 +51,7 @@ const bmsDocument = {
 const pdf = Buffer.from('%PDF-1.7\nExact ERP bytes');
 const row = { id: 42, tempOfferId: 81, attempt: 1, erpStatus: 2, createdBy: 'AD', offerNumber: 'AN-42', pdf, issueDate: '2026-11-23', sellerName: 'Musterverkäufer',
   offerJson: JSON.stringify(offer), documentJson: JSON.stringify(bmsDocument) };
-test.beforeEach(() => { calls.length = 0; });
+test.beforeEach(() => { calls.length = 0; existingOffer = null; });
 
 test('accepted mail keeps its MailService ID and creates no ERP activity yet', async () => {
   await deliverOffer({
@@ -150,6 +151,15 @@ test('an option without packaging requires an explicit valid packaging ID before
   assert.ok(calls.every(call => !call.transaction));
   await queueOptionOffers({ firmaId: 3 }, [{ ...submission, requestedPackagingId: 34 }]);
   assert.ok(calls.some(call => call.transaction && call.sql.includes('INSERT INTO [BMSApp].[tbl_Temp_Angebot]')));
+});
+
+test('a failed preview email cannot create a second ERP offer', async () => {
+  existingOffer = { id: 42, status: 'failed', offerStatus: 2, offerNumber: '0-01-26-00042' };
+  await assert.rejects(queueOptionOffers({ firmaId: 3 }, [{
+    ...offer, companyId: 3, positionId: 17, customerId: '100', customerName: 'Test GmbH',
+    contactId: 11, incotermId: 7, incotermText: 'CFR', articleIndex: 'A', packagingId: 34,
+  }]), { status: 409 });
+  assert.ok(calls.every(call => !call.sql.includes('INSERT INTO')));
 });
 
 test('confirmation marks only the outbox for an internal preview', async () => {

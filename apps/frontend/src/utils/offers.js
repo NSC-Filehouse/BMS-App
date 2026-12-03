@@ -2,11 +2,13 @@ import { createCustomerOperationId as createId } from './customerCreation.js';
 import { TEMP_ORDER_STATUS_LABEL_KEYS } from './tempOrderStatus.js';
 
 export const defaultOfferQuantityKg = '24750';
+export const OFFER_API_PENDING_STATUS = 6;
 
 const offerStatusLabelKeys = {
   ...TEMP_ORDER_STATUS_LABEL_KEYS,
   4: 'temp_offer_status_converted',
   5: 'temp_offer_status_not_interested',
+  [OFFER_API_PENDING_STATUS]: TEMP_ORDER_STATUS_LABEL_KEYS[1],
 };
 
 export const offerStatus = (status, t) => {

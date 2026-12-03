@@ -218,6 +218,7 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
     const canOpenOffer = offersEnabled && offerId > 0 && (viewAll || (shortCode && shortCode === text(record?.OfferOwner).toUpperCase()));
     return { ...customer, sent: status === 'sent', queued: Boolean(status && !['sent', 'failed'].includes(status)),
       failed: status === 'failed', ...([4, 5].includes(offerStatus) ? { offerStatus } : {}),
+      ...(offerStatus === 2 ? { offerCreated: true } : {}),
       ...(canOpenOffer ? { offerId } : {}) };
   };
   let actionableIds;

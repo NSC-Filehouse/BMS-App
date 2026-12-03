@@ -85,7 +85,7 @@ Auftragsposition in beide Richtungen. Über die Auftragsposition ist die
 interne Auftrags-ID verfügbar. So können Positionen eines Angebots auch
 verschiedenen Aufträgen zugeordnet werden.
 
-## Reservierung und externer BMS-Import
+## Reservierung und BMS-Übergabe
 
 Ohne ausdrücklich aktivierte Reservierung beeinflussen Angebote keine
 Verfügbarkeiten. Eine Reservierung benötigt BE-Position, Lager, passende Menge
@@ -97,33 +97,54 @@ Auftragsübergaben. Offene Temp-Aufträge werden bei der Reservierung abgezogen.
 Kopieren legt keine Reservierung an. Es entstehen keine Verkaufsereignisse,
 Mails, Pushs oder Kreditlimit-Anfragen.
 
-Der externe BMS-Importer liest in `BMSApp.tbl_Temp_Angebot` nur Status 1.
-Status 0 bedeutet erstellt, Status 1 an BMS gesendet, Status 2 erledigt und
-Status 3 Nacharbeit. Bei Erfolg schreibt BMS die Angebotsnummer in
-`BMS_Angebotsnummer NVARCHAR(22) NULL` und die unveränderten PDF-Bytes in
-`tag_offer_pdf VARBINARY(MAX)`. Die App liest bei leerem Rückgabefeld die
-bisherige Nummer aus `tag_bms_offer_number`. Nummer, PDF und Status 2 sollen gemeinsam
-für dieselbe `tag_id` und `tag_company_id` gespeichert werden. Bei Nacharbeit
-schreibt BMS die Rückmeldung in `tag_return_comment`.
-Der Import muss über `tag_id` idempotent sein.
-Die Zielmandanten-ID ist tag_company_id; Kunde und Artikel sind technische
-Schlüssel des Zielmandanten. Die Nummernvergabe muss den bestehenden ERP-
-Mechanismus verwenden, niemals MAX+1. Bei älteren Angeboten ohne gespeichertes
-Angebotsdatum dient das Erstellungsdatum als Rückfallwert.
-Positionsdaten umfassen Menge, Einheit, Preisbasis, VK, EP, Liefer-/Valutadatum
-und WPZ-Anweisung. BMS-Muster-/Auftrag-/Abgelehnt-Flags bleiben bei Neuanlage aus.
-Preisstaffeln dürfen nicht zusammengeführt werden. Die Übernahme erzeugt keinen
-Verkauf und keine zweite Reservierung.
+Bei aktiviertem API-Versand legt die Freigabe von manuellen, Options- und
+VL-Angeboten den MAJA-Aufruf und den Mailauftrag in derselben App-Transaktion an.
+Status 6 kennzeichnet laufende API-Angebote, Status 1 gehört zum bisherigen
+externen Importer. Der neue Worker übernimmt ausschließlich neu eingereihte
+API-Vorgänge aus `BMSApp.OfferErpSubmission`. Alte Status-1-Angebote bleiben
+beim bisherigen Ablauf. Das gilt auch für neue Angebote aus Mandanten, die
+noch beim bisherigen Importer sind. Status 0 bedeutet erstellt, 2 erledigt und
+3 Nacharbeit.
 
-Bei der Freigabe prüft die App die Mailadresse des gewählten Ansprechpartners
-und legt einen Versandauftrag zum Angebot an. Sobald Status 2, die BMS-Nummer
-und eine PDF vorliegen, erscheint die Datei im Angebotsdetail. Der gemeinsame
-Mail-Worker sendet die Testmail ausschließlich an den Angebotsersteller. Sie enthält
-die unveränderte ERP-PDF und die Angebots-XML mit allen Positionen. Der Worker
-benötigt einen eingerichteten MailService und ist standardmäßig aktiv.
-Mit `BMS_OPTION_OFFER_MAIL_ENABLED=false` lässt sich der Versand abschalten.
-Die Testmail erzeugt keinen Eintrag in der Kundenhistorie. Bestehende Angebote
-ohne Versandauftrag bleiben ohne Mail.
+Der Worker ruft `POST /api/v1/mandanten/{mandant}/angebote` mit einem dauerhaft
+gespeicherten Request und Idempotency-Key auf. Die ERP-Nummer, bestätigten
+Summen und Anlageantwort einschließlich Aktivitäts-ID werden gespeichert.
+MAJA legt die Aktivität „Angebot nachfassen“ an. Anschließend ruft der Worker
+das PDF mit `GET …/dokumente/angebot/{nummer}?modus=vorhanden` ab. Fehlt es,
+prüft er den Dokumentstatus und holt es mit einem eigenen Wiederholungsschlüssel
+über `POST …/angebote/{nummer}/dokument` nach. Das PDF wird unverändert in
+`tag_offer_pdf` gespeichert und die App setzt Status 2. Bei einer
+Unterbrechung führt „Fortsetzen“ denselben Vorgang mit denselben Schlüsseln
+weiter. Ein bestätigter Validierungsfehler öffnet das Angebot zur Nacharbeit.
+
+Die API akzeptiert höchstens 99 Positionen. Die Reihenfolge und einzelne
+Preisstaffeln bleiben erhalten. Die App rechnet den Verkaufspreis auf die
+BMS-Preisbasis um. Verpackung und Incoterm werden als Text aus den Stammdaten
+übergeben. Die vorhandenen Kontakt-, Verpackungs-, Lieferbedingungs- und
+Lieferadress-IDs bleiben im Temp-Angebot. Der erfasste FCA-Ladeort und eine
+abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
+enthält dafür derzeit kein Feld.
+
+Beim Versand in der Testphase erhält ausschließlich der ursprüngliche
+Angebotsersteller die unveränderte ERP-PDF und die Angebots-XML. Der
+Mail-Worker benötigt den MailService. `BMS_OPTION_OFFER_MAIL_ENABLED=false`
+schaltet den Mail-Worker ab.
+
+### API-Versand einschalten
+
+Für bestehende Installationen wird
+[`offer-erp-submission.sql`](../apps/backend/sql/upgrades/offer-erp-submission.sql)
+in der zentralen App-Datenbank ausgeführt. Die Neuinstallation enthält dieselbe
+Warteschlange bereits. Danach werden `BMS_OFFER_API_BASE_ADDRESS`,
+`BMS_OFFER_API_KEY`, `BMS_OFFER_API_ENVIRONMENT` und
+`BMS_OFFER_API_MANDANTS` konfiguriert. Für den ersten Test gilt der Mandant
+`TES` und die bestätigte Betriebsart des Testdienstes. Bei Windows-Anmeldung
+nutzt der Dienst `curl.exe` mit SSPI unter seiner eigenen Identität. Vor dem
+ersten Schreibaufruf prüft er die MAJA-Betriebsart und das PDF-Abrufrecht
+über Leseaufrufe.
+Erst nach Prüfung von Prüf-, Schreib- und PDF-Abrufrecht wird
+`BMS_OFFER_API_ENABLED=true` gesetzt. Ein bereits eingereihter Vorgang bleibt
+an seine konfigurierte Adresse und Betriebsart gebunden.
 
 ## Prüfungen
 

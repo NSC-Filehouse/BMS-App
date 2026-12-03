@@ -38,6 +38,7 @@ const { startVlCompletionMailWorker } = require('./db/vl-completion-mail');
 const { startDailyVlMailWorker } = require('./db/daily-vl-mail');
 const { startPurchaseOrderMailWorker } = require('./db/purchase-order-mail-outbox');
 const { startOptionOfferMailWorker } = require('./db/option-offer-outbox');
+const { startOfferErpWorker } = require('./offers/erp-submission');
 
 const { notFound } = require('./middlewares/notFound.middleware');
 const { errorHandler } = require('./middlewares/error.middleware');
@@ -170,4 +171,5 @@ app.listen(config.port, config.host, () => {
   startDailyVlMailWorker();
   startPurchaseOrderMailWorker();
   startOptionOfferMailWorker();
+  startOfferErpWorker();
 });
