@@ -130,7 +130,7 @@ function loadWithMocks(filename, mocks) {
 }
 async function fixture(t) {
   const state = { headers: [], positions: [], calls: [], transactionCount: 0, schemaReady: false, stock: [],
-    drafts: [], mail: [], erpStates: new Map(), recipientEmail: 'kunde@example.invalid' };
+    drafts: [], mail: [], erpStates: new Map(), erpJobs: new Map(), erpCalls: [], recipientEmail: 'kunde@example.invalid' };
   let nextId = 1;
   function project(row, fields) {
     return Object.fromEntries(
@@ -143,6 +143,36 @@ async function fixture(t) {
     if (sql.includes("OBJECT_ID(N'BMSApp.OfferErpSubmission'")) return { rows: [{ ready: Number(state.schemaReady) }] };
     if (sql.startsWith('SELECT TempOfferId AS id, State AS erpState')) {
       return { rows: params.filter(id => state.erpStates.has(id)).map(id => ({ id, erpState: state.erpStates.get(id) })) };
+    }
+    if (sql.includes("UPDATE s SET State=N'document', LeaseId=?")) {
+      const [lease, id, companyId, mandant, baseAddress, environment, owner] = params;
+      const job = state.erpJobs.get(id);
+      const offer = state.headers.find(row => row.tag_id === id && row.tag_company_id === companyId
+        && row.tag_status === 6 && (owner === undefined || row.tag_created_by === owner));
+      if (!offer || !job || offer.BMS_Angebotsnummer !== JSON.parse(job.response).nummer || job.lease
+        || job.mandant !== mandant || job.baseAddress !== baseAddress || job.environment !== environment
+        || !['blocked', 'document'].includes(job.state)) return { rows: [] };
+      Object.assign(job, { lease, state: 'document', attempt: 1 });
+      return { rows: [{ ...job, id }] };
+    }
+    if (sql.includes("SET State=N'done',ResponseBody=?")) {
+      const [response, id, lease] = params;
+      const job = state.erpJobs.get(id);
+      assert.equal(job.lease, lease);
+      Object.assign(job, { state: 'done', response, lease: null });
+      return { rows: [{ id }] };
+    }
+    if (sql.includes('SET State=?,LastError=?,RetryAt=')) {
+      const [status, error, , id, lease] = params;
+      const job = state.erpJobs.get(id);
+      assert.equal(job.lease, lease);
+      Object.assign(job, { state: status, error, lease: null });
+      return { rows: [] };
+    }
+    if (sql.includes('SET tag_status=2,tag_offer_pdf=?')) {
+      const [pdf, id] = params;
+      Object.assign(state.headers.find(row => row.tag_id === id), { tag_status: 2, pdf });
+      return { rows: [{ id }] };
     }
     if (sql.includes('COL_LENGTH')) return { rows: [{ ready: Number(sql.includes('tag_offer_pdf') || state.schemaReady) }] };
     if (sql.includes('OUTPUT inserted.Id AS id') && sql.includes('OptionOfferMailOutbox')) {
@@ -297,6 +327,23 @@ async function fixture(t) {
     './access': { runSQLQuerySqlServer: async (_database, sql, params) => (await query(sql, params)).rows },
     '../offers/erp-mail': mail,
   });
+  const erp = loadWithMocks(path.resolve(__dirname, '../src/offers/erp-submission.js'), {
+    '../config': { sql: {}, offerApi: { baseAddress: 'https://erp.example.invalid', environment: 'test' } },
+    '../db/access': {
+      runSQLQuerySqlServer: async (_database, sql, params) => (await query(sql, params)).rows,
+      withSqlTransaction: async (_database, work) => work({ query }),
+    },
+    './bms-offer-api': {
+      ...require('../src/offers/bms-offer-api'),
+      canSubmitBmsOffer: mandant => mandant === 'TES',
+      createBmsOfferClient: () => ({
+        pdf: (mandant, number) => {
+          state.erpCalls.push({ mandant, number });
+          return state.erpPdfResponse;
+        },
+      }),
+    },
+  });
   const route = loadWithMocks(
     path.resolve(__dirname, '../src/routes/temp-offers.routes.js'),
     {
@@ -306,6 +353,7 @@ async function fixture(t) {
           req.database = {
             firmaId: Number(req.header('x-test-company') || 0),
             databaseName: 'BMS.TES',
+            shortName: 'TES',
           };
           req.userIdentity =
             who === 'NSC'
@@ -376,6 +424,7 @@ async function fixture(t) {
         loadCustomerDeliveryAddresses: async () => [{ id: 357, text: 'Werkstraße 2' }],
       },
       '../offers/erp-mail': mail,
+      '../offers/erp-submission': erp,
       '../db/option-offer-outbox': outbox,
       '../db/customer-access': {
         getCustomerAccessScope: async () => ({ isFullAccess: true }),
@@ -631,6 +680,40 @@ test('NSC can view an AKI offer and switch back to own offers', async (t) => {
   const detail = await call(`/temp-offers/${id}`);
   assert.equal(detail.json.data.createdBy, 'AKI');
   assert.equal(detail.json.data.readOnly, true);
+});
+
+test('recovering an existing ERP PDF uses the stored number, authorizes the retry and saves the document', async (t) => {
+  const { state, call } = await fixture(t);
+  const nsc = { 'x-test-user': 'NSC' };
+  const { json: { data: { id } } } = await call('/temp-offers', 'POST', input(), nsc);
+  const number = '0-01-26-00004';
+  const job = { state: 'blocked', mandant: 'TES', baseAddress: 'https://erp.example.invalid', environment: 'test',
+    response: JSON.stringify({ nummer: number }), lease: 'active-worker' };
+  state.schemaReady = true;
+  state.erpJobs.set(id, job);
+  Object.assign(state.headers[0], { tag_status: 6, BMS_Angebotsnummer: number });
+  const retryUrl = `/temp-offers/${id}/pdf/retry`;
+
+  assert.equal((await call(retryUrl, 'POST', undefined, nsc)).json.code, 'OFFER_PDF_NOT_READY');
+  job.lease = null;
+  assert.equal((await call(retryUrl, 'POST', undefined, { 'x-test-user': 'AKI' })).status, 404);
+  assert.equal((await call(retryUrl, 'POST', undefined, { ...nsc, 'x-test-company': '3' })).status, 404);
+  assert.deepEqual(state.erpCalls, []);
+
+  state.erpPdfResponse = { status: 403, data: { code: 'AUTH.RECHT_FEHLT' } };
+  assert.equal((await call(retryUrl, 'POST', undefined, nsc)).json.code, 'OFFER_PDF_NOT_READY');
+  assert.equal(job.state, 'blocked');
+  assert.equal(job.error, 'AUTH.RECHT_FEHLT');
+  assert.equal(state.headers[0].tag_status, 6);
+
+  const pdf = Buffer.from('%PDF-1.7\nNachgeliefert');
+  state.erpPdfResponse = { status: 200, contentType: 'application/pdf', body: pdf };
+  const recovered = await call(retryUrl, 'POST', { number: '0-01-26-99999' }, nsc);
+  assert.deepEqual(recovered, { status: 200, pdf });
+  assert.deepEqual((await call(`/temp-offers/${id}/pdf`, 'GET', undefined, nsc)).pdf, pdf);
+  assert.deepEqual(state.erpCalls, [{ mandant: 'TES', number }, { mandant: 'TES', number }]);
+  assert.equal(job.state, 'done');
+  assert.equal(state.headers[0].tag_status, 2);
 });
 
 test('offer list loads ERP PDF states only for visible API offers with a BMS number', async (t) => {

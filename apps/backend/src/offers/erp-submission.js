@@ -3,7 +3,7 @@ const config = require('../config');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('../db/access');
 const { createHttpError } = require('../utils');
-const { H, P } = require('./storage');
+const { H, P, bmsOfferNumberSql } = require('./storage');
 const {
   assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, offerApiConfigured, createBmsOfferClient, offerRequest,
 } = require('./bms-offer-api');
@@ -12,6 +12,7 @@ const submissions = '[BMSApp].[OfferErpSubmission]';
 const apiPendingStatus = 6;
 const schemaSql = `SELECT CASE WHEN OBJECT_ID(N'BMSApp.OfferErpSubmission',N'U') IS NULL THEN 0 ELSE 1 END AS ready`;
 const run = async (sql, params = []) => ({ rows: await runSQLQuerySqlServer(config.sql.database, sql, params) });
+const workerDatabase = { run, transaction: work => withSqlTransaction(config.sql.database, ({ query }) => work(query)) };
 
 async function offerErpSchemaReady(query = run) {
   return Number((await query(schemaSql)).rows[0]?.ready) === 1;
@@ -233,10 +234,30 @@ async function processSubmission(job, client, database) {
   }
 }
 
+async function recoverErpPdf(database, id, ownerFilter) {
+  if (!canSubmitBmsOffer(database.shortName) || !await offerErpSchemaReady()) return;
+  const { baseAddress, environment } = config.offerApi;
+  const [job] = (await run(`
+    UPDATE s SET State=N'document', LeaseId=?,
+      AttemptCount=CASE WHEN s.State=N'blocked' THEN 1 ELSE s.AttemptCount+1 END,
+      RetryAt=DATEADD(MINUTE,12,SYSUTCDATETIME())
+    OUTPUT inserted.TempOfferId AS id,inserted.Mandant AS mandant,inserted.State AS state,
+      inserted.LeaseId AS lease,inserted.DocumentKey AS documentKey,
+      inserted.ResponseBody AS response,inserted.AttemptCount AS attempt
+    FROM ${submissions} s JOIN ${H} h ON h.tag_id=s.TempOfferId
+    WHERE s.TempOfferId=? AND h.tag_company_id=? AND h.tag_status=${apiPendingStatus}
+      AND s.Mandant=? AND s.ApiBaseAddress=? AND s.Environment=?
+      AND s.State IN (N'document',N'blocked') AND JSON_VALUE(s.ResponseBody,N'$.nummer')=${bmsOfferNumberSql}
+      AND (s.LeaseId IS NULL OR s.RetryAt<=SYSUTCDATETIME())
+      ${ownerFilter === null ? '' : 'AND h.tag_created_by=?'}
+  `, [randomUUID(), id, database.firmaId, database.shortName.toUpperCase(), baseAddress, environment,
+    ...(ownerFilter === null ? [] : [ownerFilter])])).rows;
+  if (job) await processSubmission(job, createBmsOfferClient(), workerDatabase);
+}
+
 function startOfferErpWorker() {
   if (!offerApiConfigured()) return;
   const client = createBmsOfferClient();
-  const database = { run, transaction: work => withSqlTransaction(config.sql.database, ({ query }) => work(query)) };
   let busy = false;
   let schemaReady = false;
   async function processQueue() {
@@ -248,7 +269,7 @@ function startOfferErpWorker() {
       for (let count = 0; count < 10; count++) {
         const job = await claimSubmission();
         if (!job) break;
-        await processSubmission(job, client, database);
+        await processSubmission(job, client, workerDatabase);
       }
     } catch (error) {
       logger.error('Die BMS-Angebotswarteschlange konnte nicht verarbeitet werden.', error);
@@ -260,5 +281,5 @@ function startOfferErpWorker() {
 
 module.exports = {
   apiPendingStatus, offerErpSchemaReady, offerErpSendEnabled, queueErpSubmission, loadErpSubmission, retryErpSubmission,
-  startOfferErpWorker, processSubmission,
+  startOfferErpWorker, processSubmission, recoverErpPdf,
 };

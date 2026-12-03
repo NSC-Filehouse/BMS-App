@@ -25,7 +25,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { SEARCH_MIN } from '../config.js';
-import { money, offerStatus } from '../utils/offers.js';
+import { money, offerStatus, OFFER_API_PENDING_STATUS } from '../utils/offers.js';
 import { createReturnTo } from '../utils/navigation.js';
 import { useTempOfferPreview } from '../components/useTempOfferPreview.jsx';
 
@@ -45,6 +45,7 @@ export default function TempOffersList() {
   const [result, setResult] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
+  const [revision, setRevision] = React.useState(0);
   React.useEffect(() => {
     const h = setTimeout(() => {
       const value = search.trim();
@@ -73,11 +74,13 @@ export default function TempOffersList() {
     return () => {
       active = false;
     };
-  }, [q, status, period, ownerScope, page, customerId]);
+  }, [q, status, period, ownerScope, page, customerId, revision]);
   const returnTo = createReturnTo(location, {
     listState: { q, status, period, ownerScope, page, customerId },
   });
-  const { openOffer, error: offerOpenError, dialog: offerPreview } = useTempOfferPreview(returnTo);
+  const { openOffer, error: offerOpenError, dialog: offerPreview, loadingOfferId } = useTempOfferPreview(
+    returnTo, () => setRevision((value) => value + 1),
+  );
   const pages = Math.max(1, Math.ceil((result?.meta?.total || 0) / 12));
   return (
     <Box
@@ -340,13 +343,17 @@ export default function TempOffersList() {
                           color="primary.main"
                           to={`/temp-offers/${o.id}`}
                           state={{ returnTo }}
+                          aria-busy={loadingOfferId === o.id}
                           sx={{ overflowWrap: 'anywhere', textDecoration: 'underline' }}
                           onClick={(event) => {
                             event.stopPropagation();
-                            if ([2, 4, 5].includes(o.status)) void openOffer(event, o.id);
+                            const retryMissingPdf = o.status === OFFER_API_PENDING_STATUS;
+                            if (retryMissingPdf || [2, 4, 5].includes(o.status)) {
+                              void openOffer(event, o.id, { retryMissingPdf });
+                            }
                           }}
                         >
-                          {o.bmsOfferNumber}
+                          {o.bmsOfferNumber}{loadingOfferId === o.id && <CircularProgress size={12} sx={{ ml: 0.75 }} />}
                         </Typography>
                       )}
                     </Box>

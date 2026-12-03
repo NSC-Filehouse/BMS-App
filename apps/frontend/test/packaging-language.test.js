@@ -623,33 +623,56 @@ test('the offer ID opens details while PDF is pending and the same link opens th
   assert.equal(view.navigations.length, 1);
 });
 
-test('the offers list links blocked offers to details and opens available PDFs', async () => {
+test('the offers list retries a missing PDF, falls back to details and opens a recovered PDF', async () => {
   const pdf = new Blob(['%PDF'], { type: 'application/pdf' });
   const pdfRequests = [];
-  const view = await mount('../src/pages/TempOffersList.jsx', {}, async path => {
+  const missing = () => Object.assign(new Error('Waiting for PDF'), { code: 'OFFER_PDF_NOT_READY' });
+  let canRecover = false;
+  let recovered = false;
+  const view = await mount('../src/pages/TempOffersList.jsx', {}, async (path, _lang, options) => {
     if (path.startsWith('/temp-offers?')) return { data: [
-      { id: 1031, status: 6, bmsOfferNumber: '0-01-26-00004', erpState: 'blocked' },
+      { id: 1031, status: recovered ? 2 : 6, bmsOfferNumber: '0-01-26-00004', erpState: recovered ? undefined : 'blocked' },
       { id: 1032, status: 2, bmsOfferNumber: '0-01-26-00005' },
     ], meta: { total: 2 } };
-    pdfRequests.push(path);
+    pdfRequests.push([options.method ?? 'GET', path]);
+    if (path === '/temp-offers/1031/pdf') throw missing();
+    if (path === '/temp-offers/1031/pdf/retry') {
+      if (!canRecover) throw missing();
+      recovered = true;
+    }
     return pdf;
   });
   await view.flush();
   const blocked = view.find(node => node.props?.to === '/temp-offers/1031');
   assert.equal(blocked.props.component, 'Link');
-  assert.deepEqual(blocked.props.children, ['0-01-26-00004']);
+  assert.equal(blocked.props.children[0], '0-01-26-00004');
   assert.match(view.text(), /In BMS angelegt · PDF-Abruf blockiert/);
   let stopped = 0;
-  blocked.props.onClick({ stopPropagation() { stopped++; }, preventDefault() { assert.fail('The detail link should navigate'); } });
-  assert.deepEqual(pdfRequests, []);
-  const ready = view.find(node => node.props?.to === '/temp-offers/1032');
-  let prevented = false;
-  ready.props.onClick({ stopPropagation() { stopped++; }, preventDefault() { prevented = true; } });
+  let prevented = 0;
+  const click = event => ({ stopPropagation() { stopped++; }, preventDefault() { prevented++; }, ...event });
+  blocked.props.onClick(click({ ctrlKey: true }));
+  assert.equal(prevented, 0);
+  blocked.props.onClick(click());
+  blocked.props.onClick(click());
   await view.flush();
-  assert.equal(stopped, 2);
-  assert.equal(prevented, true);
-  assert.deepEqual(pdfRequests, ['/temp-offers/1032/pdf']);
+  const retry = [['GET', '/temp-offers/1031/pdf'], ['POST', '/temp-offers/1031/pdf/retry']];
+  assert.deepEqual(pdfRequests, retry);
+  assert.deepEqual(view.navigations, [{ path: '/temp-offers/1031', options: { state: { returnTo: {} } } }]);
+
+  canRecover = true;
+  blocked.props.onClick(click());
+  await view.flush();
   assert.equal(view.find(node => node.type === 'LazyPdfDialog').props.pdfBlob, pdf);
+  assert.doesNotMatch(view.text(), /PDF-Abruf blockiert/);
+  assert.equal(view.navigations.length, 1);
+
+  const ready = view.find(node => node.props?.to === '/temp-offers/1032');
+  ready.props.onClick(click());
+  await view.flush();
+  assert.equal(stopped, 5);
+  assert.equal(prevented, 4);
+  assert.deepEqual(pdfRequests, [...retry, ...retry, ['GET', '/temp-offers/1032/pdf']]);
+  assert.equal(view.find(node => node.type === 'LazyPdfDialog').props.offer.id, 1032);
 });
 
 test('recorded offers sort with article buyers and remain visible under the sales filter', async () => {

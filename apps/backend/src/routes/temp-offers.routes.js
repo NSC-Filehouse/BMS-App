@@ -49,7 +49,7 @@ const { manualOfferMail } = require('../offers/erp-mail');
 const { queueManualOffer, discardManualOfferMail, offerMailSchemaReady, storedPdfSql } = require('../db/option-offer-outbox');
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 const {
-  apiPendingStatus, offerErpSchemaReady, queueErpSubmission, loadErpSubmission, retryErpSubmission,
+  apiPendingStatus, offerErpSchemaReady, queueErpSubmission, loadErpSubmission, retryErpSubmission, recoverErpPdf,
 } = require('../offers/erp-submission');
 const offerDownloadPdfSql = `h.tag_status IN (2,4,5) AND ${storedPdfSql}`;
 const notInterestedSourceStatuses = [2, 3, 4];
@@ -361,26 +361,33 @@ router.get(
   }),
 );
 
-router.get(
-  '/temp-offers/:id/pdf',
-  ...gate,
-  asyncHandler(async (req, res) => {
-    const id = offerId(req);
-    if (!await offerMailSchemaReady()) notFound();
-    const ownerFilter = offerReadOwnerFilter(req);
-    const [row] = (await query(`
-      SELECT h.tag_offer_pdf AS pdf, ${bmsOfferNumberSql} AS number
-      FROM ${H} h WHERE h.tag_id=? AND h.tag_company_id=?
-        ${ownerFilter === null ? '' : 'AND h.tag_created_by=?'} AND ${offerDownloadPdfSql}
-    `, [id, req.database.firmaId, ...(ownerFilter === null ? [] : [ownerFilter])])).rows;
-    if (!row) throw createHttpError(404, 'Die Angebots-PDF liegt noch nicht vor.', { code: 'OFFER_PDF_NOT_READY' });
-    const name = String(row.number).trim().replace(/[^a-z0-9._-]/gi, '_');
-    res.set({
-      'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="Angebot-${name}.pdf"`,
-      'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
-    }).send(row.pdf);
-  }),
-);
+async function sendStoredOfferPdf(req, res, id) {
+  const ownerFilter = offerReadOwnerFilter(req);
+  const [row] = (await query(`
+    SELECT h.tag_offer_pdf AS pdf, ${bmsOfferNumberSql} AS number
+    FROM ${H} h WHERE h.tag_id=? AND h.tag_company_id=?
+      ${ownerFilter === null ? '' : 'AND h.tag_created_by=?'} AND ${offerDownloadPdfSql}
+  `, [id, req.database.firmaId, ...(ownerFilter === null ? [] : [ownerFilter])])).rows;
+  if (!row) throw createHttpError(404, 'Die Angebots-PDF liegt noch nicht vor.', { code: 'OFFER_PDF_NOT_READY' });
+  const name = String(row.number).trim().replace(/[^a-z0-9._-]/gi, '_');
+  res.set({
+    'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="Angebot-${name}.pdf"`,
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+  }).send(row.pdf);
+}
+
+router.get('/temp-offers/:id/pdf', ...gate, asyncHandler(async (req, res) => {
+  const id = offerId(req);
+  if (!await offerMailSchemaReady()) notFound();
+  await sendStoredOfferPdf(req, res, id);
+}));
+
+router.post('/temp-offers/:id/pdf/retry', ...gate, asyncHandler(async (req, res) => {
+  const id = offerId(req);
+  if (!await offerMailSchemaReady()) notFound();
+  await recoverErpPdf(req.database, id, offerOwnerFilter(req));
+  await sendStoredOfferPdf(req, res, id);
+}));
 
 router.get(
   '/temp-offers/:id',
