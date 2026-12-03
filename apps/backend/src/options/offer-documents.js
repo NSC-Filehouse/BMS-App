@@ -38,6 +38,11 @@ function responseLinks(offer, number, sender) {
 }
 
 const offerWeekday = new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'Europe/Berlin' });
+const englishNonBindingNotice = 'This offer is made without engagement.';
+const validityNotice = {
+  de: 'Dieses Angebot ist 5 Werktage gültig.',
+  en: 'This offer is valid for 5 working days.',
+};
 const weekdayGreetings = {
   Montag: 'ich hoffe, Sie haben einen guten Start in die Woche.',
   Mittwoch: 'ich hoffe, Ihre Woche ist bisher gut verlaufen.',
@@ -57,7 +62,8 @@ function germanOfferSalutation(offer) {
 function defaultOfferBody(offer, number, now) {
   if (offer.language === 'en') return [
     'Dear Sir or Madam,',
-    `Please find our non-binding offer ${number} attached. Our general terms and conditions of sale and delivery apply.`,
+    `Please find our offer ${number} attached. ${englishNonBindingNotice} Our general terms and conditions of sale and delivery apply.`,
+    validityNotice.en,
     `We hope our offer meets your requirements. When placing your order, please quote our offer reference ${number}. If you have any questions, we will be happy to help.`,
     `Kind regards\n${offer.senderName}`,
   ].join('\n\n');
@@ -66,6 +72,7 @@ function defaultOfferBody(offer, number, now) {
     germanOfferSalutation(offer),
     ...(greeting ? [greeting] : []),
     `${greeting ? 'Anbei' : 'anbei'} senden wir Ihnen unser freibleibendes Angebot ${number} zu unseren allgemeinen Geschäfts- und Lieferbedingungen.`,
+    validityNotice.de,
     `Wir hoffen, unser Angebot sagt Ihnen zu, und freuen uns auf Ihren Auftrag. Bei Ihrer Bestellung bitten wir Sie, unsere Angebotsreferenz ${number} anzugeben. Für Rückfragen stehen wir Ihnen gerne zur Verfügung.`,
     `Mit freundlichen Grüßen\n${offer.senderName}`,
   ].join('\n\n');
@@ -89,15 +96,17 @@ function assembleOfferMail(offer, document, delivery, now = new Date()) {
     + `<table role="presentation" cellpadding="0" cellspacing="0" border="0">${actionRows}</table>`
     + `<p>${escapeMarkup(links.fallback)}</p></div>`;
   const en = offer.language === 'en';
-  const nonBinding = en ? /\bnon[\s\u00a0\u2010-\u2011-]+binding\b/i : /\bfreibleibend\p{L}*\b/iu;
+  const nonBinding = en ? /\b(?:without\s+engagement|non[\s\u00a0\u2010-\u2011-]+binding)\b/i : /\bfreibleibend\p{L}*\b/iu;
+  const fiveWorkingDays = en ? /\bvalid for\s+(?:5|five)\s+(?:working|business)\s+days\b/i : /\b(?:5|fünf)\s+Werktage\s+gültig\b/iu;
   const mailText = document.body || defaultOfferBody(offer, document.number, now);
   const visibleText = document.isBodyHtml
     ? mailText.replace(/<!--[\s\S]*?-->|<[^>]*>/g, '').replace(/&nbsp;/gi, ' ')
     : mailText;
   const notice = nonBinding.test(visibleText) ? '' : en
-    ? '<p>This offer is non-binding.</p>'
+    ? `<p>${englishNonBindingNotice}</p>`
     : '<p>Dieses Angebot ist freibleibend.</p>';
-  const footer = notice + controls;
+  const validity = fiveWorkingDays.test(visibleText) ? '' : `<p>${validityNotice[en ? 'en' : 'de']}</p>`;
+  const footer = notice + validity + controls;
   const body = document.isBodyHtml
     ? (/<\/body\s*>/i.test(mailText) ? mailText.replace(/<\/body\s*>/i, match => footer + match) : mailText + footer)
     : `<div style="white-space:pre-wrap">${escapeMarkup(mailText).replace(/\r\n|\r|\n/g, '<br>')}</div>${footer}`;

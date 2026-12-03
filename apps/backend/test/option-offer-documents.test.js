@@ -36,6 +36,7 @@ test('ERP wording gets a non-binding notice and three separate reply drafts', ()
   assert.equal(request.subject, original.subject);
   assert.match(request.body, /^<html><body>Originaltext aus BMS\./);
   assert.match(request.body, /Dieses Angebot ist freibleibend\./);
+  assert.match(request.body, /Dieses Angebot ist 5 Werktage gültig\./);
   const actions = [...request.body.matchAll(/<a href="(mailto:[^"]+)"[^>]*><span[^>]*>([^<]+)<\/span><\/a>/g)];
   assert.deepEqual(actions.map(action => action[2]), ['Angebot annehmen', 'Gegenangebot machen', 'Angebot nicht interessant']);
   const drafts = actions.map(action => new URL(action[1].replaceAll('&amp;', '&')));
@@ -58,11 +59,26 @@ test('standard offer mail uses the template and existing non-binding wording is 
   const de = assembleOfferMail(offer, document).body;
   assert.match(de, /Sehr geehrte Damen und Herren,[\s\S]*freibleibendes Angebot AN-123[\s\S]*Angebotsreferenz AN-123[\s\S]*Für Rückfragen[\s\S]*Mit freundlichen Grüßen<br>A\. Vertrieb/);
   assert.doesNotMatch(de, /Dieses Angebot ist freibleibend/);
+  assert.match(de, /Dieses Angebot ist 5 Werktage gültig\.[\s\S]*Mit freundlichen Grüßen/);
+  assert.equal((de.match(/5 Werktage gültig/g) ?? []).length, 1);
   const en = assembleOfferMail({ ...offer, language: 'en' }, document).body;
-  assert.match(en, /Dear Sir or Madam,[\s\S]*non-binding offer AN-123[\s\S]*Kind regards/);
-  assert.doesNotMatch(en, /This offer is non-binding/);
+  assert.match(en, /Dear Sir or Madam,[\s\S]*offer AN-123 attached\. This offer is made without engagement\.[\s\S]*This offer is valid for 5 working days\.[\s\S]*Kind regards/);
+  assert.equal((en.match(/without engagement/g) ?? []).length, 1);
+  assert.equal((en.match(/valid for 5 working days/g) ?? []).length, 1);
   const erp = assembleOfferMail(offer, { ...document, isBodyHtml: true, body: '<body>Unser <b>freibleibendes</b> Angebot.</body>' }).body;
   assert.doesNotMatch(erp, /Dieses Angebot ist freibleibend/);
+});
+
+test('English ERP mail receives the terms once and keeps existing equivalent wording', () => {
+  const english = { ...offer, language: 'en' };
+  const document = readBmsOfferDocument(JSON.stringify(original), offer.messageKey);
+  const plain = assembleOfferMail(english, { ...document, body: 'Please see the attached offer.', isBodyHtml: false }).body;
+  assert.match(plain, /This offer is made without engagement\./);
+  assert.match(plain, /This offer is valid for 5 working days\./);
+
+  const html = assembleOfferMail(english, { ...document, body: '<body>This offer is made <b>without engagement</b> and is valid for five business days.</body>' }).body;
+  assert.equal((html.match(/without engagement/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /valid for 5 working days/);
 });
 
 test('German offer mail uses the selected contact and the weekday in Berlin', () => {
