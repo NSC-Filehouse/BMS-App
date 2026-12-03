@@ -440,18 +440,19 @@ function StockPositionListCard({
   const available = getAvailableAmount(item);
   const unit = item.unit || 'kg';
   const mfi = formatMfiValue(item.mfiMeasured ?? item.mfi);
-  const summary = [
-    item.beNumber,
-    item.warehouse,
-    `${t('product_available_now')} ${formatNumber(available, 2)} ${unit}`,
-    item.amount != null && Number(item.amount) !== available ? `${t('product_amount')} ${formatNumber(item.amount, 2)} ${unit}` : '',
-    item.acquisitionPrice != null ? `${t('product_price')} ${formatNumber(item.acquisitionPrice, 2)} EUR` : '',
+  const title = [
+    item.article || item.beNumber,
     mfi ? `MFI ${mfi}${item.mfiTestMethod ? ` (${item.mfiTestMethod})` : ''}` : '',
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(' ');
+  const summary = [
+    `${formatNumber(item.amount)} ${unit}`.trim(),
+    item.acquisitionPrice != null ? `zu ${formatNumber(item.acquisitionPrice)}` : '',
+    item.warehouse ? `ex ${item.warehouse}` : '',
+  ].filter(Boolean).join(' ');
   const match = item.searchMatch && formatSearchMatch(item.searchMatch, t, lang);
 
   return <PositionListCard
-    title={item.article || item.beNumber}
+    title={title}
     onOpen={onOpen}
     inCart={inCart}
     leading={!readOnly && <Checkbox
@@ -463,11 +464,12 @@ function StockPositionListCard({
       sx={{ p: 0.5, mr: 0.5 }}
     />}
     details={<>
+      <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{summary}</Typography>
+      {item.beNumber && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{item.beNumber}</Typography>}
+      {item.about && <Typography component="span" variant="caption" color="error.main" sx={{ display: 'block' }}>- {item.about}</Typography>}
       {showSource && <Typography component="span" variant="caption" sx={{ display: 'block', color: readOnly ? 'primary.main' : 'text.secondary' }}>
         {item.sourceMandantName}
       </Typography>}
-      <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{summary}</Typography>
-      {item.about && <Typography component="span" variant="caption" color="error.main" sx={{ display: 'block' }}>{item.about}</Typography>}
       {match && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{match}</Typography>}
     </>}
     actions={!readOnly && <Box sx={{ display: 'flex', flexShrink: 0, ml: 0.5 }}>
