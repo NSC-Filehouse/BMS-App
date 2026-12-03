@@ -129,6 +129,48 @@ function loadWithMocks(filename, mocks) {
   return module.exports;
 }
 
+test('the shared MAJA queue freezes the selected Incoterm in the customer master language', async () => {
+  const { queueErpSubmission } = loadWithMocks(path.resolve(__dirname, '../src/offers/erp-submission.js'), {
+    '../config': { sql: {}, offerApi: { baseAddress: 'https://erp.example.invalid', environment: 'produktiv' } },
+    './bms-offer-api': { ...require('../src/offers/bms-offer-api'), assertBmsOfferAvailable: () => {} },
+  });
+  const database = { shortName: 'FRU', databaseName: 'BMS.FRU' };
+  const offer = { erpApi: true, companyId: 3, senderCode: 'NSC', language: 'de' };
+  const header = { customerId: '01234', deliveryTerms: 'CFR / Kosten Und Fracht', deliveryTermsId: 20 };
+  const positions = [{ articleIndex: '04574', quantity: 24750, price: 1200, priceBasis: 1000 }];
+  let terms = [
+    { language: 'en', text: 'CFR / Cost And Freight' },
+    { language: 'en', text: 'CFR / Cost And Freight' },
+    { language: 'en', text: 'FCA / Free Carrier' },
+  ];
+  const writes = [];
+  const query = async (sql, params = []) => {
+    if (sql.includes("OBJECT_ID(N'BMSApp.OfferErpSubmission'")) return { rows: [{ ready: 1 }] };
+    if (sql.includes('tblLieferbedingungen')) {
+      assert.match(sql, /\[BMS.FRU\]\.dbo\.tblKunden[\s\S]+kd_SprachID/);
+      assert.deepEqual(Array.from(params), [header.customerId]);
+      return { rows: terms };
+    }
+    if (sql.startsWith('SELECT State AS state')) return { rows: [] };
+    assert.match(sql, /^INSERT INTO \[BMSApp\]\.\[OfferErpSubmission\]/);
+    writes.push(JSON.parse(params[5]));
+    return { rows: [] };
+  };
+  await queueErpSubmission(query, database, 1037, offer, header, positions);
+  assert.equal(writes[0].lieferbedingung, 'CFR / Cost And Freight');
+  assert.equal(header.deliveryTerms, 'CFR / Kosten Und Fracht');
+  assert.equal(header.deliveryTermsId, 20);
+
+  terms = [{ language: 'de', text: 'CFR / Kosten Und Fracht' }, { language: 'de', text: 'CFR / Weitere Variante' }];
+  await queueErpSubmission(query, database, 1034, offer, header, positions);
+  assert.equal(writes[1].lieferbedingung, 'CFR / Kosten Und Fracht');
+
+  terms = [{ language: 'en', text: 'CFR / Cost And Freight' }, { language: 'en', text: 'CFR / Another variant' }];
+  await assert.rejects(queueErpSubmission(query, database, 1037, offer, header, positions), error =>
+    error.status === 422 && error.details?.code === 'OFFER_API_DELIVERY_TERMS_UNAVAILABLE');
+  assert.equal(writes.length, 2);
+});
+
 function rollbackFixture() {
   const identity = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
   const db = { shortName: 'FRU', firmaId: 3 };

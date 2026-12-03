@@ -3,7 +3,8 @@ const config = require('../config');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('../db/access');
 const { createHttpError } = require('../utils');
-const { H, P, bmsOfferNumberSql } = require('./storage');
+const { H, P, bmsOfferNumberSql, dbIdentifier } = require('./storage');
+const { incotermCode } = require('../incoterm');
 const {
   assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, offerApiConfigured, createBmsOfferClient, offerRequest,
 } = require('./bms-offer-api');
@@ -22,6 +23,32 @@ async function offerErpSendEnabled(database) {
   return !usesBmsOfferApi(database?.shortName) || canSubmitBmsOffer(database.shortName) && await offerErpSchemaReady();
 }
 
+async function resolveErpDeliveryTerms(query, database, header) {
+  const selected = String(header.deliveryTerms ?? '').trim();
+  if (!selected) return undefined;
+  const db = dbIdentifier(database.databaseName);
+  const { rows } = await query(`
+    SELECT customerLanguage.code AS language, term.lib_Lieferbedingung AS text
+    FROM ${db}.dbo.tblKunden k
+    CROSS APPLY (VALUES (COALESCE(NULLIF(LOWER(LTRIM(RTRIM(k.kd_SprachID))),N''),N'de'))) AS customerLanguage(code)
+    LEFT JOIN ${db}.dbo.tblLieferbedingungen term
+      ON LOWER(LTRIM(RTRIM(term.lib_SprachID)))=customerLanguage.code
+    WHERE k.kd_KdNR=?
+  `, [header.customerId]);
+  const texts = new Set(rows.map(({ text }) => String(text ?? '').trim()).filter(Boolean));
+  if (texts.has(selected)) return selected;
+
+  const code = incotermCode(selected);
+  const matches = code ? [...texts].filter(text => incotermCode(text) === code) : [];
+  if (matches.length === 1) return matches[0];
+
+  const language = rows[0]?.language;
+  const message = language
+    ? `Für „${selected}“ gibt es keine eindeutige Lieferbedingung in der Kundensprache (${language}).`
+    : 'Die Kundensprache für die BMS-Lieferbedingung konnte nicht ermittelt werden.';
+  throw createHttpError(422, message, { code: 'OFFER_API_DELIVERY_TERMS_UNAVAILABLE' });
+}
+
 async function queueErpSubmission(query, database, id, offer, header, positions) {
   if (!offer.erpApi) return;
   const mandant = String(database.shortName || '').toUpperCase();
@@ -29,7 +56,8 @@ async function queueErpSubmission(query, database, id, offer, header, positions)
   if (!await offerErpSchemaReady(query)) {
     throw createHttpError(503, 'Das Datenbankschema für die BMS-Angebots-API fehlt.', { code: 'OFFER_API_SCHEMA_MISSING' });
   }
-  const body = JSON.stringify(offerRequest(offer, header, positions, id));
+  const deliveryTerms = await resolveErpDeliveryTerms(query, database, header);
+  const body = JSON.stringify(offerRequest(offer, { ...header, deliveryTerms }, positions, id));
   const { baseAddress, environment } = config.offerApi;
   const values = [mandant, baseAddress, environment, randomUUID(), randomUUID(), body];
   const [existing] = (await query(`SELECT State AS state FROM ${submissions} WITH (UPDLOCK,HOLDLOCK) WHERE TempOfferId=?`, [id])).rows;

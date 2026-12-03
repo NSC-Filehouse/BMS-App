@@ -120,8 +120,10 @@ weiter. Ein bestätigter Validierungsfehler öffnet das Angebot zur Nacharbeit.
 Die API akzeptiert höchstens 99 Positionen. Die Reihenfolge und einzelne
 Preisstaffeln bleiben erhalten. Die App rechnet den Verkaufspreis auf die
 BMS-Preisbasis um. Verpackung und Incoterm werden als Text aus den Stammdaten
-übergeben. Die vorhandenen Kontakt-, Verpackungs-, Lieferbedingungs- und
-Lieferadress-IDs bleiben im Temp-Angebot. Der erfasste FCA-Ladeort und eine
+übergeben. Für den gewählten Incoterm verwendet der MAJA-Aufruf die Bezeichnung
+aus `tblLieferbedingungen` in der Sprache des Kundenstamms. Die vorhandenen
+Kontakt-, Verpackungs-, Lieferbedingungs- und Lieferadress-IDs bleiben im
+Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
