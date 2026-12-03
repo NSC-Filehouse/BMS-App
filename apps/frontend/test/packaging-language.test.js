@@ -66,6 +66,7 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
   const dependencies = {
     react: React,
     'react-router-dom': { Link: 'Link', useNavigate: () => navigate, useLocation: () => location, useParams: () => params },
+    '../config.js': { SEARCH_MIN: 2 },
     '../api/client.js': { apiRequest: (path, options) => {
       calls.push({ path, lang: env.lang });
       return request(path, env.lang, options);
@@ -90,16 +91,25 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     '../utils/navigation.js': { createReturnTo: () => ({}), navigateToReturn: navigate },
     '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc' }) },
   };
-  const module = { exports: {} };
-  const source = (await transformWithEsbuild(readFileSync(new URL(relativePath, import.meta.url), 'utf8'), relativePath, { loader: 'jsx', format: 'cjs' })).code;
-  new Function('require', 'module', 'sessionStorage', 'window', source)(name => {
-    if (name in dependencies) return dependencies[name];
-    if (name.startsWith('@mui/') || name.includes('/components/') || name.endsWith('.jsx')) return new Proxy({}, { get: (_target, key) => String(key) });
-    throw new Error(`Unexpected dependency: ${name}`);
-  }, module, { getItem: () => null, setItem() {} }, { addEventListener() {}, removeEventListener() {} });
+  async function loadModule(path) {
+    const module = { exports: {} };
+    const source = (await transformWithEsbuild(readFileSync(new URL(path, import.meta.url), 'utf8'), path, { loader: 'jsx', format: 'cjs' })).code;
+    new Function('require', 'module', 'sessionStorage', 'window', source)(name => {
+      if (name in dependencies) return dependencies[name];
+      if (name.startsWith('@mui/') || name.includes('/components/') || name.endsWith('.jsx')) return new Proxy({}, { get: (_target, key) => String(key) });
+      throw new Error(`Unexpected dependency: ${name}`);
+    }, module, { getItem: () => null, setItem() {} }, { addEventListener() {}, removeEventListener() {} });
+    return module.exports;
+  }
+  if (relativePath.endsWith('/OptionOfferCustomers.jsx') || relativePath.endsWith('/TempOffersList.jsx')) {
+    const preview = await loadModule('../src/components/useTempOfferPreview.jsx');
+    dependencies['./useTempOfferPreview.jsx'] = preview;
+    dependencies['../components/useTempOfferPreview.jsx'] = preview;
+  }
+  const component = (await loadModule(relativePath))[exportName];
   const render = () => {
     cursor = 0; dirty = false;
-    tree = module.exports[exportName](props);
+    tree = component(props);
     if (routeState && typeof tree.type === 'function') tree = tree.type(tree.props);
     effects.splice(0).forEach(fn => fn());
   };
@@ -611,6 +621,35 @@ test('the offer ID opens details while PDF is pending and the same link opens th
   await view.flush();
   assert.equal(view.find(node => node.type === 'LazyPdfDialog').props.pdfBlob, pdf);
   assert.equal(view.navigations.length, 1);
+});
+
+test('the offers list links blocked offers to details and opens available PDFs', async () => {
+  const pdf = new Blob(['%PDF'], { type: 'application/pdf' });
+  const pdfRequests = [];
+  const view = await mount('../src/pages/TempOffersList.jsx', {}, async path => {
+    if (path.startsWith('/temp-offers?')) return { data: [
+      { id: 1031, status: 6, bmsOfferNumber: '0-01-26-00004', erpState: 'blocked' },
+      { id: 1032, status: 2, bmsOfferNumber: '0-01-26-00005' },
+    ], meta: { total: 2 } };
+    pdfRequests.push(path);
+    return pdf;
+  });
+  await view.flush();
+  const blocked = view.find(node => node.props?.to === '/temp-offers/1031');
+  assert.equal(blocked.props.component, 'Link');
+  assert.deepEqual(blocked.props.children, ['0-01-26-00004']);
+  assert.match(view.text(), /In BMS angelegt · PDF-Abruf blockiert/);
+  let stopped = 0;
+  blocked.props.onClick({ stopPropagation() { stopped++; }, preventDefault() { assert.fail('The detail link should navigate'); } });
+  assert.deepEqual(pdfRequests, []);
+  const ready = view.find(node => node.props?.to === '/temp-offers/1032');
+  let prevented = false;
+  ready.props.onClick({ stopPropagation() { stopped++; }, preventDefault() { prevented = true; } });
+  await view.flush();
+  assert.equal(stopped, 2);
+  assert.equal(prevented, true);
+  assert.deepEqual(pdfRequests, ['/temp-offers/1032/pdf']);
+  assert.equal(view.find(node => node.type === 'LazyPdfDialog').props.pdfBlob, pdf);
 });
 
 test('recorded offers sort with article buyers and remain visible under the sales filter', async () => {

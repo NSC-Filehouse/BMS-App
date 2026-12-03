@@ -10,8 +10,8 @@ import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
-import { Link, useNavigate } from 'react-router-dom';
-import { apiRequest, apiRequestBlob } from '../api/client.js';
+import { Link } from 'react-router-dom';
+import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { findDefaultIncoterm, findOptionOfferIncoterm, isFcaIncoterm } from '../utils/incoterm.js';
 import { loadingLocationParts } from '../utils/loadingLocationDisplay.js';
@@ -21,9 +21,9 @@ import { hasRecordedOffer } from '../utils/optionDisplay.js';
 import CompactAddressOption from './CompactAddressOption.jsx';
 import LoadingLocationDialog from './LoadingLocationDialog.jsx';
 import SaleMarginHint from './SaleMarginHint.jsx';
+import { useTempOfferPreview } from './useTempOfferPreview.jsx';
 
 const emptyDraft = Object.freeze({});
-const OptionPdfDialog = React.lazy(() => import('./OptionPdfDialog.jsx'));
 
 function selectedContact(draft) {
   const contacts = draft.contacts || [];
@@ -273,34 +273,11 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
 
 export default function OptionOfferCustomers({ customers, salesFilter, position, loadingLocation, loading, error, endpoint, query = '', stock = false, readOnly = false, returnTo, sendEnabled, onQueued }) {
   const { t, lang } = useI18n();
-  const navigate = useNavigate();
   const titleId = React.useId();
   const [selection, setSelection] = React.useState([]);
   const [salesCode, setSalesCode] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [offerPdf, setOfferPdf] = React.useState(null);
-  const [offerOpenError, setOfferOpenError] = React.useState('');
-  const pdfRequest = React.useRef(null);
-  React.useEffect(() => () => pdfRequest.current?.abort(), []);
-
-  async function openOffer(event, offerId) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    pdfRequest.current?.abort();
-    const controller = new AbortController();
-    pdfRequest.current = controller;
-    setOfferOpenError('');
-    try {
-      const blob = await apiRequestBlob(`/temp-offers/${offerId}/pdf`, { signal: controller.signal });
-      if (!controller.signal.aborted) setOfferPdf({ id: offerId, blob });
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (cause.code === 'OFFER_PDF_NOT_READY') navigate(`/temp-offers/${offerId}`, { state: { returnTo } });
-      else setOfferOpenError(cause.message || t('loading_error'));
-    } finally {
-      if (pdfRequest.current === controller) pdfRequest.current = null;
-    }
-  }
+  const { openOffer, error: offerOpenError, dialog: offerPreview } = useTempOfferPreview(returnTo);
 
   const customerSalesCodes = customer => customer.assignments?.map(assignment => assignment.salesCode) ?? [customer.salesCode];
   const salesCodes = [...new Set(customers.flatMap(customerSalesCodes).filter(Boolean))].sort();
@@ -379,9 +356,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
         customers={chosen} position={position} loadingLocation={loadingLocation} endpoint={endpoint} query={query} stock={stock}
         sendEnabled={sendEnabled} onQueued={onQueued} onClose={() => setDialogOpen(false)}
       />}
-      {offerPdf && <React.Suspense fallback={<CircularProgress size={20} />}>
-        <OptionPdfDialog key={offerPdf.id} offer={offerPdf} pdfBlob={offerPdf.blob} onClose={() => setOfferPdf(null)} />
-      </React.Suspense>}
+      {offerPreview}
     </CardContent>
   </Card>;
 }

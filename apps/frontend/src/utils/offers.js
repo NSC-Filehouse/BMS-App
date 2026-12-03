@@ -11,8 +11,12 @@ const offerStatusLabelKeys = {
   [OFFER_API_PENDING_STATUS]: TEMP_ORDER_STATUS_LABEL_KEYS[1],
 };
 
-export const offerStatus = (status, t) => {
-  const key = offerStatusLabelKeys[Number(status)];
+export const offerStatus = (status, t, { bmsOfferNumber, erpState } = {}) => {
+  const statusNumber = Number(status);
+  if (statusNumber === OFFER_API_PENDING_STATUS && bmsOfferNumber) {
+    return t(erpState === 'blocked' ? 'offer_erp_pdf_blocked_status' : 'offer_erp_pdf_pending_status');
+  }
+  const key = offerStatusLabelKeys[statusNumber];
   return key ? t(key) : '-';
 };
 export const today = () =>

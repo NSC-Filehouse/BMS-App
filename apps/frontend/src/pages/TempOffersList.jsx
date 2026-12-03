@@ -21,12 +21,13 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { SEARCH_MIN } from '../config.js';
 import { money, offerStatus } from '../utils/offers.js';
 import { createReturnTo } from '../utils/navigation.js';
+import { useTempOfferPreview } from '../components/useTempOfferPreview.jsx';
 
 export default function TempOffersList() {
   const { lang, t } = useI18n();
@@ -76,6 +77,7 @@ export default function TempOffersList() {
   const returnTo = createReturnTo(location, {
     listState: { q, status, period, ownerScope, page, customerId },
   });
+  const { openOffer, error: offerOpenError, dialog: offerPreview } = useTempOfferPreview(returnTo);
   const pages = Math.max(1, Math.ceil((result?.meta?.total || 0) / 12));
   return (
     <Box
@@ -280,6 +282,7 @@ export default function TempOffersList() {
             {error}
           </Alert>
         )}
+        {offerOpenError && <Alert severity="error" sx={{ mb: 2 }}>{offerOpenError}</Alert>}
         {!loading && !error && !result?.data?.length && (
           <Typography sx={{ opacity: 0.7 }}>
             {en ? 'No offers found.' : 'Keine Angebote gefunden.'}
@@ -331,7 +334,18 @@ export default function TempOffersList() {
                         {o.customerName || `AN-${o.id}`}
                       </Typography>
                       {o.bmsOfferNumber && (
-                        <Typography variant="subtitle1">
+                        <Typography
+                          component={Link}
+                          variant="subtitle1"
+                          color="primary.main"
+                          to={`/temp-offers/${o.id}`}
+                          state={{ returnTo }}
+                          sx={{ overflowWrap: 'anywhere', textDecoration: 'underline' }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if ([2, 4, 5].includes(o.status)) void openOffer(event, o.id);
+                          }}
+                        >
                           {o.bmsOfferNumber}
                         </Typography>
                       )}
@@ -340,10 +354,10 @@ export default function TempOffersList() {
                       variant="caption"
                       sx={{
                         fontWeight: 600,
-                        color: o.status === 3 ? 'warning.main' : 'primary.main',
+                        color: o.status === 3 || o.erpState === 'blocked' ? 'warning.main' : 'primary.main',
                       }}
                     >
-                      {offerStatus(o.status, t)}
+                      {offerStatus(o.status, t, o)}
                     </Typography>
                     <Typography
                       variant="caption"
@@ -375,6 +389,7 @@ export default function TempOffersList() {
           </Box>
         )}
       </Box>
+      {offerPreview}
     </Box>
   );
 }

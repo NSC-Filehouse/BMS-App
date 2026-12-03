@@ -7,7 +7,18 @@ import {
   newOfferPosition,
   defaultOfferContact,
   estimateOffer,
+  offerStatus,
 } from '../src/utils/offers.js';
+
+test('offer status distinguishes blocked and pending PDFs once a BMS number exists', () => {
+  const t = key => key;
+  const bmsOfferNumber = '0-01-26-00004';
+  assert.equal(offerStatus(6, t, { bmsOfferNumber, erpState: 'blocked' }), 'offer_erp_pdf_blocked_status');
+  assert.equal(offerStatus(6, t, { bmsOfferNumber, erpState: 'document' }), 'offer_erp_pdf_pending_status');
+  assert.equal(offerStatus(6, t, { erpState: 'blocked' }), 'temp_order_status_app_finalized');
+  assert.equal(offerStatus(2, t, { bmsOfferNumber }), 'temp_order_status_cs_transferred');
+});
+
 test('offer contact default chooses Top 1 then Top 2 then Top 3 and leaves unranked contacts unselected', () => {
   const a = { id: 1, name: 'A', ranking: 1 },
     b = { id: 2, name: 'B', ranking: 2 },

@@ -210,7 +210,7 @@ export default function TempOfferDetail() {
             />
             <InfoRow
               label={t('temp_order_status')}
-              value={offerStatus(offer.status, t)}
+              value={offerStatus(offer.status, t, { bmsOfferNumber: offer.bmsOfferNumber, erpState: erp?.state })}
             />
             {erp?.state === 'document' && <Alert severity="info" sx={{ my: 1 }}>{t('offer_erp_pdf_pending')}</Alert>}
             {erp?.state === 'blocked' && (

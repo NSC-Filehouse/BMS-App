@@ -130,7 +130,7 @@ function loadWithMocks(filename, mocks) {
 }
 async function fixture(t) {
   const state = { headers: [], positions: [], calls: [], transactionCount: 0, schemaReady: false, stock: [],
-    drafts: [], mail: [], recipientEmail: 'kunde@example.invalid' };
+    drafts: [], mail: [], erpStates: new Map(), recipientEmail: 'kunde@example.invalid' };
   let nextId = 1;
   function project(row, fields) {
     return Object.fromEntries(
@@ -140,6 +140,10 @@ async function fixture(t) {
   const query = async (sql, params = []) => {
     assert.equal((sql.match(/\?/g) || []).length, params.length, sql);
     state.calls.push({ sql, params });
+    if (sql.includes("OBJECT_ID(N'BMSApp.OfferErpSubmission'")) return { rows: [{ ready: Number(state.schemaReady) }] };
+    if (sql.startsWith('SELECT TempOfferId AS id, State AS erpState')) {
+      return { rows: params.filter(id => state.erpStates.has(id)).map(id => ({ id, erpState: state.erpStates.get(id) })) };
+    }
     if (sql.includes('COL_LENGTH')) return { rows: [{ ready: Number(sql.includes('tag_offer_pdf') || state.schemaReady) }] };
     if (sql.includes('OUTPUT inserted.Id AS id') && sql.includes('OptionOfferMailOutbox')) {
       const row = { id: state.mail.length + 1, tempOfferId: params[3], status: 'pending' };
@@ -239,6 +243,7 @@ async function fixture(t) {
           ...project(h, headerFields),
           id: h.tag_id,
           status: h.tag_status,
+          bmsOfferNumber: h.BMS_Angebotsnummer ?? h.tag_bms_offer_number ?? null,
           version: h.version,
           createdBy: h.tag_created_by,
         })),
@@ -626,6 +631,36 @@ test('NSC can view an AKI offer and switch back to own offers', async (t) => {
   const detail = await call(`/temp-offers/${id}`);
   assert.equal(detail.json.data.createdBy, 'AKI');
   assert.equal(detail.json.data.readOnly, true);
+});
+
+test('offer list loads ERP PDF states only for visible API offers with a BMS number', async (t) => {
+  const { state, call } = await fixture(t);
+  const nsc = { 'x-test-user': 'NSC' };
+  const visible = await call('/temp-offers', 'POST', input(), nsc);
+  const withoutNumber = await call('/temp-offers', 'POST', input(), nsc);
+  const otherOwner = await call('/temp-offers', 'POST', input(), { 'x-test-user': 'AKI' });
+  const visibleId = visible.json.data.id;
+  Object.assign(state.headers[0], { tag_status: 6, BMS_Angebotsnummer: '0-01-26-00004' });
+  state.headers[1].tag_status = 6;
+  Object.assign(state.headers[2], { tag_status: 6, BMS_Angebotsnummer: '0-01-26-00005' });
+  state.erpStates.set(visibleId, 'blocked');
+  state.erpStates.set(otherOwner.json.data.id, 'document');
+  const listUrl = '/temp-offers?ownerScope=mine';
+
+  const beforeMigration = await call(listUrl, 'GET', undefined, nsc);
+  assert.equal(beforeMigration.status, 200);
+  assert.equal(beforeMigration.json.data.find(row => row.id === visibleId).erpState, undefined);
+
+  state.schemaReady = true;
+  const result = await call(listUrl, 'GET', undefined, nsc);
+  assert.equal(result.status, 200);
+  const byId = new Map(result.json.data.map(row => [row.id, row]));
+  assert.equal(byId.get(visibleId).bmsOfferNumber, '0-01-26-00004');
+  assert.equal(byId.get(visibleId).erpState, 'blocked');
+  assert.equal(byId.get(withoutNumber.json.data.id).erpState, undefined);
+  assert.ok(!byId.has(otherOwner.json.data.id));
+  const stateQueries = state.calls.filter(({ sql }) => sql.startsWith('SELECT TempOfferId AS id, State AS erpState'));
+  assert.deepEqual(stateQueries.map(({ params }) => params), [[visibleId]]);
 });
 
 test('executives can list and manage other authors’ offers within the active mandant', async (t) => {

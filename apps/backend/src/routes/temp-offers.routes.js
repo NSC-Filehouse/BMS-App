@@ -320,6 +320,16 @@ router.get(
       )
     ).rows;
     if (rows.length) {
+      const awaitingPdf = rows.filter((row) => row.status === apiPendingStatus && row.bmsOfferNumber);
+      if (awaitingPdf.length && await offerErpSchemaReady(query)) {
+        const states = (await query(
+          `SELECT TempOfferId AS id, State AS erpState FROM [BMSApp].[OfferErpSubmission]
+           WHERE TempOfferId IN (${awaitingPdf.map(() => '?').join(',')})`,
+          awaitingPdf.map((row) => row.id),
+        )).rows;
+        const statesById = new Map(states.map(({ id, erpState }) => [id, erpState]));
+        awaitingPdf.forEach((row) => { row.erpState = statesById.get(row.id) ?? null; });
+      }
       const lines = (
         await query(
           `SELECT tagp_offer_id AS offerId,tagp_article AS article,tagp_quantity AS quantity,tagp_unit AS unit,tagp_price AS price,tagp_price_basis AS priceBasis FROM ${P} WHERE tagp_offer_id IN (${rows.map(() => '?').join(',')}) ORDER BY tagp_line_no`,
