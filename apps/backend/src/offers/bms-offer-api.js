@@ -106,8 +106,6 @@ function createBmsOfferClient(settings = config.offerApi, transport = requestWit
     const probeNumber = `0-01-${year}-00000`;
     const offer = await request(mandant, `/angebote/${probeNumber}`);
     if (offer.environment !== settings.environment || ![200, 404].includes(offer.status)) return offer;
-    const pdf = await fetchPdf(mandant, probeNumber);
-    if (pdf.environment !== settings.environment || ![200, 404].includes(pdf.status)) return pdf;
     verified.set(mandant, Date.now() + 60_000);
     return null;
   }

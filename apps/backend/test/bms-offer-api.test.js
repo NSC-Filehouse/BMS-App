@@ -57,25 +57,41 @@ test('the client checks the configured environment via GET before POST and uses 
   await client.create('TES', job.request, job.createKey);
   await client.create('TES', job.request, job.createKey);
   await client.pdf('TES', created.nummer);
-  assert.deepEqual(calls.map(c => c.method), ['GET', 'GET', 'POST', 'POST', 'GET']);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'POST', 'POST', 'GET']);
   assert.ok(calls.every(c => c.negotiate && c.headers['X-Api-Key'] === settings.apiKey));
-  assert.equal(calls[2].url, `${settings.baseAddress}/api/v1/mandanten/TES/angebote`);
-  assert.equal(calls[2].headers['Idempotency-Key'], job.createKey);
-  assert.equal(calls[3].body, calls[2].body);
-  assert.equal(calls[4].url, `${settings.baseAddress}/api/v1/mandanten/TES/dokumente/angebot/${created.nummer}?modus=vorhanden`);
+  assert.equal(calls[1].url, `${settings.baseAddress}/api/v1/mandanten/TES/angebote`);
+  assert.equal(calls[1].headers['Idempotency-Key'], job.createKey);
+  assert.equal(calls[2].body, calls[1].body);
+  assert.equal(calls[3].url, `${settings.baseAddress}/api/v1/mandanten/TES/dokumente/angebot/${created.nummer}?modus=vorhanden`);
 });
 
-test('a PDF permissions error detected before creation prevents the ERP write', async () => {
-  const methods = [];
+test('the worker saves the new ERP offer number before a PDF permissions error blocks only document retrieval', async () => {
+  const calls = [];
   const client = createBmsOfferClient(settings, async (url, { method }) => {
-    methods.push(method);
-    const pdf = url.includes('/dokumente/');
-    return { status: pdf ? 403 : 404, contentType: 'application/problem+json', environment: 'test',
-      body: Buffer.from(JSON.stringify({ code: pdf ? 'AUTH.RECHT_FEHLT' : 'ANGEBOT.NICHT_GEFUNDEN' })) };
+    const path = new URL(url).pathname;
+    calls.push([method, path]);
+    if (method === 'POST' && path.endsWith('/angebote')) {
+      return { status: 201, contentType: 'application/json', environment: 'test', body: Buffer.from(JSON.stringify(created)) };
+    }
+    const pdf = path.includes('/dokumente/');
+    return {
+      status: pdf ? 403 : 404, contentType: 'application/problem+json', environment: 'test',
+      body: Buffer.from(JSON.stringify({ code: pdf ? 'AUTH.RECHT_FEHLT' : 'ANGEBOT.NICHT_GEFUNDEN' })),
+    };
   });
-  const response = await client.create('TES', job.request, job.createKey);
-  assert.equal(response.data.code, 'AUTH.RECHT_FEHLT');
-  assert.deepEqual(methods, ['GET', 'GET']);
+  const createDb = fakeDatabase();
+  await processSubmission(job, client, createDb);
+  assert.deepEqual(calls.map(([method]) => method), ['GET', 'POST']);
+  assert.match(createDb.calls[0].sql, /State=N'document'/);
+  assert.equal(createDb.calls[1].params[0], created.nummer);
+
+  const documentDb = fakeDatabase();
+  await processSubmission({ ...job, state: 'document', response: createDb.calls[0].params[0] }, client, documentDb);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], ['GET', `/api/v1/mandanten/TES/dokumente/angebot/${created.nummer}`]);
+  assert.equal(documentDb.calls.length, 1);
+  assert.deepEqual(documentDb.calls[0].params.slice(0, 2), ['blocked', 'AUTH.RECHT_FEHLT']);
+  assert.doesNotMatch(documentDb.calls[0].sql, /ResponseBody|CreateKey/);
 });
 
 test('a different MAJA environment or a mandant outside the rollout cannot trigger POST', async () => {
@@ -160,15 +176,6 @@ test('a missing PDF is restored for the existing number, then the original bytes
   assert.match(db.calls[0].sql, /State=N'done'/);
   assert.match(db.calls[1].sql, /tag_status=2,tag_offer_pdf/);
   assert.deepEqual(db.calls[1].params, [body, job.id]);
-});
-
-test('a PDF permissions error keeps the offer created and blocked for explicit resumption', async () => {
-  const db = fakeDatabase();
-  await processSubmission({ ...job, state: 'document', response: JSON.stringify(created) }, {
-    pdf: async () => ({ status: 403, data: { code: 'AUTH.RECHT_FEHLT' } }),
-  }, db);
-  assert.equal(db.calls.length, 1);
-  assert.deepEqual(db.calls[0].params.slice(0, 2), ['blocked', 'AUTH.RECHT_FEHLT']);
 });
 
 test('an uncertain result keeps its frozen request while confirmed validation sets the draft to rework', async () => {

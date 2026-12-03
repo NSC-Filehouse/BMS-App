@@ -143,10 +143,11 @@ der App hat. MAJA prüft weiterhin die Rechte des API-Schlüssels pro Mandant.
 Für einen gezielten Test kann der Versand mit `BMS_OFFER_API_MANDANTS=TES`
 auf den Testmandanten begrenzt werden. Bei Windows-Anmeldung
 nutzt der Dienst `curl.exe` mit SSPI unter seiner eigenen Identität. Vor dem
-ersten Schreibaufruf prüft er die MAJA-Betriebsart und das PDF-Abrufrecht
-über Leseaufrufe.
-Erst nach Prüfung von Prüf-, Schreib- und PDF-Abrufrecht wird
-`BMS_OFFER_API_ENABLED=true` gesetzt. Ein bereits eingereihter Vorgang bleibt
+ersten Schreibaufruf prüft er die MAJA-Betriebsart über einen Leseaufruf.
+Der PDF-Abruf beginnt nach der Anlage. Fehlt das PDF-Abrufrecht, bleiben
+BMS-Angebot und Angebotsnummer erhalten und der Vorgang kann im
+Dokumentenschritt fortgesetzt werden.
+`BMS_OFFER_API_ENABLED=true` aktiviert den Angebotsversand. Ein bereits eingereihter Vorgang bleibt
 an seine konfigurierte Adresse und Betriebsart gebunden.
 
 ## Prüfungen
