@@ -100,31 +100,32 @@ function createBmsOfferClient(settings = config.offerApi, transport = requestWit
     }
     return { ...result, data, environment };
   }
-  async function verifyEnvironment(mandant) {
-    if ((verified.get(mandant) || 0) > Date.now()) return null;
-    const year = String(new Date().getUTCFullYear()).slice(-2);
-    const probeNumber = `0-01-${year}-00000`;
-    const offer = await request(mandant, `/angebote/${probeNumber}`);
-    if (offer.environment !== settings.environment || ![200, 404].includes(offer.status)) return offer;
+  async function verifyTestEnvironment(mandant, probe, isValid) {
+    if (settings.environment !== 'test' || (verified.get(mandant) || 0) > Date.now()) return null;
+    const response = await probe();
+    if (response.environment !== 'test' || !isValid(response.status)) return response;
     verified.set(mandant, Date.now() + 60_000);
     return null;
   }
+  const offerPath = number => `/angebote/${encodeURIComponent(number)}`;
+  const verifyExistingOffer = (mandant, path) => verifyTestEnvironment(mandant,
+    () => request(mandant, path), status => status === 200 || status === 404);
   const fetchPdf = (mandant, number) => request(mandant, `/dokumente/angebot/${encodeURIComponent(number)}?modus=vorhanden`, { pdf: true });
   return {
     async create(mandant, body, key) {
-      return await verifyEnvironment(mandant) ?? request(mandant, '/angebote', { method: 'POST', body, key });
+      const preflight = await verifyTestEnvironment(mandant,
+        () => request(mandant, '/angebote/pruefung', { method: 'POST', body }), status => status === 200);
+      return preflight ?? request(mandant, '/angebote', { method: 'POST', body, key });
     },
-    documentStatus: (mandant, number) => request(mandant, `/angebote/${encodeURIComponent(number)}/dokument`),
+    documentStatus: (mandant, number) => request(mandant, `${offerPath(number)}/dokument`),
     async createDocument(mandant, number, key) {
-      return await verifyEnvironment(mandant) ?? request(mandant, `/angebote/${encodeURIComponent(number)}/dokument`, {
-        method: 'POST', key,
-      });
+      const path = offerPath(number);
+      return await verifyExistingOffer(mandant, path) ?? request(mandant, `${path}/dokument`, { method: 'POST', key });
     },
     async rollback(mandant, number, key) {
-      const preflight = await verifyEnvironment(mandant);
-      return preflight ? { ...preflight, preflight: true } : request(mandant, `/angebote/${encodeURIComponent(number)}`, {
-        method: 'DELETE', key,
-      });
+      const path = offerPath(number);
+      const preflight = await verifyExistingOffer(mandant, path);
+      return preflight ? { ...preflight, preflight: true } : request(mandant, path, { method: 'DELETE', key });
     },
     pdf: fetchPdf,
   };
