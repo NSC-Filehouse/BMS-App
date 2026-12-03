@@ -785,6 +785,23 @@ router.get('/customers/reminders-summary', requireMandant, asyncHandler(async (r
   });
 }));
 
+// A selected customer can be outside the current page or search.
+router.get('/customers/:id/list-row', requireMandant, asyncHandler(async (req, res) => {
+  const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
+  const { whereSql, params } = buildWhereClause('', 'name', {
+    customerAlias: 'k', customerAccess: scope.customerAccess, supplierOnly: req.query.supplierOnly === '1',
+  });
+  const rows = await runSQLQueryAccess(req.database, `
+    SELECT TOP 1 k.kd_KdNR, k.kd_Name1, k.kd_Name2, k.kd_Kurz, k.kd_Strasse,
+      k.kd_PLZ, k.kd_Ort, k.kd_LK, k.kd_Aussendienst,
+      (SELECT COUNT(*) FROM dbo.tblRechnung r WHERE r.re_KdNr=k.kd_KdNR AND r.re_Bezahlt=0
+        AND (r.re_MahnTextID>0 OR r.re_MahnTextIDneu>0)) AS reminderInvoicesCount
+    FROM dbo.tblKunden k
+    ${whereSql} ${whereSql ? 'AND' : 'WHERE'} k.kd_KdNR=?
+  `, [...params, toText(req.params.id)]);
+  sendEnvelope(res, { data: rows[0] || null });
+}));
+
 // DETAIL (all columns from dbo.tblKunden)
 router.get('/customers/:id', requireMandant, asyncHandler(async (req, res) => {
   const id = toText(req.params.id);

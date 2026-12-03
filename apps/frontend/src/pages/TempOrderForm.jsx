@@ -31,7 +31,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { apiRequest } from '../api/client.js';
+import { apiRequest, RETRY_API_READ } from '../api/client.js';
 import { API_BASE_URL, APP_BASE_PATH } from '../config.js';
 import { getStoredLanguage, useI18n } from '../utils/i18n.jsx';
 import { navigateToReturn } from '../utils/navigation.js';
@@ -43,6 +43,7 @@ import { findForeignMandantName } from '../utils/mandantPrefix.js';
 import { clearOrderCart, getOrderCartItems } from '../utils/orderCart.js';
 import { recoverOrderPositionSource } from '../utils/orderPositionSource.js';
 import { clearTempOrderDraft, loadTempOrderDraft, saveTempOrderDraft } from '../utils/tempOrderDraft.js';
+import { saveTempOrder } from '../utils/saveTempOrder.js';
 import { checkResumeSession } from '../utils/resumeSession.js';
 import WpzCommentField from '../components/WpzCommentField.jsx';
 import SaleMarginHint from '../components/SaleMarginHint.jsx';
@@ -271,6 +272,8 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   const [procurementStock, setProcurementStock] = React.useState({});
   const [procurementKey, setProcurementKey] = React.useState(null);
   const procurementRequest = React.useRef(null);
+  const createRequest = React.useRef(null);
+  const saveInFlight = React.useRef(false);
   const loadedOfferRef = React.useRef('');
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -477,6 +480,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     positions,
     removeAttachmentIds,
     hadPendingAttachments: restoredFilesMissing || pendingAttachmentFiles.length > 0,
+    ...(createRequest.current ? { clientRequestId: createRequest.current } : {}),
     ...(procurementRequest.current ? { procurementRequestId: procurementRequest.current } : {}),
     serverModifiedAt: draftOriginalModifiedAt,
     ui: {
@@ -507,6 +511,8 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
 
   React.useEffect(() => {
     draftSavedRef.current = false;
+    createRequest.current = null;
+    procurementRequest.current = null;
     draftSnapshotRef.current = null;
     setPendingDraft(null);
     setDraftDecisionReady(false);
@@ -540,9 +546,11 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     const onVisible = () => {
       if (document.visibilityState === 'visible') void identify();
     };
+    window.addEventListener(RETRY_API_READ, identify);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive = false;
+      window.removeEventListener(RETRY_API_READ, identify);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
@@ -1240,6 +1248,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     packagingTouchedRef.current = true;
     setForm((previous) => ({ ...previous, ...pendingDraft.form }));
     setPositions(restoredPositions);
+    createRequest.current = pendingDraft.clientRequestId || null;
     procurementRequest.current = pendingDraft.procurementRequestId || null;
     setRemoveAttachmentIds(Array.isArray(pendingDraft.removeAttachmentIds) ? pendingDraft.removeAttachmentIds : []);
     setRestoredFilesMissing(Boolean(pendingDraft.hadPendingAttachments));
@@ -1722,6 +1731,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   }, []);
 
   const submit = async () => {
+    if (saveInFlight.current) return;
     if (nextPurchase) {
       openPurchase(nextPurchase);
       return;
@@ -1809,6 +1819,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     }
 
     try {
+      saveInFlight.current = true;
       setSaving(true);
       setError('');
       setSuccess('');
@@ -1873,8 +1884,16 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           || procurementOption?.purchaseRequestId;
         else procurementRequest.current ||= createCustomerOperationId();
         payload.procurementRequestId = procurementRequest.current;
-        saveTempOrderDraft(draftContext, { ...draftData, procurementRequestId: procurementRequest.current });
       }
+      const firstAttempt = !createRequest.current;
+      if (!isEdit) {
+        createRequest.current ||= createCustomerOperationId();
+        payload.clientRequestId = createRequest.current;
+      }
+      const submittedDraft = { ...draftData, clientRequestId: createRequest.current, procurementRequestId: procurementRequest.current };
+      draftSnapshotRef.current = { context: draftContext, data: submittedDraft };
+      const persisted = saveTempOrderDraft(draftContext, submittedDraft);
+      if (!isEdit && !persisted) throw new Error(t('delivery_address_storage_failed'));
       const requestBody = new FormData();
       Object.entries(payload).forEach(([key, value]) => {
         if (key === 'positions') {
@@ -1890,31 +1909,27 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       requestBody.append('removeAttachmentIds', JSON.stringify(removeAttachmentIds));
       pendingAttachmentFiles.forEach((file) => requestBody.append('attachment', file));
 
-      const res = isEdit
-        ? await apiRequest(`/temp-orders/${encodeURIComponent(id)}`, { method: 'PUT', body: requestBody })
-        : await apiRequest('/temp-orders', { method: 'POST', body: requestBody });
+      const saved = await saveTempOrder(apiRequest, {
+        id: isEdit ? id : null, requestId: createRequest.current, body: requestBody,
+        firstAttempt, procurement: needsPurchase || hasSavedPurchase,
+      });
 
       draftSavedRef.current = true;
       draftSnapshotRef.current = null;
       clearTempOrderDraft(draftContext);
       setSuccess(t('temp_order_saved'));
-      const newId = res?.data?.id;
-      if (newId) {
-        if (!isCopyCreate && !procurementOption && Array.isArray(sourceItems) && sourceItems.length > 0) clearOrderCart();
-        const procurementHandoffError = res?.data?.procurementHandoffOpen ? t('procurement_handoff_open') : '';
-        navigate(`/temp-orders/${encodeURIComponent(newId)}`, {
-          replace: true,
-          state: {
-            returnTo: location.state?.afterSaveReturnTo || location.state?.returnTo,
-            ...(procurementHandoffError ? { procurementHandoffError } : {}),
-          },
-        });
-      } else {
-        navigateToReturn(navigate, location.state?.returnTo, '/temp-orders');
-      }
+      if (!isCopyCreate && !procurementOption && Array.isArray(sourceItems) && sourceItems.length > 0) clearOrderCart();
+      navigate(`/temp-orders/${encodeURIComponent(saved.id)}`, {
+        replace: true,
+        state: {
+          returnTo: location.state?.afterSaveReturnTo || location.state?.returnTo,
+          ...(saved.procurementHandoffOpen ? { procurementHandoffError: t('procurement_handoff_open') } : {}),
+        },
+      });
     } catch (e) {
-      setError(e?.message || t('loading_error'));
+      setError(e?.code === 'ORDER_REQUEST_CHANGED' ? t('temp_order_draft_server_changed') : e?.message || t('loading_error'));
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   };
@@ -2653,7 +2668,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             )}
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button variant="contained" onClick={submit} disabled={saving || deletingOrder}>
+              <Button variant="contained" onClick={submit} disabled={saving || deletingOrder || !draftDecisionReady}>
                 {t(nextPurchase ? 'procurement_continue_to_purchase' : 'save_label')}
               </Button>
             </Box>

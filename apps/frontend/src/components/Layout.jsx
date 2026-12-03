@@ -23,7 +23,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import { useFeatureAccess } from './FeatureAccess.jsx';
 
-import { apiRequest } from '../api/client.js';
+import { apiRequest, API_CONNECTION_PROBLEM, redirectForAuthentication, RETRY_API_READ } from '../api/client.js';
 import { API_BASE_URL, APP_BASE_PATH } from '../config.js';
 import { getMandant, clearMandant } from '../utils/mandant.js';
 import { CUSTOMER_SELECTION_CHANGED, clearSelectedCustomer, getSelectedCustomer } from '../utils/customerSelection.js';
@@ -198,7 +198,8 @@ export default function Layout() {
         }
 
         if (outcomes.length === 3 && outcomes.every((status) => status === 'unauthenticated')) {
-          redirectToStart();
+          setConnectionProblem(true);
+          redirectForAuthentication();
         } else if (active) {
           setConnectionProblem(true);
         }
@@ -215,10 +216,13 @@ export default function Layout() {
       }
     };
 
+    const showConnectionProblem = () => setConnectionProblem(true);
+    window.addEventListener(API_CONNECTION_PROBLEM, showConnectionProblem);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
       retryResumeCheckRef.current = null;
+      window.removeEventListener(API_CONNECTION_PROBLEM, showConnectionProblem);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
@@ -433,7 +437,10 @@ export default function Layout() {
             sx={{ mb: 1 }}
             action={(
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                <Button color="inherit" size="small" onClick={() => retryResumeCheckRef.current?.()}>{t('resume_retry')}</Button>
+                <Button color="inherit" size="small" onClick={async () => {
+                  await retryResumeCheckRef.current?.();
+                  window.dispatchEvent(new Event(RETRY_API_READ));
+                }}>{t('resume_retry')}</Button>
                 <Button color="inherit" size="small" onClick={() => redirectToStart({ skipResume: true })}>{t('resume_sign_in')}</Button>
               </Box>
             )}

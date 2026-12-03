@@ -39,6 +39,15 @@ test('resume check distinguishes an authenticated identity from missing SSO iden
   assert.deepEqual(await checkResumeSession(() => response({ body: { identityResolved: false } })), { status: 'unauthenticated' });
 });
 
+test('only a successful redirect to HTML indicates sign-in; gateway HTML stays on the page', async () => {
+  for (const [status, redirected, expected] of [
+    [502, false, 'unavailable'], [502, true, 'unavailable'], [200, false, 'unavailable'], [200, true, 'unauthenticated'],
+  ]) {
+    const probe = await checkResumeSession(() => response({ status, redirected, contentType: 'text/html' }));
+    assert.equal(probe.status, expected);
+  }
+});
+
 test('last route is restored only for the same user and an allowed mandant', () => {
   const store = storage();
   rememberLastRoute({ userId: 'MUSTER', mandant: 'Frupack', route: '/temp-orders/new', storage: store, now: 1000 });

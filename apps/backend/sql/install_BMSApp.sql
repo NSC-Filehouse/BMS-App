@@ -469,6 +469,8 @@ BEGIN TRY
     [ta_company_id] [int] NOT NULL,
     [ta_procurement_request_id] [nvarchar](36) COLLATE Latin1_General_CI_AS NULL,
     [ta_procurement_notified_at] [datetime2](7) NULL,
+    [ta_client_request_id] [uniqueidentifier] NULL,
+    [ta_client_request_hash] [char](64) COLLATE Latin1_General_CI_AS NULL,
     [ta_ClientReferenceId] [nvarchar](16) COLLATE Latin1_General_CI_AS NOT NULL,
     [ta_client_name] [nvarchar](255) COLLATE Latin1_General_CI_AS NOT NULL,
     [ta_client_address] [nvarchar](255) COLLATE Latin1_General_CI_AS NOT NULL,
@@ -1175,6 +1177,10 @@ BEGIN TRY
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auftrag] ADD [ta_procurement_request_id] [nvarchar](36) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Auftrag',N'ta_procurement_notified_at') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auftrag] ADD [ta_procurement_notified_at] [datetime2](7) NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auftrag',N'ta_client_request_id') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auftrag] ADD [ta_client_request_id] [uniqueidentifier] NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auftrag',N'ta_client_request_hash') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auftrag] ADD [ta_client_request_hash] [char](64) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_option_position_id') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [tagp_option_position_id] [int] NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_order_position_id') IS NULL
@@ -2261,6 +2267,8 @@ BEGIN TRY
 {"table":"tbl_Temp_Ang_Position","column":"tagp_order_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Best_Position","column":"tbp_bms_position_id","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Auftrag","column":"ta_procurement_request_id","type":"nvarchar","length":72,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Auftrag","column":"ta_client_request_id","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"tbl_Temp_Auftrag","column":"ta_client_request_hash","type":"char","length":64,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Auftrag","column":"ta_procurement_notified_at","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_option_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auf_Position","column":"tap_purchase_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
@@ -2507,6 +2515,9 @@ BEGIN TRY
   EXEC(N'CREATE UNIQUE NONCLUSTERED INDEX [UX_OptionOfferMailOutbox_StockCustomer] ON [BMSApp].[OptionOfferMailOutbox] ([CompanyId] ASC, [StockPositionKey] ASC, [CustomerNumber] ASC) WHERE ([StockPositionKey] IS NOT NULL) WITH (PAD_INDEX=OFF, STATISTICS_NORECOMPUTE=OFF, IGNORE_DUP_KEY=OFF, ALLOW_ROW_LOCKS=ON, ALLOW_PAGE_LOCKS=ON);');
  IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'BMSApp.OptionOfferMailOutbox') AND name=N'UX_OptionOfferMailOutbox_TempOffer')
   EXEC(N'CREATE UNIQUE NONCLUSTERED INDEX [UX_OptionOfferMailOutbox_TempOffer] ON [BMSApp].[OptionOfferMailOutbox] ([TempOfferId] ASC) WHERE ([TempOfferId] IS NOT NULL) WITH (PAD_INDEX=OFF, STATISTICS_NORECOMPUTE=OFF, IGNORE_DUP_KEY=OFF, ALLOW_ROW_LOCKS=ON, ALLOW_PAGE_LOCKS=ON);');
+
+ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Auftrag') AND name=N'UX_Temp_Auftrag_ClientRequest')
+  EXEC(N'CREATE UNIQUE INDEX [UX_Temp_Auftrag_ClientRequest] ON [BMSApp].[tbl_Temp_Auftrag] ([ta_client_request_id], [ta_company_id], [ta_CreatedBy]) WHERE [ta_client_request_id] IS NOT NULL;');
 
  -- Check constraints.
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.CreditLimitMailOutbox') AND name=N'CK_CreditLimitMailOutbox_Status')

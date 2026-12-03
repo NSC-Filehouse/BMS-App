@@ -53,7 +53,10 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,909);
+ assert.equal(manifest.length,911);
+ assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_client_request_id').type,'uniqueidentifier');
+ assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_client_request_hash').length,64);
+ assert.match(sql,/CREATE UNIQUE INDEX \[UX_Temp_Auftrag_ClientRequest\].*WHERE \[ta_client_request_id\] IS NOT NULL/);
  assert.equal(new Set(manifest.map(c=>c.table)).size,49);
  assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_delivery_address_id').type,'int');
  const purchaseOrderColumns = manifest.filter(c => ['tb_supplier_contact_id','tb_warehouse_id','tb_address_customer_id',

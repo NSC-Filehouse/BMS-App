@@ -50,6 +50,10 @@ function mappedPosition(row) {
 }
 async function sqlQuery(database, sql, params = []) {
   if (sql.includes('COL_LENGTH')) return [{ ready: Number(sql.includes('ta_procurement_notified_at') ? procurementEnabled : Boolean(sourceOffer)) }];
+  if (sql.includes('AND ta_client_request_id=?')) {
+    return order && order.ta_company_id === params[0] && order.ta_CreatedBy === params[1]
+      && order.ta_client_request_id === params[2] ? [order] : [];
+  }
   if (sql.includes('SET ta_procurement_request_id=?')) {
     order.ta_procurement_request_id = params[0];
     return [];
@@ -504,4 +508,17 @@ test('different FCA source addresses reject the create before any SQL write', as
   reset();
   await assert.rejects(request('post', payload({ positions: [payload().positions[0], { ...payload().positions[0], beNumber: '3-02-26-002-01' }] })), error => error.details.code === 'TEMP_ORDER_PICKUP_ADDRESS_CONFLICT');
   assert.equal(writes.length, 0);
+});
+
+test('a repeated order creation confirms the original ID without writing positions or accepting a changed payload', async () => {
+  reset();
+  const input = payload({ clientRequestId: '4ae354e5-5f37-406d-b2af-c125552ae2fd' });
+  const first = await request('post', input);
+  const writeCount = writes.length;
+  assert.equal(order.ta_client_request_id, input.clientRequestId);
+  assert.equal((await request('post', input)).data.id, first.data.id);
+  await assert.rejects(request('post', { ...input, customerOrderNumber: 'different' }),
+    (error) => error.status === 409 && error.details.code === 'ORDER_REQUEST_CHANGED');
+  assert.equal(writes.length, writeCount);
+  assert.equal(savedPositions.length, 1);
 });

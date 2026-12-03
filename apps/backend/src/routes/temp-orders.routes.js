@@ -1,5 +1,6 @@
 const express = require('express');
 const multer = require('multer');
+const { createHash } = require('node:crypto');
 const config = require('../config');
 const { loadPackagingTypes } = require('../db/packaging-types');
 const { asyncHandler, createHttpError, sendEnvelope, parseListParams } = require('../utils');
@@ -1846,6 +1847,39 @@ function expandProcurementPositions(positions) {
   });
 }
 
+const orderRequestUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function orderRequestLookup(lock = false) {
+  return `SELECT ta_id, ta_client_request_hash FROM ${TEMP_ORDER_TABLE} ${lock ? 'WITH (UPDLOCK, HOLDLOCK)' : ''}
+    WHERE ta_company_id=? AND ta_CreatedBy=? AND ta_client_request_id=?`;
+}
+
+function orderRequestHash(body, files) {
+  const values = Object.keys(body).sort().map((key) => [key, body[key]]);
+  const attachments = files.map(({ fileName, mimeType, buffer }) =>
+    [fileName, mimeType, createHash('sha256').update(buffer).digest('hex')]);
+  return createHash('sha256').update(JSON.stringify([values, attachments])).digest('hex');
+}
+
+function confirmedOrderId(row, hash) {
+  if (!row) return null;
+  if (row.ta_client_request_hash !== hash) {
+    throw createHttpError(409, 'HTTP 409', { code: 'ORDER_REQUEST_CHANGED' });
+  }
+  return row.ta_id;
+}
+
+router.get('/temp-orders/creation-status/:requestId', requireMandant, asyncHandler(async (req, res) => {
+  const companyId = normalizeTempOrderCompanyId(req.database?.firmaId);
+  const owner = asText(req.userIdentity.shortCode);
+  if (!owner || companyId === null || !orderRequestUuid.test(req.params.requestId)) {
+    throw createHttpError(400, 'HTTP 400', { code: 'INVALID_ORDER_REQUEST' });
+  }
+  const [row] = await runSQLQuerySqlServer(config.sql.database, orderRequestLookup(), [companyId, owner, req.params.requestId]);
+  res.setHeader('Cache-Control', 'no-store');
+  sendEnvelope(res, { data: row ? { id: row.ta_id } : null });
+}));
+
 router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHandler(async (req, res) => {
   const userIdentity = req.userIdentity;
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database);
@@ -1861,15 +1895,28 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
 
   const body = getRequestBody(req);
   const attachment = normalizeAttachmentInput(req);
+  const clientRequestId = asText(body.clientRequestId).toLowerCase();
+  if (clientRequestId && !orderRequestUuid.test(clientRequestId)) {
+    throw createHttpError(400, 'HTTP 400', { code: 'INVALID_ORDER_REQUEST' });
+  }
+  const requestScope = [companyId, userShortCode, clientRequestId];
+  const requestHash = clientRequestId ? orderRequestHash(body, attachment.files) : null;
   const submittedPositions = normalizePositionsInput(body);
   const hasInlineProcurement = submittedPositions.some((position) => position?.procurement);
   const savedPurchaseLines = submittedPositions.filter((position) => position?.savedPurchasePositionId != null);
   const hasProcurement = hasInlineProcurement || savedPurchaseLines.length > 0;
   const procurementRequestId = hasProcurement ? asText(body.procurementRequestId).toLowerCase() : null;
-  const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  if (clientRequestId) {
+    const [prior] = await runSQLQuerySqlServer(config.sql.database, orderRequestLookup(), requestScope);
+    const priorId = confirmedOrderId(prior, requestHash);
+    if (priorId && !hasProcurement) {
+      sendEnvelope(res, { data: { id: priorId } });
+      return;
+    }
+  }
   if (hasProcurement) {
     assertProcurementAccess(userIdentity);
-    if (!uuidPattern.test(procurementRequestId)) {
+    if (!orderRequestUuid.test(procurementRequestId)) {
       throw createHttpError(400, 'Anfragekennung für die Beschaffung fehlt.', { code: 'PROCUREMENT_REQUEST_ID_INVALID' });
     }
     if (!await procurementSchemaReady()) {
@@ -1892,7 +1939,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
   // The first purchase request ID also identifies retries of the follow-up sales order.
   const purchaseRequestIds = savedPurchaseLines.map((line) => asText(line.purchaseRequestId || procurementRequestId).toLowerCase());
   if (purchaseRequestIds.length && (purchaseRequestIds[0] !== procurementRequestId
-    || purchaseRequestIds.some((requestId) => !uuidPattern.test(requestId))
+    || purchaseRequestIds.some((requestId) => !orderRequestUuid.test(requestId))
     || new Set(purchaseRequestIds).size !== purchaseRequestIds.length
     || (savedPurchaseLines.length > 1 && conversion && savedPurchaseLines.some((position) => !position.offerPositionId)))) {
     throw createHttpError(400, 'Ungültige Referenz für die Übernahme der gespeicherten Bestellungen.', { code: 'PROCUREMENT_SAVED_PURCHASE_INVALID' });
@@ -2148,6 +2195,11 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
     null,
     0,
   ];
+  if (clientRequestId) {
+    orderInsertColumns.push('[ta_client_request_id]', '[ta_client_request_hash]');
+    orderInsertValues.push('?', '?');
+    orderInsertParams.push(clientRequestId, requestHash);
+  }
   const sql = `
     INSERT INTO ${TEMP_ORDER_TABLE} (
       ${orderInsertColumns.join(', ')}
@@ -2157,6 +2209,10 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
   `;
   const created = await withSqlTransaction(config.sql.database, async ({ query }) => {
     if (conversion || hasProcurement) await lockTempOrderAvailability(query, companyId);
+    if (clientRequestId) {
+      const prior = (await query(orderRequestLookup(true), requestScope)).rows[0];
+      if (confirmedOrderId(prior, requestHash)) return { replayedId: prior.ta_id };
+    }
     if (hasProcurement) {
       const prior = await query(`
         SELECT * FROM ${TEMP_ORDER_TABLE} WHERE ta_company_id=? AND ta_CreatedBy=? AND ta_procurement_request_id=?
@@ -2282,6 +2338,16 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
     return createdRow;
   });
 
+  if (created.replayedId) {
+    if (!hasProcurement) {
+      sendEnvelope(res, { data: { id: created.replayedId } });
+      return;
+    }
+    const [prior] = await runSQLQuerySqlServer(config.sql.database, `SELECT * FROM ${TEMP_ORDER_TABLE} WHERE ta_id=? AND ta_company_id=? AND ta_CreatedBy=?`,
+      [created.replayedId, companyId, userShortCode]);
+    sendEnvelope(res, { data: await completeLinkedProcurement(req, prior, companyId, { handoff: hasInlineProcurement }) });
+    return;
+  }
   await rememberFirstContact(req.database, created.ta_ClientReferenceId, created.ta_client_representative_id, body.clientRepresentativeSelected);
   for (const { purchaseDraft, purchaseRequest } of normalizedPositions) {
     if (purchaseDraft) await rememberFirstContact(req.database, purchaseDraft.supplierId, purchaseDraft.contact?.id, purchaseRequest.body.supplierContactSelected);

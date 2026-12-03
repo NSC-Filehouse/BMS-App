@@ -29,7 +29,7 @@ import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import UndoIcon from '@mui/icons-material/Undo';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { apiRequest } from '../api/client.js';
+import { apiRequest, RETRY_API_READ } from '../api/client.js';
 import { SEARCH_MIN } from '../config.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { createReturnTo } from '../utils/navigation.js';
@@ -292,31 +292,22 @@ export default function CustomersList({ supplierOnly = false }) {
     try {
       setLoading(true);
       setError('');
-      const [res, focusedCustomerRes] = await Promise.all([
-        searchPending
-          ? Promise.resolve({ data: [], meta: { page, pageSize, total: 0 } })
-          : apiRequest(`/customers?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&searchField=${encodeURIComponent(searchFieldVal)}&reminderOnly=${reminderOnlyVal ? '1' : '0'}&includeInactive=${useRecentOrder || !hideInactiveVal ? '1' : '0'}&supplierOnly=${supplierOnly ? '1' : '0'}&appCreated=${appCreatedOnlyVal ? '1' : '0'}&sort=${sortVal}&dir=${dirVal}${useRecentOrder ? `&recentCustomerIds=${encodeURIComponent(JSON.stringify(recentCustomerIds))}` : ''}`),
-        focusCustomerId
-          ? apiRequest(`/customers/${encodeURIComponent(focusCustomerId)}`).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+      const res = searchPending
+        ? { data: [], meta: { page, pageSize, total: 0 } }
+        : await apiRequest(`/customers?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&searchField=${encodeURIComponent(searchFieldVal)}&reminderOnly=${reminderOnlyVal ? '1' : '0'}&includeInactive=${useRecentOrder || !hideInactiveVal ? '1' : '0'}&supplierOnly=${supplierOnly ? '1' : '0'}&appCreated=${appCreatedOnlyVal ? '1' : '0'}&sort=${sortVal}&dir=${dirVal}${useRecentOrder ? `&recentCustomerIds=${encodeURIComponent(JSON.stringify(recentCustomerIds))}` : ''}`);
       if (requestId !== loadRequestIdRef.current) return;
       const rows = res?.data || [];
-      const focusedCustomer = focusCustomerId
-        ? (
-          (String(focusedCustomerRes?.data?.kd_KdNR || '').trim() === focusCustomerId
-            ? focusedCustomerRes.data
-            : null)
-          || rows.find((row) => String(row?.kd_KdNR || '').trim() === focusCustomerId)
-        )
-        : null;
-      const focusedCustomerIsValid = focusedCustomer
-        && String(focusedCustomer?.kd_KdNR || '').trim() === focusCustomerId
-        && (!supplierOnly || Boolean(focusedCustomer?.isSupplier));
-      const displayRows = focusedCustomerIsValid
-        ? [focusedCustomer, ...rows.filter((row) => String(row?.kd_KdNR || '').trim() !== focusCustomerId)]
-        : rows;
-      setItems(displayRows);
+      const focus = rows.find((row) => String(row.kd_KdNR || '').trim() === focusCustomerId);
+      setItems(focus ? [focus, ...rows.filter((row) => row !== focus)] : rows);
+      if (focusCustomerId && !focus) {
+        void apiRequest(`/customers/${encodeURIComponent(focusCustomerId)}/list-row?supplierOnly=${supplierOnly ? '1' : '0'}`)
+          .then(({ data }) => {
+            if (requestId === loadRequestIdRef.current && data && String(data.kd_KdNR).trim() === focusCustomerId) {
+              setItems([data, ...rows]);
+            }
+          })
+          .catch(() => {}); // The visible page is already usable without the optional row.
+      }
       setMeta(res?.meta || { page, pageSize, total: null });
     } catch (e) {
       if (requestId === loadRequestIdRef.current) {
@@ -326,6 +317,13 @@ export default function CustomersList({ supplierOnly = false }) {
       if (requestId === loadRequestIdRef.current) setLoading(false);
     }
   }, [supplierOnly, t]);
+
+  React.useEffect(() => {
+    if (!error) return;
+    const retry = () => { void load(); };
+    window.addEventListener(RETRY_API_READ, retry);
+    return () => window.removeEventListener(RETRY_API_READ, retry);
+  }, [error, load]);
 
   React.useEffect(() => {
     const syncSelectedCustomer = () => setSelectedCustomerState(getSelectedCustomer());

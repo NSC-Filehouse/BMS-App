@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { apiRequest } from '../api/client.js';
+import { apiRequest, RETRY_API_READ } from '../api/client.js';
 import { setMandant, getMandant, clearMandant } from '../utils/mandant.js';
 import { getSelectableMandants } from '../utils/mandantOptions.js';
 import { useI18n } from '../utils/i18n.jsx';
@@ -21,6 +21,7 @@ export default function Start({ selectionMode = false }) {
   const [mandants, setMandants] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
+  const [retry, setRetry] = React.useState(0);
   const [email, setEmail] = React.useState('');
   const [meName, setMeName] = React.useState({ given: '', surname: '' });
   const navigate = useNavigate();
@@ -29,6 +30,12 @@ export default function Start({ selectionMode = false }) {
   const noPermissionText = t('start_no_permission_text');
 
   const [selected, setSelected] = React.useState(() => getMandant());
+
+  React.useEffect(() => {
+    const reload = () => setRetry((value) => value + 1);
+    window.addEventListener(RETRY_API_READ, reload);
+    return () => window.removeEventListener(RETRY_API_READ, reload);
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -101,7 +108,7 @@ export default function Start({ selectionMode = false }) {
     })();
 
     return () => { alive = false; };
-  }, [location.search, navigate, selectionMode, t]);
+  }, [location.search, navigate, retry, selectionMode, t]);
 
   return (
     <Box sx={{ maxWidth: 720, width: '100%', minWidth: 0, mx: 'auto' }}>

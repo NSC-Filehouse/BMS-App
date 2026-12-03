@@ -34,11 +34,12 @@ export function loadTempOrderDraft(context, { storage, now = Date.now() } = {}) 
 export function saveTempOrderDraft(context, data, { storage, now = Date.now() } = {}) {
   const store = storageOrNull(storage);
   const key = draftKey(context);
-  if (!store || !key) return;
+  if (!store || !key) return false;
   try {
     store.setItem(key, JSON.stringify({ version: 1, savedAt: now, ...data }));
+    return true;
   } catch {
-    // Full or unavailable local storage must not block order editing.
+    return false;
   }
 }
 

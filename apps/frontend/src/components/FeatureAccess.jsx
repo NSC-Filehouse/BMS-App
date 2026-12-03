@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, CircularProgress } from '@mui/material';
 import { Navigate } from 'react-router-dom';
-import { apiRequest } from '../api/client.js';
+import { apiRequest, RETRY_API_READ } from '../api/client.js';
 import { getMandant, subscribeMandant } from '../utils/mandant.js';
 
 const noFeatures = { offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, forecast: false, vlRedesign: false };
@@ -10,7 +10,15 @@ const FeatureContext = React.createContext(pendingAccess);
 
 export function FeatureProvider({ children }) {
   const mandant = React.useSyncExternalStore(subscribeMandant, getMandant);
+  const [attempt, setAttempt] = React.useState(0);
   const [state, setState] = React.useState(pendingAccess);
+
+  React.useEffect(() => {
+    if (!state.unavailable) return;
+    const retry = () => setAttempt((previous) => previous + 1);
+    window.addEventListener(RETRY_API_READ, retry);
+    return () => window.removeEventListener(RETRY_API_READ, retry);
+  }, [state.unavailable]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -26,11 +34,13 @@ export function FeatureProvider({ children }) {
           vlRedesign: Boolean(me?.identityResolved && me?.features?.vlRedesign),
         } });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ mandant, loading: false, features: noFeatures });
+      .catch((error) => {
+        if (!controller.signal.aborted) setState({
+          mandant, loading: false, features: noFeatures, unavailable: !error.status || error.status >= 500 || error.status === 200 || error.code === 'AUTH_REQUIRED',
+        });
       });
     return () => controller.abort();
-  }, [mandant]);
+  }, [mandant, attempt]);
 
   return <FeatureContext.Provider value={state.mandant === mandant ? state : pendingAccess}>{children}</FeatureContext.Provider>;
 }
@@ -40,7 +50,8 @@ export function useFeatureAccess() {
 }
 
 export function FeatureGuard({ feature, children }) {
-  const { loading, features } = useFeatureAccess();
+  const { loading, features, unavailable } = useFeatureAccess();
+  if (unavailable) return null;
   if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>;
   if (!features[feature]) return <Navigate to="/customers" replace />;
   return children;

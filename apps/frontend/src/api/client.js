@@ -1,4 +1,5 @@
 import { API_BASE_URL, APP_BASE_PATH } from '../config.js';
+import { isAuthenticationResponse } from '../utils/resumeSession.js';
 import { getMandant } from '../utils/mandant.js';
 import { getStoredLanguage } from '../utils/i18n.jsx';
 
@@ -8,15 +9,61 @@ async function parseJsonSafe(res) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-function redirectToAppStart() {
-  if (typeof window === 'undefined') return;
+export const API_CONNECTION_PROBLEM = 'bms:api-connection-problem';
+export const RETRY_API_READ = 'bms:retry-api-read';
+
+const authMarker = 'bms.authRedirect.v1';
+let navigating = false;
+
+export function redirectForAuthentication(path = '/me') {
+  if (typeof window === 'undefined' || navigating) return;
+  try {
+    if (window.sessionStorage.getItem(authMarker)) return;
+    window.sessionStorage.setItem(authMarker, path);
+  } catch {
+    // Without a tab-scoped marker only the existing manual sign-in action can safely navigate.
+    return;
+  }
+  navigating = true;
   window.location.assign(`${APP_BASE_PATH}/`);
 }
 
-function isAuthInterruptionResponse(res) {
-  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-  const isHtml = contentType.includes('text/html');
-  return res.status === 401 || res.redirected || isHtml;
+async function fetchApi(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (!options.signal?.aborted && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(API_CONNECTION_PROBLEM));
+    }
+    throw error;
+  }
+}
+
+function checkResponse(res, path) {
+  const html = (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
+  if (typeof window !== 'undefined' && (html || res.status === 401 || res.status >= 500)) {
+    window.dispatchEvent(new Event(API_CONNECTION_PROBLEM));
+  }
+  if (isAuthenticationResponse(res)) {
+    redirectForAuthentication(path);
+    const err = new Error('Authentication required. Please sign in again.');
+    err.status = res.status;
+    err.code = 'AUTH_REQUIRED';
+    throw err;
+  }
+  if (html) {
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+}
+
+function confirmSession(path) {
+  try {
+    if (!navigating && window.sessionStorage.getItem(authMarker) === path) {
+      window.sessionStorage.removeItem(authMarker);
+    }
+  } catch { /* Session storage is optional. */ }
 }
 
 export async function apiRequest(path, options = {}) {
@@ -35,22 +82,16 @@ export async function apiRequest(path, options = {}) {
   }
 
   const url = `${API_BASE_URL}${path}`;
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetchApi(url, { ...options, headers });
 
-  if (isAuthInterruptionResponse(res)) {
-    redirectToAppStart();
-    const err = new Error('Authentication required. Please sign in again.');
-    err.status = res.status || 401;
-    err.code = 'AUTH_REQUIRED';
-    throw err;
-  }
+  checkResponse(res, path);
 
   const json = await parseJsonSafe(res);
 
   if (!res.ok) {
     const code = json?.error?.code || null;
     if (code === 'DB_NOT_AVAILABLE') {
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && window.location.pathname !== `${APP_BASE_PATH}/mandants/select`) {
         window.location.assign(`${APP_BASE_PATH}/mandants/select`);
       }
     }
@@ -63,6 +104,7 @@ export async function apiRequest(path, options = {}) {
     throw err;
   }
 
+  if (json !== null) confirmSession(path);
   return json;
 }
 
@@ -74,15 +116,9 @@ export async function apiRequestBlob(path, options = {}) {
   if (lang) headers.set('x-lang', lang);
 
   const url = `${API_BASE_URL}${path}`;
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetchApi(url, { ...options, headers });
 
-  if (isAuthInterruptionResponse(res)) {
-    redirectToAppStart();
-    const err = new Error('Authentication required. Please sign in again.');
-    err.status = res.status || 401;
-    err.code = 'AUTH_REQUIRED';
-    throw err;
-  }
+  checkResponse(res, path);
 
   if (!res.ok) {
     const json = await parseJsonSafe(res);
@@ -95,5 +131,7 @@ export async function apiRequestBlob(path, options = {}) {
     throw err;
   }
 
-  return res.blob();
+  const blob = await res.blob();
+  confirmSession(path);
+  return blob;
 }

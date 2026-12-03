@@ -68,7 +68,12 @@ const bmsOfferNumber = {
   precision: 0, scale: 0, is_nullable: true, is_identity: false, is_computed: false,
   collation_name: 'Latin1_General_CI_AS',
 };
-const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...purchaseOrderColumns, bmsOfferNumber];
+const orderRequestColumns = [
+  { typeName: 'uniqueidentifier', name: 'ta_client_request_id', max_length: 16, collation_name: null },
+  { typeName: 'char', name: 'ta_client_request_hash', max_length: 64, collation_name: 'Latin1_General_CI_AS' },
+].map(column => ({ ...column, tableName: 'tbl_Temp_Auftrag', precision: 0, scale: 0,
+  is_nullable: true, is_identity: false, is_computed: false }));
+const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber];
 for (const column of additionalColumns) {
   if (!schema.columns.some(existing => existing.tableName === column.tableName && existing.name === column.name)) {
     schema.columns.push(column);
@@ -197,6 +202,9 @@ for(const index of indexes){
  const ddl=`CREATE ${index.is_unique?'UNIQUE ':''}${index.type_desc} INDEX ${quote(index.name)} ON ${full(index.tableName)} (${keys})${included.length?' INCLUDE ('+included.join(', ')+')':''}${index.filter_definition?' WHERE '+index.filter_definition:''}${options};`;
  sql+=` IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(${literal('BMSApp.'+index.tableName)}) AND name=${literal(index.name)})\n  ${execute(ddl)}\n`;
 }
+sql+=` IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'BMSApp.tbl_Temp_Auftrag') AND name=N'UX_Temp_Auftrag_ClientRequest')
+  EXEC(N'CREATE UNIQUE INDEX [UX_Temp_Auftrag_ClientRequest] ON [BMSApp].[tbl_Temp_Auftrag] ([ta_client_request_id], [ta_company_id], [ta_CreatedBy]) WHERE [ta_client_request_id] IS NOT NULL;');
+`;
 sql+='\n -- Check constraints.\n';
 const checks=[...schema.checks,...(missingContact?[['InputJson','ISJSON([InputJson])=1'],['RequestJson','ISJSON([RequestJson])=1'],['ResponseJson','ISJSON([ResponseJson])=1'],['Status',"[Status] IN (N'sending',N'unknown',N'failed',N'created')"]].map(([name,definition])=>({tableName:'ContactCreationOperation',name:'CK_ContactCreationOperation_'+name,definition:'('+definition+')'})):[])];
 for(const check of checks){
