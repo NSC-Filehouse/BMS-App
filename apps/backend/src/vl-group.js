@@ -35,8 +35,10 @@ function getVlPositionKey(item) {
   return `${item.sourceMandantId}::${item.id}`;
 }
 
-function sortGroupVlItems(items) {
-  return items.slice().sort((left, right) => compareVlItems(left, right)
+function sortGroupVlItems(items, { byReceivedDate = false } = {}) {
+  return items.slice().sort((left, right) =>
+    (byReceivedDate ? (right.receivedDate ?? '').localeCompare(left.receivedDate ?? '') : 0)
+    || compareVlItems(left, right)
     || Number(left.sourceMandantId) - Number(right.sourceMandantId));
 }
 

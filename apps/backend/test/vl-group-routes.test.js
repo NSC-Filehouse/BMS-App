@@ -37,7 +37,8 @@ require.cache[require.resolve('../src/db/temp-order-planning')] = { exports: {
   })), 'NSC'),
 } };
 require.cache[require.resolve('../src/options/read')] = { exports: {
-  loadOffers: async () => [{ id: 1, sourceMandantId: 3, positions: [{ id: 2, plastic: 'PP', articleName: 'Test option' }] }],
+  loadOffers: async () => [{ id: 1, sourceMandantId: 3, receivedDate: '2026-12-02',
+    positions: [{ id: 2, plastic: 'PP', plasticSubCategory: 'Copo', mfi: 6, articleName: 'Shared PP option' }] }],
 } };
 const router = require('../src/routes/products.routes');
 const pilot = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
@@ -73,6 +74,44 @@ test('AKI and NSC can load the redesigned VL with the same data as the existing 
   assert.deepEqual(await request('/vl-new/entries', query, aki), classic);
   assert.equal(redesigned.meta.optionPositions, 1);
   assert.equal(redesigned.data.filter((item) => item.kind === 'stock').length, 2);
+});
+
+test('VL Neu orders filtered stock and options across mandants by date before pagination', async () => {
+  reset();
+  const original = { ...rows };
+  rows[3] = [
+    { ...row(3, 10), orderDate: '2026-12-02' },
+    { ...row(3, 1), 'Bestell-Pos': '3-undated', orderDate: null },
+  ];
+  rows[10] = [{ ...row(10, 2), orderDate: '2026-12-02' }];
+  rows[11] = [
+    { ...row(11, 20), orderDate: '2026-12-03' },
+    { ...row(11, 0), Artikel: 'Excluded PE', masterArticleName: 'Excluded PE', orderDate: '2026-12-04' },
+  ];
+  try {
+    const query = { vlScope: 'frupack-group', sort: 'received', q: 'Shared', pageSize: 2 };
+    const first = await request('/vl-new/entries', query);
+    const second = await request('/vl-new/entries', { ...query, page: 2 });
+    const last = await request('/vl-new/entries', { ...query, page: 3 });
+    assert.equal(first.meta.total, 5);
+    assert.equal(first.meta.sort, 'received');
+    assert.equal(first.meta.dir, 'DESC');
+    assert.deepEqual([...first.data, ...second.data, ...last.data].map(item => [
+      item.kind, item.sourceMandantId, item.mfi, item.receivedDate,
+    ]), [
+      ['stock', 11, 20, '2026-12-03'],
+      ['stock', 10, 2, '2026-12-02'],
+      ['option', 3, 6, '2026-12-02'],
+      ['stock', 3, 10, '2026-12-02'],
+      ['stock', 3, 1, null],
+    ]);
+    assert.ok(queries.every(({ sql }) => sql.includes('[purchase].[be_Bestellindex] = [best].[beP_Bestellindex]')));
+    const classic = await request('/vl/entries', query);
+    assert.equal(classic.meta.sort, 'vl');
+    assert.equal(classic.data[0].mfi, 1);
+  } finally {
+    Object.assign(rows, original);
+  }
 });
 
 test('both list routes reject other companies and inactive Frupack employees before any tenant query', async () => {

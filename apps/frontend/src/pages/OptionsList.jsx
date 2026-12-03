@@ -1,11 +1,12 @@
 import React from 'react';
-import { Alert, Box, CircularProgress, FormControlLabel, InputAdornment, Radio, RadioGroup, TextField, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, InputAdornment, TextField, Typography } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { createReturnTo } from '../utils/navigation.js';
 import OptionPositionListCard from '../components/OptionPositionListCard.jsx';
+import PositionListViewSelector from '../components/PositionListViewSelector.jsx';
 import { optionDate, optionCategory, optionPositionPath } from '../utils/optionDisplay.js';
 import { useOptionValidityRefresh } from '../utils/useOptionValidityRefresh.js';
 
@@ -57,15 +58,7 @@ export default function OptionsList() {
         placeholder={t('options_search')} sx={{ mb: 0.25 }}
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
       />
-      <RadioGroup className="filter-radio-group"
-        row aria-label={t('options_list_view')} value={listView}
-        onChange={(event) => setListView(event.target.value)}
-        sx={{ mb: 0.5, columnGap: 1.5, '& .MuiFormControlLabel-root': { m: 0 },
-          '& .MuiRadio-root': { p: 0.5 } }}
-      >
-        <FormControlLabel value="grouped" control={<Radio size="small" />} label={t('options_list_grouped')} />
-        <FormControlLabel value="received" control={<Radio size="small" />} label={t('options_list_received')} />
-      </RadioGroup>
+      <PositionListViewSelector value={listView} onChange={setListView} t={t} />
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
       {loading && <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={24} /></Box>}
       {!loading && !error && groups.length === 0 && <Typography color="text.secondary">{t('options_empty')}</Typography>}

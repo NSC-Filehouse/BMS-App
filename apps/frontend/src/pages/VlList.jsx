@@ -42,7 +42,9 @@ import TempPlanningHint from '../components/TempPlanningHint.jsx';
 import OptionVlRow from '../components/OptionVlRow.jsx';
 import OptionPositionListCard from '../components/OptionPositionListCard.jsx';
 import PositionListCard from '../components/PositionListCard.jsx';
+import PositionListViewSelector from '../components/PositionListViewSelector.jsx';
 import { formatMfiValue, sortVlItems } from '../utils/mfi.js';
+import { optionDate } from '../utils/optionDisplay.js';
 import { formatSearchCondition, formatSearchMatch } from '../utils/productSearch.js';
 import {
   FRUPACK_GROUP_SCOPE, getVlPositionKey, isVlPositionReadOnly, getProductSourceMandantId,
@@ -505,6 +507,10 @@ export default function VlList({ redesigned = false }) {
   const [groupSourceNames, setGroupSourceNames] = React.useState([]);
   const [vlMandantId, setVlMandantId] = React.useState('');
   const [vlMandantsLoaded, setVlMandantsLoaded] = React.useState(false);
+  const [listView, setListView] = React.useState(() => (
+    redesigned && initialReturnState?.listView === 'received' ? 'received' : 'grouped'
+  ));
+  const byReceivedDate = redesigned && listView === 'received';
   const [searchInput, setSearchInput] = React.useState(() => String(initialReturnState?.searchInput || ''));
   const [debouncedSearch, setDebouncedSearch] = React.useState(() => String(initialReturnState?.searchInput || '').trim());
   const [searchMeta, setSearchMeta] = React.useState(null);
@@ -605,6 +611,7 @@ export default function VlList({ redesigned = false }) {
           restorationRef.current = null;
           setSelectedItems([]);
           setSearchInput('');
+          setListView('grouped');
         }
       } catch {
         if (alive) setVlMandants([]);
@@ -618,11 +625,12 @@ export default function VlList({ redesigned = false }) {
   const getVlReturnState = React.useCallback(() => ({
     activeMandantName,
     vlMandantId,
+    listView,
     searchInput,
     page: Math.max(Number(page) || 1, 1),
     scrollTop: Number(listRef.current?.scrollTop || 0),
     selectedItems,
-  }), [activeMandantName, page, searchInput, selectedItems, vlMandantId]);
+  }), [activeMandantName, listView, page, searchInput, selectedItems, vlMandantId]);
 
   const loadPage = React.useCallback(async (nextPage, query, replace) => {
     if (!vlMandantsLoaded) return;
@@ -638,8 +646,8 @@ export default function VlList({ redesigned = false }) {
       const params = new URLSearchParams({
         page: String(nextPage),
         pageSize: String(PAGE_SIZE),
-        sort: 'vl',
-        dir: 'ASC',
+        sort: byReceivedDate ? 'received' : 'vl',
+        dir: byReceivedDate ? 'DESC' : 'ASC',
       });
       if (query) params.set('q', query);
       if (vlMandantId === FRUPACK_GROUP_SCOPE) params.set('vlScope', FRUPACK_GROUP_SCOPE);
@@ -664,7 +672,7 @@ export default function VlList({ redesigned = false }) {
         loadingRef.current = false;
       }
     }
-  }, [t, vlMandantId, vlMandantsLoaded, optionsPreview, redesigned]);
+  }, [byReceivedDate, t, vlMandantId, vlMandantsLoaded, optionsPreview, redesigned]);
 
   const loadNextPage = React.useCallback(async () => {
     if (searchPending) return;
@@ -944,11 +952,11 @@ export default function VlList({ redesigned = false }) {
     if (listRef.current) listRef.current.scrollTop = 0;
   }, [vlMandantId]);
 
-  let lastClassicGroup = '';
-  const renderPositions = () => sortVlItems(classicItems).map((item, index) => {
-    const group = buildGroupTitle(item, lang);
-    const showHeader = group !== lastClassicGroup;
-    if (showHeader) lastClassicGroup = group;
+  let lastGroup;
+  const renderPositions = () => (byReceivedDate ? classicItems : sortVlItems(classicItems)).map((item, index) => {
+    const group = byReceivedDate ? (item.receivedDate ?? '') : buildGroupTitle(item, lang);
+    const showHeader = group !== lastGroup;
+    lastGroup = group;
     const readOnly = isItemReadOnly(item);
     const selected = selectedItems.some((entry) => getVlPositionKey(entry) === getVlPositionKey(item));
     const inCart = !readOnly && cartIds.has(getItemId(item));
@@ -957,7 +965,9 @@ export default function VlList({ redesigned = false }) {
     });
     return (
       <Box key={getVlPositionKey(item)} sx={{ mb: redesigned ? 0 : 0.4 }}>
-        {showHeader && <Typography variant="subtitle2" sx={{ mt: 1.2, mb: 0.35, fontWeight: 700 }}>{group}</Typography>}
+        {showHeader && <Typography variant="subtitle2" sx={{ mt: 1.2, mb: 0.35, fontWeight: 700 }}>
+          {byReceivedDate ? (optionDate(group) || t('options_list_received_unknown')) : group}
+        </Typography>}
         {redesigned && item.kind === 'option' && <OptionPositionListCard
           offer={item.option}
           position={item.option}
@@ -1089,6 +1099,7 @@ export default function VlList({ redesigned = false }) {
             ),
           }}
         />
+        {redesigned && <PositionListViewSelector value={listView} onChange={setListView} t={t} />}
         {currentSearchMeta?.conditions?.length > 0 && (
           <Box aria-label={t('vl_search_conditions')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75, maxHeight: 88, overflowY: 'auto' }}>
             {currentSearchMeta.conditions.map((condition) => (

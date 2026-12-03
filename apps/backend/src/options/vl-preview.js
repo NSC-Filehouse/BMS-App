@@ -7,6 +7,7 @@ function buildOptionEntries(offers, database) {
     const id = `option:${sourceMandantId}:${offer.id}:${position.id}`;
     return {
       kind: 'option', id, positionKey: id, sourceMandantId, sourceMandantName,
+      receivedDate: offer.receivedDate ?? null,
       article: position.internalArticleName || position.articleName, articleName: position.articleName,
       articleIndex: position.articleIndex || null, plastic, plasticSubCategory,
       mfi: position.mfi, mfiMeasured: null, mfiTestMethod: position.mfiTestCondition,

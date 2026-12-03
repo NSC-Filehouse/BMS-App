@@ -31,6 +31,7 @@ const {
 
 const router = express.Router();
 const VIEW_SQL = productAvailabilitySource('availability', { includeSearchFields: true });
+const VIEW_WITH_ORDER_DATE_SQL = productAvailabilitySource('availability', { includeSearchFields: true, includeOrderDate: true });
 const ID_SEPARATOR = '||';
 
 function normalizeDir(dir) {
@@ -340,7 +341,7 @@ async function sendFrupackGroupVl(req, res, grouped) {
 }
 
 // Stocks and options share the same search, sort and pagination in both VL views.
-const loadVlEntries = asyncHandler(async (req, res) => {
+const loadVlEntries = ({ allowDateSort = false } = {}) => asyncHandler(async (req, res) => {
   const { loadOffers } = require('../options/read');
   const { buildOptionEntries } = require('../options/vl-preview');
   const scope = getVlScope(req.query);
@@ -352,18 +353,21 @@ const loadVlEntries = asyncHandler(async (req, res) => {
       catch { throw createHttpError(503, 'Frupack Gruppe konnte nicht vollständig geladen werden.', { code: 'FRUPACK_GROUP_UNAVAILABLE', sourceMandantId: id }); }
     }));
   } else databases = [await resolveVlDatabase(req, req.query?.vlMandantId)];
-  const { page, pageSize, q } = parseListParams(req.query, { page: 1, pageSize: 100, sort: 'vl', dir: 'ASC' });
+  const { page, pageSize, q, sort } = parseListParams(req.query, { page: 1, pageSize: 100, sort: 'vl', dir: 'ASC' });
+  const byReceivedDate = allowDateSort && sort === 'received';
+  const stockSource = byReceivedDate ? VIEW_WITH_ORDER_DATE_SQL : VIEW_SQL;
   const search = parseProductSearch(q);
   const { whereSql, params } = buildWhereClause(req.query);
   const offers = await loadOffers(null, { includeExpired: false, identity: req.userIdentity });
   const batches = await Promise.all(databases.map(async database => {
-    const stocks = await runSQLQueryAccess(database, `SELECT * FROM ${VIEW_SQL} ${whereSql}`, params).catch(error => {
+    const stocks = await runSQLQueryAccess(database, `SELECT * FROM ${stockSource} ${whereSql}`, params).catch(error => {
       if (scope) throw createHttpError(503, 'Frupack Gruppe konnte nicht vollständig geladen werden.', { code: 'FRUPACK_GROUP_UNAVAILABLE', sourceMandantId: database.firmaId });
       throw error;
     });
     return { database, entries: [...filterProductRows(stocks || [], search).map(row => {
       const item = mapProductRow(row, database);
-      return { ...item, kind: 'stock', positionKey: getVlPositionKey(item) };
+      return { ...item, kind: 'stock', positionKey: getVlPositionKey(item),
+        ...(byReceivedDate ? { receivedDate: row.orderDate ?? null } : {}) };
     })] };
   }));
   const filteredOptions = buildOptionEntries(offers, req.database).flatMap(entry => {
@@ -371,22 +375,27 @@ const loadVlEntries = asyncHandler(async (req, res) => {
       || req.query?.subEmpty === '1' && entry.plasticSubCategory) return [];
     const matched = filterProductRows([entry.searchRow], search)[0];
     if (!matched) return [];
-    const { searchRow, ...result } = entry;
-    return [{ ...result, ...(matched.searchMatch ? { searchMatch: matched.searchMatch } : {}) }];
+    const { searchRow, receivedDate, ...result } = entry;
+    return [{
+      ...result,
+      ...(byReceivedDate ? { receivedDate } : {}),
+      ...(matched.searchMatch ? { searchMatch: matched.searchMatch } : {}),
+    }];
   });
-  const all = sortGroupVlItems([...batches.flatMap(batch => batch.entries), ...filteredOptions]);
+  const all = sortGroupVlItems([...batches.flatMap(batch => batch.entries), ...filteredOptions], { byReceivedDate });
   const data = all.slice((page - 1) * pageSize, page * pageSize);
   const planning = new Map(await Promise.all(databases.map(async database => [Number(database.firmaId),
     await loadProductPlanning(req, database, data.filter(item => item.kind === 'stock' && Number(item.sourceMandantId) === Number(database.firmaId)))])));
   sendEnvelope(res, { status: 200, data: data.map(item => item.kind === 'option' ? item : applyTempOrderPlanning(item, planning.get(Number(item.sourceMandantId)))),
-    meta: { mandant: req.mandant, page, pageSize, total: all.length, count: data.length, q, sort: 'vl', dir: 'ASC',
+    meta: { mandant: req.mandant, page, pageSize, total: all.length, count: data.length, q,
+      sort: byReceivedDate ? 'received' : 'vl', dir: byReceivedDate ? 'DESC' : 'ASC',
       optionsPreview: true, includeExpired: false, search: searchMetadata(search),
       optionPositions: all.filter(item => item.kind === 'option').length,
       viewMandants: databases.map(database => ({ id: database.firmaId, name: database.name })) }, error: null });
 });
 
-router.get('/vl/entries', requireMandant, requirePilotFeature('optionsVlPreview'), loadVlEntries);
-router.get('/vl-new/entries', requireMandant, requirePilotFeature('vlRedesign'), loadVlEntries);
+router.get('/vl/entries', requireMandant, requirePilotFeature('optionsVlPreview'), loadVlEntries());
+router.get('/vl-new/entries', requireMandant, requirePilotFeature('vlRedesign'), loadVlEntries({ allowDateSort: true }));
 
 router.get('/products', requireMandant, asyncHandler(async (req, res) => {
   if (getVlScope(req.query)) return sendFrupackGroupVl(req, res, false);
