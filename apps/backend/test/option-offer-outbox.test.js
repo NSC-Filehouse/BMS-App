@@ -134,6 +134,7 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     const positionColumns = inserts[1].sql.split('OUTPUT')[0].match(/\[tagp_\w+\]/g);
     assert.equal(inserts[1].params[positionColumns.indexOf('[tagp_source_be_number]')], source.stockOrderPosition ?? null);
     assert.equal(inserts[1].params[positionColumns.indexOf('[tagp_be_number]')], null);
+    assert.equal(inserts[1].params[positionColumns.indexOf('[tagp_option_position_id]')], source.positionId ?? null);
     assert.deepEqual(inserts[2].params.slice(0, 5), [3, source.positionId ?? null, source.stockPositionKey ?? null, 81, '100']);
     assert.match(inserts[3].sql, /OptionOfferDocument/);
   }

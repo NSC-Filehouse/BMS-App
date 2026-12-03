@@ -77,6 +77,14 @@ Für bestehende Installationen enthält
 die Migration für die beiden Angebotstabellen. Weitere Informationen zur
 Einrichtung stehen in [INSTALLATION.md](INSTALLATION.md).
 
+Bei einem Angebot aus einer Option verweist `tagp_option_position_id` auf die
+Quellposition, über die auch die interne Options-ID verfügbar ist. Die App
+erhält den Verweis beim Bearbeiten derselben Position mit demselben Artikel.
+Bei der Übernahme in einen Auftrag verknüpft die App Angebots- und
+Auftragsposition in beide Richtungen. Über die Auftragsposition ist die
+interne Auftrags-ID verfügbar. So können Positionen eines Angebots auch
+verschiedenen Aufträgen zugeordnet werden.
+
 ## Reservierung und externer BMS-Import
 
 Ohne ausdrücklich aktivierte Reservierung beeinflussen Angebote keine

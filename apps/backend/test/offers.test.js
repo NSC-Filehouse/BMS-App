@@ -420,6 +420,24 @@ test('manual offers require a loading location only for FCA', async (t) => {
   assert.equal(state.mail.length, 0);
 });
 
+test('editing retains the stored option position only for the same offer line and article', async (t) => {
+  const { state, call } = await fixture(t);
+  const { json: { data: offer } } = await call('/temp-offers', 'POST', input());
+  state.headers[0].tag_status = 3;
+  state.positions[0].tagp_option_position_id = 1908;
+
+  const updated = await call(`/temp-offers/${offer.id}`, 'PUT', {
+    ...offer,
+    positions: [
+      { ...offer.positions[1], optionPositionId: 1908 },
+      { ...offer.positions[0], price: 2500, optionPositionId: 9999 },
+    ],
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.json.data.positions[0].optionPositionId, null);
+  assert.equal(updated.json.data.positions[1].optionPositionId, 1908);
+});
+
 test('manual release enqueues a verified recipient and the detail serves only the completed ERP file', async (t) => {
   const { state, call } = await fixture(t);
   const { json: { data: offer } } = await call('/temp-offers', 'POST', {

@@ -551,6 +551,13 @@ async function save(req) {
       requireVersion(old, req.body.version);
       await assertOfferPositionsEditable(tx, id);
       header.offerDate = old.offerDate ? new Date(old.offerDate).toISOString().slice(0, 10) : null;
+      const oldPositionsByKey = new Map(old.positions.map(position => [position.lineKey.toLowerCase(), position]));
+      for (const position of positions) {
+        const previous = oldPositionsByKey.get(position.lineKey.toLowerCase());
+        if (previous?.articleIndex.toLowerCase() === position.articleIndex.toLowerCase()) {
+          position.optionPositionId = previous.optionPositionId;
+        }
+      }
     } else {
       if (!uuid(req.body.clientRequestId))
         throw createHttpError(400, 'Ungültige Vorgangskennung.', {

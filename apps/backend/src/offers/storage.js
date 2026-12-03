@@ -47,6 +47,7 @@ const positionFields = {
   warehouseId: 'tagp_warehouse_id',
   sourceSupplierId: 'tagp_source_supplier_id',
   sourceBeNumber: 'tagp_source_be_number',
+  optionPositionId: 'tagp_option_position_id',
   reserveQuantity: 'tagp_reserve_quantity',
   reserveUntil: 'tagp_reserve_until',
 };
