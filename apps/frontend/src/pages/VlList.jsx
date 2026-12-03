@@ -503,7 +503,7 @@ export default function VlList({ redesigned = false }) {
   const [canViewFrupackGroup, setCanViewFrupackGroup] = React.useState(false);
   const [optionsPreview, setOptionsPreview] = React.useState(false);
   const [groupSourceNames, setGroupSourceNames] = React.useState([]);
-  const [vlMandantId, setVlMandantId] = React.useState(() => String(initialReturnState?.vlMandantId || ''));
+  const [vlMandantId, setVlMandantId] = React.useState('');
   const [vlMandantsLoaded, setVlMandantsLoaded] = React.useState(false);
   const [searchInput, setSearchInput] = React.useState(() => String(initialReturnState?.searchInput || ''));
   const [debouncedSearch, setDebouncedSearch] = React.useState(() => String(initialReturnState?.searchInput || '').trim());
