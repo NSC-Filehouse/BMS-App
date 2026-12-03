@@ -187,7 +187,8 @@ function rollbackFixture() {
     if (sql.includes("OBJECT_ID(N'BMSApp.OfferErpRollback'")) return { rows: [{ ready: 1 }] };
     if (sql.startsWith('SELECT TempOfferId AS id,CompanyId')) {
       assert.deepEqual(Array.from(params), [20]);
-      return { rows: state.operation ? [{ ...state.operation, busy: Boolean(state.operation.lease) }] : [] };
+      return { rows: state.operation ? [{ ...state.operation, lease: state.operation.lease?.toUpperCase() ?? null,
+        busy: Boolean(state.operation.lease) }] : [] };
     }
     if (sql.startsWith('SELECT State AS state,Mandant')) return { rows: state.submission ? [{ ...state.submission }] : [] };
     if (sql.startsWith('INSERT INTO [BMSApp].[OfferErpRollback]')) {
@@ -295,7 +296,7 @@ test('ERP refusal preserves the offer and resumes PDF/mail, but an uncertain res
   assert.equal(state.operation.state, 'done');
 });
 
-test('confirmed ERP rollback can finish local cleanup without issuing another DELETE', async () => {
+test('confirmed ERP rollback resumes local cleanup with an uppercase SQL lease and no second DELETE', async () => {
   const { state, rollback } = rollbackFixture();
   state.failCleanup = true;
   await assert.rejects(rollback(), { status: 503 });

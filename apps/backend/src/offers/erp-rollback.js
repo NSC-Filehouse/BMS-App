@@ -176,7 +176,7 @@ async function finishRollback(req, operation) {
   await transact(async query => {
     const current = await readOperation(query, operation.id, true);
     if (current?.state === 'done') return;
-    if (current?.state !== 'erp_deleted' || current.lease !== operation.lease) {
+    if (current?.state !== 'erp_deleted' || current.lease?.toLowerCase() !== operation.lease.toLowerCase()) {
       throw failure(409, 'Der Angebotsrückbau läuft bereits.', 'OFFER_ROLLBACK_BUSY');
     }
     const offer = await read(query, operation.id, req.database.firmaId, operation.actor, true);
