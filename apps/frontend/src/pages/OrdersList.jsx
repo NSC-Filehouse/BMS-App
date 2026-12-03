@@ -19,6 +19,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import AddIcon from '@mui/icons-material/Add';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
+import { useListRequest } from '../utils/useListRequest.js';
 import { SEARCH_MIN } from '../config.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { createReturnTo } from '../utils/navigation.js';
@@ -41,7 +42,7 @@ export default function OrdersList() {
   const qRef = React.useRef(q);
   const scopeRef = React.useRef(scope);
   const hydratedFromStateRef = React.useRef(false);
-  const skipSearchReloadRef = React.useRef(false);
+  const { begin, schedule, cancel } = useListRequest();
   React.useEffect(() => {
     metaRef.current = meta;
   }, [meta]);
@@ -57,6 +58,7 @@ export default function OrdersList() {
     : null;
 
   const load = React.useCallback(async (opts = {}) => {
+    const signal = begin();
     const currentMeta = metaRef.current || {};
     const page = opts.page ?? currentMeta.page ?? 1;
     const pageSize = PAGE_SIZE;
@@ -67,52 +69,52 @@ export default function OrdersList() {
       setLoading(true);
       setError('');
       const sourceQuery = sourceId ? `&sourceMandantId=${encodeURIComponent(sourceId)}` : '';
-      const res = await apiRequest(`/orders?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&scope=${encodeURIComponent(scopeVal)}&sort=au_Auftragsdatum&dir=DESC${sourceQuery}`);
+      const res = await apiRequest(`/orders?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&scope=${encodeURIComponent(scopeVal)}&sort=au_Auftragsdatum&dir=DESC${sourceQuery}`, { signal });
+      if (signal.aborted) return;
       const rows = res?.data || [];
       setItems(rows.slice(0, PAGE_SIZE));
       setMeta(res?.meta || { page, pageSize, total: null });
     } catch (e) {
-      setError(e?.message || t('loading_orders_error'));
+      if (!signal.aborted) setError(e?.message || t('loading_orders_error'));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [sourceMandantId, t]);
+  }, [begin, sourceMandantId, t]);
 
   React.useEffect(() => {
     if (hydratedFromStateRef.current) return;
-    hydratedFromStateRef.current = true;
+    const initialLoad = setTimeout(() => {
+      hydratedFromStateRef.current = true;
 
-    const listState = location.state?.listState;
-    if (listState && (listState.page || listState.q !== undefined || listState.sourceMandantId)) {
-      const restoredQ = String(listState.q || '');
-      const restoredPage = Number(listState.page) > 0 ? Number(listState.page) : 1;
-      const restoredScope = String(listState.scope || 'mine') === 'all' ? 'all' : 'mine';
-      skipSearchReloadRef.current = true;
-      setQ(restoredQ);
-      setScope(restoredScope);
-      const restoredSourceMandantId = String(listState.sourceMandantId || '').trim();
-      setSourceMandantId(restoredSourceMandantId);
-      load({ page: restoredPage, q: restoredQ, scope: restoredScope, sourceMandantId: restoredSourceMandantId });
-      navigate(location.pathname, { replace: true, state: null });
-      return;
-    }
-
-    load({ page: 1, q: '', scope: 'mine' });
-  }, [load, location.pathname, location.state, navigate]);
-
-  React.useEffect(() => {
-    const handle = setTimeout(() => {
-      const qVal = q.trim();
-      if (skipSearchReloadRef.current) {
-        skipSearchReloadRef.current = false;
+      const listState = location.state?.listState;
+      if (listState && (listState.page || listState.q !== undefined || listState.sourceMandantId)) {
+        const restoredQ = String(listState.q || '');
+        const restoredPage = Number(listState.page) > 0 ? Number(listState.page) : 1;
+        const restoredScope = String(listState.scope || 'mine') === 'all' ? 'all' : 'mine';
+        setQ(restoredQ);
+        setScope(restoredScope);
+        const restoredSourceMandantId = String(listState.sourceMandantId || '').trim();
+        setSourceMandantId(restoredSourceMandantId);
+        load({ page: restoredPage, q: restoredQ, scope: restoredScope, sourceMandantId: restoredSourceMandantId });
+        navigate(location.pathname, { replace: true, state: null });
         return;
       }
-      if (qVal.length === 0 || qVal.length >= SEARCH_MIN) {
-        load({ page: 1, q: qVal, scope });
-      }
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [q, scope, load]);
+
+      load({ page: 1, q: '', scope: 'mine' });
+    }, 0);
+    return () => clearTimeout(initialLoad);
+  }, [load, location.pathname, location.state, navigate]);
+
+  function changeSearch(value) {
+    setQ(value);
+    const query = value.trim();
+    if (query.length > 0 && query.length < SEARCH_MIN) {
+      cancel();
+      setLoading(false);
+      return;
+    }
+    schedule(() => load({ page: 1, q: query }));
+  }
 
   return (
     <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', height: 'calc(100vh - 96px)', display: 'flex', flexDirection: 'column' }}>
@@ -164,7 +166,7 @@ export default function OrdersList() {
             sx={{ minWidth: 0 }}
             placeholder={t('orders_search')}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => changeSearch(e.target.value)}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">

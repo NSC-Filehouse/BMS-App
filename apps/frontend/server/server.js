@@ -2,7 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createProxyMiddleware } from 'http-proxy-middleware';
+import { mountApiProxy } from './apiProxy.js';
 import fs from 'fs';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -27,16 +27,7 @@ const app = express();
 // Redirect root -> /bms-app
 app.get('/', (req, res) => res.redirect(`${APP_BASE_PATH}/`));
 
-// Proxy: /bms-app/api/* -> http://127.0.0.1:3091/api/*
-app.use(
-  `${APP_BASE_PATH}/api`,
-  createProxyMiddleware({
-    target: BACKEND_TARGET,
-    changeOrigin: true,
-    pathRewrite: (p) => p.replace(`${APP_BASE_PATH}/api`, BACKEND_API_BASE_PATH),
-    logLevel: 'warn',
-  })
-);
+mountApiProxy(app, APP_BASE_PATH, BACKEND_TARGET, BACKEND_API_BASE_PATH);
 
 const distPath = path.resolve(__dirname, '..', 'dist');
 const indexFile = path.join(distPath, 'index.html');
@@ -46,7 +37,15 @@ if (!fs.existsSync(distPath) || !fs.existsSync(indexFile)) {
 }
 
 // Static assets unter /bms-app
-app.use(APP_BASE_PATH, express.static(distPath, { index: false }));
+app.use(APP_BASE_PATH, express.static(distPath, {
+  index: false,
+  setHeaders(res, filename) {
+    // Only the Vite bundles carry a content hash. HTML and sw.js must revalidate.
+    if (path.dirname(filename) === path.join(distPath, 'assets') && /-[\w-]{8,}\.(?:js|css)$/.test(filename)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  },
+}));
 
 // SPA fallback (React Router)
 app.get(`${APP_BASE_PATH}/*`, (req, res) => {

@@ -74,7 +74,7 @@ function buildAddress(row) {
   return [street, [plz, ort].filter(Boolean).join(' '), lk].filter(Boolean).join(', ');
 }
 
-function normalizeRepresentativeOptions(representatives, preferredName = '') {
+function normalizeRepresentativeOptions(representatives, preferredName = '', preferredId = '') {
   const options = (Array.isArray(representatives) ? representatives : [])
     .map((representative) => ({
       id: representative?.id ?? null,
@@ -85,8 +85,9 @@ function normalizeRepresentativeOptions(representatives, preferredName = '') {
     }))
     .filter((representative) => representative.name);
   const preferred = String(preferredName || '').trim();
-  if (preferred && !options.some((representative) => representative.name === preferred)) {
-    options.unshift({ id: null, name: preferred, position: '', email: '', ranking: null });
+  if (preferred && !options.some((representative) => representative.name === preferred
+    || (preferredId && String(representative.id) === String(preferredId)))) {
+    options.unshift({ id: preferredId || null, name: preferred, position: '', email: '', ranking: null });
   }
   return options;
 }
@@ -284,7 +285,8 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   const attachmentInputRef = React.useRef(null);
   const deliveryAddressRequestRef = React.useRef(0);
   const deliveryDateCheckRequestRef = React.useRef(0);
-  const customerRequirementsRequestRef = React.useRef(0);
+  const customerContextRequestRef = React.useRef(0);
+  const paymentEditVersionRef = React.useRef(0);
 
   const [customerQuery, setCustomerQuery] = React.useState('');
   const [customerOptions, setCustomerOptions] = React.useState([]);
@@ -296,7 +298,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   });
   const [representativeOptions, setRepresentativeOptions] = React.useState([]);
   const [customerPaymentDefaultId, setCustomerPaymentDefaultId] = React.useState('');
-  const [customerPaymentDefaultText, setCustomerPaymentDefaultText] = React.useState('');
+  const [customerPaymentFallbackText, setCustomerPaymentFallbackText] = React.useState('');
   const [customerReminderInvoicesCount, setCustomerReminderInvoicesCount] = React.useState(0);
   const [positions, setPositions] = React.useState([]);
   const linkedOrder = isEdit && positions.some((position) => position.purchasePositionId);
@@ -610,37 +612,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     const hit = paymentTextOptions.find((x) => Number(x.id) === idNum);
     return hit ? { id: idNum, text: String(hit.text || '') } : null;
   }, [paymentTextOptions]);
-  const loadCustomerPaymentDefault = React.useCallback(async (clientReferenceId, customer = null, fallback = null) => {
-    const id = String(clientReferenceId || '').trim();
-    if (!id) {
-      setCustomerPaymentDefaultId('');
-      setCustomerPaymentDefaultText('');
-      return { id: '', text: '' };
-    }
-
-    const fallbackId = parsePaymentTextId(fallback?.id);
-    const fallbackText = String(fallback?.text || '').trim();
-    let paymentTextId = parsePaymentTextId(customer?.kd_Zahltext);
-    if (!paymentTextId) {
-      try {
-        const detail = await apiRequest(`/customers/${encodeURIComponent(id)}`);
-        paymentTextId = parsePaymentTextId(detail?.data?.kd_Zahltext);
-      } catch {
-        // The customer selection remains usable even when the optional detail
-        // refresh is temporarily unavailable. The payment list is retried below.
-      }
-    }
-    if (!paymentTextId) paymentTextId = fallbackId;
-
-    const resolved = paymentTextId ? resolvePaymentTextById(paymentTextId) : null;
-    const next = {
-      id: paymentTextId,
-      text: resolved?.text || (paymentTextId === fallbackId ? fallbackText : ''),
-    };
-    setCustomerPaymentDefaultId(next.id);
-    setCustomerPaymentDefaultText(next.text);
-    return next;
-  }, [resolvePaymentTextById]);
+  const customerPaymentDefaultText = resolvePaymentTextById(customerPaymentDefaultId)?.text || customerPaymentFallbackText;
   const loadDeliveryAddresses = React.useCallback(async (clientReferenceId, options = {}) => {
     const requestId = deliveryAddressRequestRef.current + 1;
     deliveryAddressRequestRef.current = requestId;
@@ -924,61 +896,51 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     return () => { alive = false; };
   }, [isFca, addPosDeliveryDate, addPosDeliveryDateAuto, addPosOpen, addPosValutaDateManual, deliveryDateSignature, form.clientReferenceId, form.deliveryAddressId, form.deliveryAddressManual]);
 
-  const loadCustomerRepresentatives = React.useCallback(async (clientReferenceId, preferredName = '', preferredId = '') => {
-    const customerId = String(clientReferenceId || '').trim();
+  const loadCustomerContext = React.useCallback(async (id, {
+    detail, preferredName = '', preferredId = '', fallbackPayment, selectedCustomerPaymentId,
+    applyPayment = false,
+  } = {}) => {
+    const customerId = String(id || '').trim();
+    const requestId = ++customerContextRequestRef.current;
+    const paymentVersion = paymentEditVersionRef.current;
+    setCustomerOrderRequirements({ customerId, status: customerId ? 'checking' : 'idle', missingFields: [] });
+    let customer = detail;
+    if (customerId && customer === undefined) {
+      try {
+        const response = await apiRequest(`/customers/${encodeURIComponent(customerId)}?includeActivities=0`);
+        customer = response?.data;
+      } catch {
+        customer = null;
+      }
+    }
+    if (requestId !== customerContextRequestRef.current) return;
+    if (customerId) {
+      const missingFields = customer ? getMissingCustomerOrderRequirements(customer) : [];
+      const status = customer ? (missingFields.length ? 'missing' : 'complete') : 'error';
+      setCustomerOrderRequirements({ customerId, status, missingFields });
+    }
     const preferred = String(preferredName || '').trim();
-    const preferredIdNumber = Number(preferredId);
-    const requestId = customerRequirementsRequestRef.current + 1;
-    customerRequirementsRequestRef.current = requestId;
-    if (!customerId) {
-      setCustomerOrderRequirements({ customerId: '', status: 'idle', missingFields: [] });
-      setRepresentativeOptions([]);
-      setCustomerReminderInvoicesCount(0);
-      setForm((prev) => ({ ...prev, clientRepresentative: '', clientRepresentativeId: '' }));
-      return [];
-    }
+    const options = normalizeRepresentativeOptions(customer?.representatives, preferred, preferredId);
+    const contactName = preferred || getDefaultContactName(options);
+    const contact = options.find((option) => Number(preferredId) > 0 && Number(option.id) === Number(preferredId))
+      || options.find((option) => option.name === contactName);
+    setRepresentativeOptions(options);
+    setCustomerReminderInvoicesCount(Number(customer?.reminderInvoicesCount) || 0);
 
-    setCustomerOrderRequirements({ customerId, status: 'checking', missingFields: [] });
-
-    try {
-      const detail = await apiRequest(`/customers/${encodeURIComponent(customerId)}`);
-      if (customerRequirementsRequestRef.current === requestId) {
-        const missingFields = getMissingCustomerOrderRequirements(detail?.data || {});
-        setCustomerOrderRequirements({
-          customerId,
-          status: missingFields.length ? 'missing' : 'complete',
-          missingFields,
-        });
-      }
-      const options = normalizeRepresentativeOptions(detail?.data?.representatives, preferred);
-      setRepresentativeOptions(options);
-      setCustomerReminderInvoicesCount(Number(detail?.data?.reminderInvoicesCount) || 0);
-      const selected = (Number.isFinite(preferredIdNumber) && preferredIdNumber > 0
-        ? options.find((option) => Number(option.id) === preferredIdNumber)
-        : null)
-        || options.find((option) => option.name === preferred)
-        || (preferred ? null : getDefaultContactName(options) && options.find((option) => option.name === getDefaultContactName(options)))
-        || null;
-      setForm((prev) => ({
-        ...prev,
-        clientRepresentative: selected?.name || preferred || '',
-        clientRepresentativeId: selected?.id ?? '',
-      }));
-      return options;
-    } catch {
-      if (customerRequirementsRequestRef.current === requestId) {
-        setCustomerOrderRequirements({ customerId, status: 'error', missingFields: [] });
-      }
-      const fallbackOptions = normalizeRepresentativeOptions([], preferred);
-      setRepresentativeOptions(fallbackOptions);
-      setCustomerReminderInvoicesCount(0);
-      setForm((prev) => ({
-        ...prev,
-        clientRepresentative: preferred,
-        clientRepresentativeId: '',
-      }));
-      return fallbackOptions;
-    }
+    const fallbackId = parsePaymentTextId(fallbackPayment?.id);
+    const paymentId = parsePaymentTextId(customer?.kd_Zahltext) || parsePaymentTextId(selectedCustomerPaymentId) || fallbackId;
+    const paymentText = paymentId && paymentId === fallbackId ? String(fallbackPayment?.text || '') : '';
+    setCustomerPaymentDefaultId(paymentId);
+    setCustomerPaymentFallbackText(paymentText);
+    setForm((prev) => ({
+      ...prev,
+      clientRepresentative: contact?.name || preferred,
+      clientRepresentativeId: contact?.id ?? preferredId ?? '',
+      ...(applyPayment && paymentEditVersionRef.current === paymentVersion
+        && (!prev.specialPaymentCondition || !prev.specialPaymentId || !paymentId)
+        ? { specialPaymentId: paymentId, specialPaymentText: paymentText }
+        : {}),
+    }));
   }, []);
 
   React.useEffect(() => {
@@ -1033,15 +995,15 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             deliveryAddressManual: Boolean(d.deliveryAddressChanged && (d.deliveryAddressId === null || d.deliveryAddressId === undefined || String(d.deliveryAddressId) === '')),
             deliveryAddressNewlyCreated: Boolean(d.deliveryAddressChanged && d.deliveryAddressId !== null && d.deliveryAddressId !== undefined && String(d.deliveryAddressId) !== ''),
           });
-          await loadCustomerPaymentDefault(
-            d.clientReferenceId || '',
-            null,
-            d.specialPaymentCondition
-              ? null
-              : { id: d.specialPaymentId, text: d.specialPaymentText },
-          );
-          await loadDeliveryAddresses(d.clientReferenceId || '');
-          await loadCustomerRepresentatives(d.clientReferenceId || '', d.clientRepresentative || '', d.clientRepresentativeId ?? '');
+          await Promise.all([
+            loadDeliveryAddresses(d.clientReferenceId),
+            loadCustomerContext(d.clientReferenceId, {
+              preferredName: d.clientRepresentative,
+              preferredId: d.clientRepresentativeId,
+              fallbackPayment: d.specialPaymentCondition ? null : { id: d.specialPaymentId, text: d.specialPaymentText },
+            }),
+          ]);
+          if (!alive) return;
           const loadedPositions = Array.isArray(d.positions) ? d.positions : [];
           setPositions(loadedPositions.map((p) => ({
             id: p.id,
@@ -1111,19 +1073,14 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           deliveryAddressManual: Boolean(sourceOrder.deliveryAddressChanged && !String(sourceOrder.deliveryAddressId ?? '')),
           deliveryAddressNewlyCreated: Boolean(sourceOrder.deliveryAddressChanged && String(sourceOrder.deliveryAddressId ?? '')),
         }));
-        await loadCustomerPaymentDefault(
-          sourceOrder.clientReferenceId || '',
-          null,
-          sourceOrder.specialPaymentCondition
-            ? null
-            : { id: sourceOrder.specialPaymentId, text: sourceOrder.specialPaymentText },
-        );
-        await loadDeliveryAddresses(sourceOrder.clientReferenceId || '');
-        await loadCustomerRepresentatives(
-          sourceOrder.clientReferenceId || '',
-          sourceOrder.clientRepresentative || '',
-          sourceOrder.clientRepresentativeId ?? '',
-        );
+        await Promise.all([
+          loadDeliveryAddresses(sourceOrder.clientReferenceId),
+          loadCustomerContext(sourceOrder.clientReferenceId, {
+            preferredName: sourceOrder.clientRepresentative,
+            preferredId: sourceOrder.clientRepresentativeId,
+            fallbackPayment: sourceOrder.specialPaymentCondition ? null : { id: sourceOrder.specialPaymentId, text: sourceOrder.specialPaymentText },
+          }),
+        ]);
         if (!alive) return;
         setPositions(sourceOrder.positions.map((x, idx) => ({
           id: null,
@@ -1226,7 +1183,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         comment: source.comment || '',
       }));
     };
-    void run().catch((e) => {
+    void Promise.resolve().then(() => alive && run()).catch((e) => {
       loadFailed = true;
       if (alive) setError(e?.message || t('loading_error'));
     }).finally(() => {
@@ -1236,8 +1193,12 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         setInitialDataReady(true);
       }
     });
-    return () => { alive = false; };
-  }, [activeMandant, id, isEdit, source, sourceItems, t, navigate, loadCustomerPaymentDefault, loadDeliveryAddresses, loadCustomerRepresentatives, isCopyCreate, copyOrder, offerSourceId, preparedOfferOrder]);
+    return () => {
+      alive = false;
+      customerContextRequestRef.current += 1;
+      deliveryAddressRequestRef.current += 1;
+    };
+  }, [activeMandant, id, isEdit, source, sourceItems, t, navigate, loadCustomerContext, loadDeliveryAddresses, isCopyCreate, copyOrder, offerSourceId, preparedOfferOrder]);
 
   React.useEffect(() => {
     if (!initialDataReady || !draftUserId) return;
@@ -1313,22 +1274,20 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     setAddPosOriginalPackagingType(restoredUi.addPosOriginalPackagingType || '');
     setAddPosOriginalPackagingTypeId(restoredUi.addPosOriginalPackagingTypeId ?? null);
     const customerId = String(pendingDraft.form.clientReferenceId || '').trim();
-    if (customerId) {
-      if (!isEdit) {
-        storeSelectedCustomer({
-          id: customerId,
-          name: pendingDraft.form.clientName || '',
-          address: pendingDraft.form.clientAddress || '',
-          representative: pendingDraft.form.clientRepresentative || '',
-        });
-      }
-      void loadDeliveryAddresses(customerId);
-      void loadCustomerRepresentatives(customerId, pendingDraft.form.clientRepresentative || '', pendingDraft.form.clientRepresentativeId ?? '');
-      void loadCustomerPaymentDefault(customerId, null, {
-        id: pendingDraft.form.specialPaymentId,
-        text: pendingDraft.form.specialPaymentText,
+    if (customerId && !isEdit) {
+      storeSelectedCustomer({
+        id: customerId,
+        name: pendingDraft.form.clientName || '',
+        address: pendingDraft.form.clientAddress || '',
+        representative: pendingDraft.form.clientRepresentative || '',
       });
     }
+    void loadDeliveryAddresses(customerId);
+    void loadCustomerContext(customerId, {
+      preferredName: pendingDraft.form.clientRepresentative,
+      preferredId: pendingDraft.form.clientRepresentativeId,
+      fallbackPayment: { id: pendingDraft.form.specialPaymentId, text: pendingDraft.form.specialPaymentText },
+    });
     draftBaselineRef.current = JSON.stringify({
       form: pendingDraft.form,
       positions: restoredPositions,
@@ -1341,7 +1300,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     draftTouchedRef.current = true;
     draftReadyKeyRef.current = draftScopeKey;
     setDraftDecisionReady(true);
-  }, [draftScopeKey, isEdit, loadCustomerPaymentDefault, loadCustomerRepresentatives, loadDeliveryAddresses, offerSourceId, offerStockByPosition, pendingDraft, positions, serverModifiedAt, t]);
+  }, [draftScopeKey, isEdit, loadCustomerContext, loadDeliveryAddresses, offerSourceId, offerStockByPosition, pendingDraft, positions, serverModifiedAt, t]);
 
   const discardDraft = React.useCallback(() => {
     clearTempOrderDraft(draftContext);
@@ -1465,21 +1424,16 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     if (!resolved) return;
     const paymentTextChanged = String(form.specialPaymentText || '') !== resolved.text;
     const paymentIdChanged = Number(form.specialPaymentId) !== resolved.id;
-    const defaultTextChanged = Number(customerPaymentDefaultId) === resolved.id && String(customerPaymentDefaultText || '') !== resolved.text;
-    if (!paymentTextChanged && !paymentIdChanged && !defaultTextChanged) return;
-    if (defaultTextChanged) setCustomerPaymentDefaultText(resolved.text);
-    if (paymentIdChanged || paymentTextChanged) {
-      setForm((prev) => ({
-        ...prev,
-        specialPaymentId: resolved.id,
-        specialPaymentText: resolved.text,
-      }));
-    }
+    if (!paymentIdChanged && !paymentTextChanged) return;
+    setForm((prev) => ({
+      ...prev,
+      specialPaymentId: resolved.id,
+      specialPaymentText: resolved.text,
+    }));
   }, [
     form.specialPaymentId,
     form.specialPaymentText,
     customerPaymentDefaultId,
-    customerPaymentDefaultText,
     paymentTextOptions,
     resolvePaymentTextById,
   ]);
@@ -1488,7 +1442,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     const options = Array.isArray(paymentTextOptions) ? paymentTextOptions : [];
     const selectedId = parsePaymentTextId(form.specialPaymentId);
     const selectedText = String(form.specialPaymentText || '').trim();
-    if (!selectedId || !selectedText || options.some((option) => Number(option?.id) === selectedId)) {
+    if (!selectedId || options.some((option) => Number(option?.id) === selectedId)) {
       return options;
     }
     return [{ id: selectedId, text: selectedText }, ...options];
@@ -1592,6 +1546,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   }, [addPosOpen, addPosQuery, canSelectProcurementArticle, t]);
 
   React.useEffect(() => {
+    const controller = new AbortController();
     const h = setTimeout(async () => {
       const q = customerQuery.trim();
       if (!q) {
@@ -1599,31 +1554,37 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         return;
       }
       try {
-        const res = await apiRequest(`/customers?page=1&pageSize=20&q=${encodeURIComponent(q)}&sort=kd_Name1&dir=ASC`);
+        const res = await apiRequest(`/customers?page=1&pageSize=20&q=${encodeURIComponent(q)}&sort=kd_Name1&dir=ASC`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setCustomerOptions(res?.data || []);
       } catch {
-        setCustomerOptions([]);
+        if (!controller.signal.aborted) setCustomerOptions([]);
       }
     }, 300);
-    return () => clearTimeout(h);
+    return () => { clearTimeout(h); controller.abort(); };
   }, [customerQuery]);
 
   const onChooseCustomer = React.useCallback(async (customer, opts = {}) => {
-    customerRequirementsRequestRef.current += 1;
+    setRepresentativeOptions([]);
+    setCustomerPaymentDefaultId('');
+    setCustomerPaymentFallbackText('');
+    setCustomerReminderInvoicesCount(0);
     setSelectedCustomer(customer);
     if (!customer) {
+      customerContextRequestRef.current += 1;
+      deliveryAddressRequestRef.current += 1;
       setCustomerOrderRequirements({ customerId: '', status: 'idle', missingFields: [] });
       clearStoredSelectedCustomer();
       setDeliveryAddressOptions([]);
-      setRepresentativeOptions([]);
-      setCustomerPaymentDefaultId('');
-      setCustomerPaymentDefaultText('');
-      setCustomerReminderInvoicesCount(0);
+      setCustomerQuery('');
       setForm((prev) => ({
         ...prev,
         clientRepresentative: '',
         clientRepresentativeId: '',
         clientRepresentativeSelected: false,
+        clientReferenceId: '', clientName: '', clientAddress: '',
+        deliveryAddress: '', deliveryAddressId: '', deliveryAddressManual: false,
+        ...(prev.specialPaymentCondition ? {} : { specialPaymentId: '', specialPaymentText: '' }),
         customerOrderNumber: '',
         deliveryAddressNewlyCreated: false,
       }));
@@ -1631,7 +1592,6 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     }
 
     const clientReferenceId = String(customer.kd_KdNR || '').trim();
-    setCustomerOrderRequirements({ customerId: clientReferenceId, status: 'checking', missingFields: [] });
     const clientName = String(customer.kd_Name1 || customer.kd_Name2 || '').trim();
     const clientAddress = buildAddress(customer);
 
@@ -1653,6 +1613,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         : '',
       clientName,
       clientAddress,
+      ...(prev.specialPaymentCondition ? {} : { specialPaymentId: '', specialPaymentText: '' }),
       clientRepresentative: '',
       clientRepresentativeId: '',
       clientRepresentativeSelected: false,
@@ -1662,36 +1623,13 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       deliveryAddressNewlyCreated: false,
     }));
 
-    const customerPayment = await loadCustomerPaymentDefault(clientReferenceId, customer);
-    setForm((prev) => {
-      if (!prev.specialPaymentCondition) {
-        return {
-          ...prev,
-          specialPaymentId: customerPayment.id || '',
-          specialPaymentText: customerPayment.text || '',
-        };
-      }
-      if (!customerPayment.id) {
-        return {
-          ...prev,
-          specialPaymentId: '',
-          specialPaymentText: '',
-        };
-      }
-      if (!prev.specialPaymentId && customerPayment.id) {
-        return {
-          ...prev,
-          specialPaymentId: customerPayment.id,
-          specialPaymentText: customerPayment.text || '',
-        };
-      }
-      return prev;
-    });
-
-    await loadDeliveryAddresses(clientReferenceId);
-
-    await loadCustomerRepresentatives(clientReferenceId);
-  }, [loadCustomerPaymentDefault, loadDeliveryAddresses, loadCustomerRepresentatives]);
+    await Promise.all([
+      loadDeliveryAddresses(clientReferenceId),
+      loadCustomerContext(clientReferenceId, {
+        detail: opts.detail, selectedCustomerPaymentId: customer.kd_Zahltext, applyPayment: true,
+      }),
+    ]);
+  }, [loadCustomerContext, loadDeliveryAddresses]);
 
   React.useEffect(() => {
     if (isEdit || isCopyCreate || !draftDecisionReady || form.clientReferenceId) return;
@@ -1699,26 +1637,16 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     (async () => {
       const storedCustomer = getStoredSelectedCustomer();
       if (!storedCustomer?.id) return;
-      try {
-        const detail = await apiRequest(`/customers/${encodeURIComponent(storedCustomer.id)}`);
-        if (!alive) return;
-        await onChooseCustomer(detail?.data || {
-          kd_KdNR: storedCustomer.id,
-          kd_Name1: storedCustomer.name,
-          kd_Strasse: storedCustomer.address,
-          kd_Aussendienst: storedCustomer.representative,
-        }, { skipStore: true });
-        setCustomerQuery(storedCustomer.name || storedCustomer.id);
-      } catch {
-        if (!alive) return;
-        await onChooseCustomer({
-          kd_KdNR: storedCustomer.id,
-          kd_Name1: storedCustomer.name,
-          kd_Strasse: storedCustomer.address,
-          kd_Aussendienst: storedCustomer.representative,
-        }, { skipStore: true });
-        setCustomerQuery(storedCustomer.name || storedCustomer.id);
-      }
+      const requestId = customerContextRequestRef.current;
+      const response = await apiRequest(`/customers/${encodeURIComponent(storedCustomer.id)}?includeActivities=0`).catch(() => null);
+      if (!alive || requestId !== customerContextRequestRef.current) return;
+      setCustomerQuery(storedCustomer.name || storedCustomer.id);
+      await onChooseCustomer(response?.data || {
+        kd_KdNR: storedCustomer.id,
+        kd_Name1: storedCustomer.name,
+        kd_Strasse: storedCustomer.address,
+        kd_Aussendienst: storedCustomer.representative,
+      }, { skipStore: true, detail: response?.data || null });
     })();
     return () => { alive = false; };
   }, [draftDecisionReady, form.clientReferenceId, isCopyCreate, isEdit, onChooseCustomer]);
@@ -2165,7 +2093,9 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             {!offerSourceId && (
               <Autocomplete
                 disabled={linkedOrder || positions.some((position) => position.offerPositionId)}
-                options={customerOptions}
+                options={selectedCustomer && !customerOptions.some((option) => String(option.kd_KdNR) === String(selectedCustomer.kd_KdNR))
+                  ? [selectedCustomer, ...customerOptions] : customerOptions}
+                isOptionEqualToValue={(option, value) => String(option.kd_KdNR) === String(value.kd_KdNR)}
                 value={selectedCustomer}
                 getOptionLabel={(opt) => String(opt?.kd_Name1 || opt?.kd_Name2 || opt?.kd_KdNR || '')}
                 onChange={(e, value) => onChooseCustomer(value)}
@@ -2219,6 +2149,9 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
               disabled={!form.clientReferenceId || representativeOptions.length === 0}
               fullWidth
             >
+              {Boolean(form.clientRepresentativeId) && !representativeOptions.some((option) => String(option.id) === String(form.clientRepresentativeId)) && (
+                <MenuItem disabled value={form.clientRepresentativeId}>{form.clientRepresentative}</MenuItem>
+              )}
               {representativeOptions.length > 1 && (
                 <MenuItem value="">{t('contact_select')}</MenuItem>
               )}
@@ -2266,6 +2199,9 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
               }}
               fullWidth
             >
+              {Boolean(form.incotermId) && !incotermOptions.some((option) => String(option.id) === String(form.incotermId)) && (
+                <MenuItem disabled value={form.incotermId}>{form.incotermText}</MenuItem>
+              )}
               {incotermOptions.map((z) => (
                 <MenuItem key={z.id} value={z.id}>{z.text}</MenuItem>
               ))}
@@ -2287,7 +2223,10 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
               fullWidth
             >
               <MenuItem value="" disabled>{t('packaging_type_select')}</MenuItem>
-              {isEdit && form.packagingType
+              {Boolean(form.packagingTypeId) && !packagingOptions.some((option) => String(option.id) === String(form.packagingTypeId)) && (
+                <MenuItem disabled value={form.packagingTypeId}>{form.packagingType}</MenuItem>
+              )}
+              {isEdit && !form.packagingTypeId && form.packagingType
                 && !findPackagingOption(form.packagingType, packagingOptions)
                 && <MenuItem value="__legacy__">{form.packagingType}</MenuItem>}
               {packagingOptions.map((z) => (
@@ -2350,13 +2289,16 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
                           || (deliveryAddressOptions.length > 1 ? t('delivery_address_select') : '-');
                       }
                       const hit = deliveryAddressOptions.find((addr) => String(addr.id || '') === String(selected || ''));
-                      return hit ? renderDeliveryAddressOption(hit) : String(form.deliveryAddress || selected || '');
+                      return hit ? renderDeliveryAddressOption(hit) : String(form.deliveryAddress || '');
                     },
                   }}
                 >
                   <MenuItem value="" disabled={deliveryAddressOptions.length > 1}>
                     {deliveryAddressOptions.length > 1 ? t('delivery_address_select') : '-'}
                   </MenuItem>
+                  {Boolean(form.deliveryAddressId) && !deliveryAddressOptions.some((option) => String(option.id) === String(form.deliveryAddressId)) && (
+                    <MenuItem disabled value={form.deliveryAddressId}>{form.deliveryAddress}</MenuItem>
+                  )}
                   {deliveryAddressOptions.map((addr) => (
                     <MenuItem key={`${addr.id}-${addr.text}`} value={addr.id}>
                       {renderDeliveryAddressOption(addr)}
@@ -2382,31 +2324,35 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
               control={(
                 <Checkbox
                   checked={Boolean(form.specialPaymentCondition)}
-                  onChange={(e) => setForm((p) => {
-                    if (!e.target.checked) {
-                      return {
-                        ...p,
-                        specialPaymentCondition: false,
-                        specialPaymentId: customerPaymentDefaultId || p.specialPaymentId || '',
-                        specialPaymentText: customerPaymentDefaultId
-                          ? (resolvePaymentTextById(customerPaymentDefaultId)?.text || customerPaymentDefaultText || '')
-                          : (p.specialPaymentText || ''),
-                      };
-                    }
-                    if (customerPaymentDefaultId) {
-                      const resolvedDefault = resolvePaymentTextById(customerPaymentDefaultId);
+                  onChange={(e) => {
+                    paymentEditVersionRef.current += 1;
+                    const checked = e.target.checked;
+                    setForm((p) => {
+                      if (!checked) {
+                        return {
+                          ...p,
+                          specialPaymentCondition: false,
+                          specialPaymentId: customerPaymentDefaultId || p.specialPaymentId || '',
+                          specialPaymentText: customerPaymentDefaultId
+                            ? (resolvePaymentTextById(customerPaymentDefaultId)?.text || customerPaymentDefaultText || '')
+                            : (p.specialPaymentText || ''),
+                        };
+                      }
+                      if (customerPaymentDefaultId) {
+                        const resolvedDefault = resolvePaymentTextById(customerPaymentDefaultId);
+                        return {
+                          ...p,
+                          specialPaymentCondition: true,
+                          specialPaymentId: customerPaymentDefaultId,
+                          specialPaymentText: resolvedDefault?.text || customerPaymentDefaultText || '',
+                        };
+                      }
                       return {
                         ...p,
                         specialPaymentCondition: true,
-                        specialPaymentId: customerPaymentDefaultId,
-                        specialPaymentText: resolvedDefault?.text || customerPaymentDefaultText || '',
                       };
-                    }
-                    return {
-                      ...p,
-                      specialPaymentCondition: true,
-                    };
-                  })}
+                    });
+                  }}
                 />
               )}
               label={t('special_payment_condition')}
@@ -2418,6 +2364,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
                 value={form.specialPaymentId ?? ''}
                 onChange={(e) => {
                   const selectedId = Number(e.target.value);
+                  paymentEditVersionRef.current += 1;
                   const selected = paymentTextOptionsWithSelection.find((z) => Number(z.id) === selectedId);
                   setForm((p) => ({
                     ...p,

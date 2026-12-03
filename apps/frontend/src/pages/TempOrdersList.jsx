@@ -23,6 +23,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import AddIcon from '@mui/icons-material/Add';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest, apiRequestBlob } from '../api/client.js';
+import { useListRequest } from '../utils/useListRequest.js';
 import { SEARCH_MIN } from '../config.js';
 import { getOrderPdfErrorMessage } from '../utils/orderPdf.js';
 import { useI18n } from '../utils/i18n.jsx';
@@ -77,7 +78,7 @@ export default function TempOrdersList() {
   const ownerScopeRef = React.useRef(ownerScope);
   const createdPeriodRef = React.useRef(createdPeriod);
   const hydratedFromStateRef = React.useRef(false);
-  const skipSearchReloadRef = React.useRef(false);
+  const { begin, schedule, cancel } = useListRequest();
 
   React.useEffect(() => { metaRef.current = meta; }, [meta]);
   React.useEffect(() => { qRef.current = q; }, [q]);
@@ -90,6 +91,7 @@ export default function TempOrdersList() {
     : null;
 
   const load = React.useCallback(async (opts = {}) => {
+    const signal = begin();
     const currentMeta = metaRef.current || {};
     const page = opts.page ?? currentMeta.page ?? 1;
     const pageSize = PAGE_SIZE;
@@ -100,7 +102,8 @@ export default function TempOrdersList() {
     try {
       setLoading(true);
       setError('');
-      const res = await apiRequest(`/temp-orders?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&status=${encodeURIComponent(statusVal)}&ownerScope=${encodeURIComponent(ownerScopeVal)}&createdPeriod=${encodeURIComponent(createdPeriodVal)}&sort=createdAt&dir=DESC`);
+      const res = await apiRequest(`/temp-orders?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(qVal)}&status=${encodeURIComponent(statusVal)}&ownerScope=${encodeURIComponent(ownerScopeVal)}&createdPeriod=${encodeURIComponent(createdPeriodVal)}&sort=createdAt&dir=DESC`, { signal });
+      if (signal.aborted) return;
       setItems(res?.data || []);
       const nextMeta = res?.meta || { page, pageSize, total: null };
       setMeta(nextMeta);
@@ -109,53 +112,52 @@ export default function TempOrdersList() {
       if (nextMeta.createdPeriod) setCreatedPeriod(nextMeta.createdPeriod);
       if (nextMeta.canViewAll !== undefined) setCanViewAll(Boolean(nextMeta.canViewAll));
     } catch (e) {
-      setError(e?.message || t('loading_orders_error'));
+      if (!signal.aborted) setError(e?.message || t('loading_orders_error'));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [t]);
+  }, [begin, t]);
 
   React.useEffect(() => {
     if (hydratedFromStateRef.current) return;
-    hydratedFromStateRef.current = true;
+    const initialLoad = setTimeout(() => {
+      hydratedFromStateRef.current = true;
 
-    const listState = location.state?.listState;
-    if (listState && (listState.page || listState.q !== undefined || listState.status !== undefined || listState.ownerScope !== undefined || listState.createdPeriod !== undefined)) {
-      const restoredQ = String(listState.q || '');
-      const restoredPage = Number(listState.page) > 0 ? Number(listState.page) : 1;
-      const restoredStatus = ['all', 'draft', 'sent', 'rework'].includes(String(listState.status || ''))
-        ? String(listState.status)
-        : 'all';
-      const restoredOwnerScope = String(listState.ownerScope || '') === 'mine' ? 'mine' : 'all';
-      const restoredCreatedPeriod = ['today', 'week', 'all'].includes(String(listState.createdPeriod || ''))
-        ? String(listState.createdPeriod)
-        : 'all';
-      skipSearchReloadRef.current = true;
-      setQ(restoredQ);
-      setStatus(restoredStatus);
-      setOwnerScope(restoredOwnerScope);
-      setCreatedPeriod(restoredCreatedPeriod);
-      load({ page: restoredPage, q: restoredQ, status: restoredStatus, ownerScope: restoredOwnerScope, createdPeriod: restoredCreatedPeriod });
-      navigate(location.pathname, { replace: true, state: null });
-      return;
-    }
-
-    load({ page: 1, q: '', status: 'all', ownerScope: 'all', createdPeriod: 'all' });
-  }, [load, location.pathname, location.state, navigate]);
-
-  React.useEffect(() => {
-    const handle = setTimeout(() => {
-      const qVal = q.trim();
-      if (skipSearchReloadRef.current) {
-        skipSearchReloadRef.current = false;
+      const listState = location.state?.listState;
+      if (listState && (listState.page || listState.q !== undefined || listState.status !== undefined || listState.ownerScope !== undefined || listState.createdPeriod !== undefined)) {
+        const restoredQ = String(listState.q || '');
+        const restoredPage = Number(listState.page) > 0 ? Number(listState.page) : 1;
+        const restoredStatus = ['all', 'draft', 'sent', 'rework'].includes(String(listState.status || ''))
+          ? String(listState.status)
+          : 'all';
+        const restoredOwnerScope = String(listState.ownerScope || '') === 'mine' ? 'mine' : 'all';
+        const restoredCreatedPeriod = ['today', 'week', 'all'].includes(String(listState.createdPeriod || ''))
+          ? String(listState.createdPeriod)
+          : 'all';
+        setQ(restoredQ);
+        setStatus(restoredStatus);
+        setOwnerScope(restoredOwnerScope);
+        setCreatedPeriod(restoredCreatedPeriod);
+        load({ page: restoredPage, q: restoredQ, status: restoredStatus, ownerScope: restoredOwnerScope, createdPeriod: restoredCreatedPeriod });
+        navigate(location.pathname, { replace: true, state: null });
         return;
       }
-      if (qVal.length === 0 || qVal.length >= SEARCH_MIN) {
-        load({ page: 1, q: qVal });
-      }
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [q, load]);
+
+      load({ page: 1, q: '', status: 'all', ownerScope: 'all', createdPeriod: 'all' });
+    }, 0);
+    return () => clearTimeout(initialLoad);
+  }, [load, location.pathname, location.state, navigate]);
+
+  function changeSearch(value) {
+    setQ(value);
+    const query = value.trim();
+    if (query.length > 0 && query.length < SEARCH_MIN) {
+      cancel();
+      setLoading(false);
+      return;
+    }
+    schedule(() => load({ page: 1, q: query }));
+  }
 
   const openOrderPdf = React.useCallback(async (event, row) => {
     event.preventDefault();
@@ -245,7 +247,7 @@ export default function TempOrdersList() {
               sx={{ minWidth: 0 }}
               placeholder={t('temp_orders_search')}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => changeSearch(e.target.value)}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">

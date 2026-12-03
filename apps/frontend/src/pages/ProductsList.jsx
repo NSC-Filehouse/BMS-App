@@ -168,7 +168,7 @@ export default function ProductsList() {
   const location = useLocation();
   const { t } = useI18n();
 
-  const [q, setQ] = React.useState('');
+  const [q, setQ] = React.useState(() => String(location.state?.listState?.q || ''));
   const [categories, setCategories] = React.useState([]);
   const [expandedPlastics, setExpandedPlastics] = React.useState({});
   const [expandedSubs, setExpandedSubs] = React.useState({});
@@ -181,8 +181,8 @@ export default function ProductsList() {
   const [customerRequiredOpen, setCustomerRequiredOpen] = React.useState(false);
   const [pendingCustomerAction, setPendingCustomerAction] = React.useState(null);
 
-  const qRef = React.useRef(q);
-  React.useEffect(() => { qRef.current = q; }, [q]);
+  const listRequest = React.useRef(null);
+  const initialQuery = React.useRef(true);
 
   const addProductToCart = React.useCallback(async (product) => {
     if (getAvailableAmount(product) <= 0) {
@@ -234,51 +234,59 @@ export default function ProductsList() {
     void addProductToCart(pending.product);
   }, [addProductToCart, location.pathname, location.state, navigate]);
 
-  const loadCategories = React.useCallback(async (query) => {
-    try {
-      setLoading(true);
-      setError('');
-      const res = await apiRequest(`/product-categories?q=${encodeURIComponent(query || '')}`);
-      setCategories(res?.data || []);
-      setExpandedPlastics({});
-      setExpandedSubs({});
-      setProductsBySub({});
-      setSearchResults([]);
-    } catch (e) {
-      setError(e?.message || t('loading_products_error'));
-      setCategories([]);
-      setSearchResults([]);
-    } finally {
-      setLoading(false);
+  React.useEffect(() => {
+    if (location.state?.listState?.q !== undefined) {
+      navigate(location.pathname, { replace: true, state: null });
     }
-  }, [t]);
+  }, [location.pathname, location.state, navigate]);
 
-  const loadSearchResults = React.useCallback(async (query) => {
-    try {
-      setLoading(true);
-      setError('');
-      const res = await apiRequest(`/products?page=1&pageSize=300&q=${encodeURIComponent(query)}&sort=article&dir=ASC`);
-      setSearchResults(res?.data || []);
-      setCategories([]);
-      setExpandedPlastics({});
-      setExpandedSubs({});
-      setProductsBySub({});
-    } catch (e) {
-      setError(e?.message || t('loading_products_error'));
-      setSearchResults([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  React.useEffect(() => {
+    const query = q.trim();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    const search = query.length >= SEARCH_MIN;
+    const first = initialQuery.current;
+    const load = async () => {
+      initialQuery.current = false;
+      if (query && !search && !first) {
+        setLoading(false);
+        return;
+      }
+      try {
+        setLoading(true);
+        setError('');
+        const endpoint = search
+          ? `/products?page=1&pageSize=300&q=${encodeURIComponent(query)}&sort=article&dir=ASC`
+          : `/product-categories?q=${encodeURIComponent(query)}`;
+        const res = await apiRequest(endpoint, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setCategories(search ? [] : res?.data || []);
+        setSearchResults(search ? res?.data || [] : []);
+        setExpandedPlastics({});
+        setExpandedSubs({});
+        setProductsBySub({});
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setError(e?.message || t('loading_products_error'));
+        if (!search) setCategories([]);
+        setSearchResults([]);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    const timer = setTimeout(load, first ? 0 : 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [q, t]);
 
   const loadProductsForSub = React.useCallback(async (plastic, sub) => {
+    const signal = listRequest.current?.signal;
     const key = subKey(plastic, sub);
     setProductsBySub((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), loading: true, error: '' } }));
     try {
       const params = new URLSearchParams({
         page: '1',
         pageSize: '200',
-        q: qRef.current || '',
+        q,
         sort: 'article',
         dir: 'ASC',
         plastic,
@@ -286,43 +294,20 @@ export default function ProductsList() {
       if (sub) params.set('sub', sub);
       else params.set('subEmpty', '1');
 
-      const res = await apiRequest(`/products?${params.toString()}`);
+      const res = await apiRequest(`/products?${params.toString()}`, { signal });
+      if (signal?.aborted) return;
       setProductsBySub((prev) => ({
         ...prev,
         [key]: { loading: false, error: '', items: res?.data || [] },
       }));
     } catch (e) {
+      if (signal?.aborted) return;
       setProductsBySub((prev) => ({
         ...prev,
         [key]: { loading: false, error: e?.message || t('loading_products_error'), items: [] },
       }));
     }
-  }, [t]);
-
-  React.useEffect(() => {
-    const listState = location.state?.listState;
-    if (listState?.q !== undefined) {
-      setQ(String(listState.q || ''));
-      loadCategories(String(listState.q || ''));
-      navigate(location.pathname, { replace: true, state: null });
-      return;
-    }
-    loadCategories('');
-  }, [loadCategories, location.pathname, location.state, navigate]);
-
-  React.useEffect(() => {
-    const h = setTimeout(() => {
-      const query = q.trim();
-      if (query.length === 0) {
-        loadCategories('');
-        return;
-      }
-      if (query.length >= SEARCH_MIN) {
-        loadSearchResults(query);
-      }
-    }, 300);
-    return () => clearTimeout(h);
-  }, [q, loadCategories, loadSearchResults]);
+  }, [q, t]);
 
   return (
     <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', height: 'calc(100vh - 96px)', display: 'flex', flexDirection: 'column' }}>

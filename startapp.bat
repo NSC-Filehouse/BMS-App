@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 REM ==========================================================
-REM BMS-App - Start Frontend + Backend (DEV)
+REM BMS-App - Start Frontend + Backend
 REM - Opens two separate terminal windows
 REM - Run this from the project root (where package.json is)
 REM ==========================================================
@@ -10,7 +10,7 @@ REM ==========================================================
 REM Ensure we run from the folder where this .bat is located
 cd /d "%~dp0"
 
-echo Starting BMS-App (DEV)...
+echo Starting BMS-App...
 echo.
 
 REM Stop the previous startapp consoles, including npm/nodemon, before relaunching.
