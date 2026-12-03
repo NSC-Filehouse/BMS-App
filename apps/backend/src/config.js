@@ -240,6 +240,7 @@ const config = {
 
   featureFlags: {
     filterUnavailableMandants: toBool(process.env.MANDANTS_FILTER_UNAVAILABLE, false),
+    documentMandants: String(process.env.BMS_DOCUMENT_MANDANTS ?? 'FRU').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
   },
 
   // DB config file (databases.json)

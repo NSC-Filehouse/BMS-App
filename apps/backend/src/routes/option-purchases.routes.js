@@ -3,6 +3,7 @@ const { asyncHandler, createHttpError, sendEnvelope } = require('../utils');
 const { findIncotermByCode } = require('../incoterm');
 const { requireMandant } = require('../middlewares/mandant.middleware');
 const { requirePilotFeature } = require('../middlewares/pilot-feature.middleware');
+const { optionSourceMandant } = require('../pilot-features');
 const { loadOptionPosition, loadOptionAvailability, confirmOptionQuantity,supplierCandidates, purchaseCandidates, validateOptionArticle, validateOptionSupplier } = require('../options/purchase-source');
 const { loadPurchaseOptions, loadSupplierTerms,purchaseTruckLoadKg } = require('../db/purchase-order-values');
 const { optionPriceNeedsReview } = require('../options/price-plausibility');
@@ -31,6 +32,8 @@ router.get(`${base}/contacts`,...guard,asyncHandler(async(req,res)=>{
 router.get(`${base}/suppliers`, ...guard, asyncHandler(async (req,res) => {
   const source = await loadOptionPosition(req.params.id,req.params.positionId,null,{identity:req.userIdentity});
   const data = await supplierCandidates(req.database,source,{q:String(req.query.q || '').trim().slice(0,150),preferredSupplierId:req.query.supplierId});
+  const sourceMandant = optionSourceMandant(req.userIdentity, req.database);
+  const canConfirmQuantity = !req.database.readOnly && (sourceMandant === null || sourceMandant === Number(source.sourceMandantId));
   const availability = await loadOptionAvailability(source);
   const { packagingTypes, incoterms } = await loadPurchaseOptions(req.database, req.header('x-lang') === 'en' ? 'en' : 'de');
   const deliveryTerm = sourceDeliveryTerm(incoterms, source.incoterm) || findIncotermByCode(incoterms, 'CPT');
@@ -42,11 +45,12 @@ router.get(`${base}/suppliers`, ...guard, asyncHandler(async (req,res) => {
     sourcePackaging:source.opp_Verpackung || source.packagingText || '',
     sourcePackagingDisplay:createPackagingDisplay(packagingTypes)(source.opp_Verpackung || source.packagingText || ''),
     sourcePackagingTypeId:source.opp_Verpackungsart_id,sourcePackagingSource:source.packagingSource,sourcePackagingEvidence:source.packagingEvidence,
-    quantityConfirmationEditable:offeredQuantityKg({...source,confirmedQuantityKg:null})==null,
+    canConfirmQuantity, quantityConfirmationEditable:canConfirmQuantity && offeredQuantityKg({...source,confirmedQuantityKg:null})==null,
     quantityText:source.quantityText,truckMin:source.truckMin,truckMax:source.truckMax,maxTruckLoadKg:source.maxTruckLoadKg}});
 }));
 router.post(`${base}/quantity`, ...guard, asyncHandler(async(req,res)=>{
-  const data=await confirmOptionQuantity(req.params.id,req.params.positionId,req.body,req.userIdentity?.shortCode || req.userEmail || 'APP',req.userIdentity);
+  const sourceMandant = optionSourceMandant(req.userIdentity, req.database);
+  const data=await confirmOptionQuantity(req.params.id,req.params.positionId,req.body,req.userIdentity?.shortCode || req.userEmail || 'APP',req.userIdentity,sourceMandant);
   sendEnvelope(res,{data});
 }));
 router.get(`${base}/articles`, ...guard, asyncHandler(async (req,res) => {

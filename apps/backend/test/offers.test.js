@@ -552,7 +552,7 @@ async function fixture(t) {
           req.database = {
             firmaId: Number(req.header('x-test-company') || 0),
             databaseName: 'BMS.TES',
-            shortName: 'TES',
+            shortName: req.header('x-test-mandant') || 'TES',
           };
           req.userIdentity =
             who === 'NSC'
@@ -578,6 +578,7 @@ async function fixture(t) {
                 };
           req.userIdentity.email = 'vertrieb@example.invalid';
           req.userIdentity.fullName = 'Test Vertrieb';
+          req.userIdentity.mainCompanyId = Number(req.header('x-test-main-company') || 0);
           next();
         },
       },
@@ -671,6 +672,23 @@ test('manual offers require a loading location only for FCA', async (t) => {
   state.headers[0][headerFields.deliveryAddress] = '';
   assert.equal((await call(`/temp-offers/${id}/release`, 'POST', { version })).status, 400);
   assert.equal(state.mail.length, 0);
+});
+
+test('ordinary FRU employees can create and edit offers in FRU, including another employee’s draft', async (t) => {
+  const { call } = await fixture(t);
+  const headers = { 'x-test-company': '3', 'x-test-mandant': 'FRU', 'x-test-main-company': '3' };
+  const { status, json } = await call('/temp-offers', 'POST', input(), { ...headers, 'x-test-user': 'AD1' });
+  assert.equal(status, 201);
+  const offer = json.data;
+  const path = `/temp-offers/${offer.id}`;
+  const other = { ...headers, 'x-test-user': 'AD2' };
+  const detail = await call(path, 'GET', undefined, other);
+  assert.equal(detail.status, 200);
+  assert.equal(Boolean(detail.json.data.readOnly), false);
+  assert.equal((await call(path, 'PUT', { ...offer, positions: offer.positions }, other)).status, 200);
+  assert.equal((await call(`${path}/erp-rollback`, 'DELETE', { version: offer.version }, other)).status, 403);
+  assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-main-company': '19' })).status, 403);
+  assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-company': '2', 'x-test-mandant': 'PLA' })).status, 403);
 });
 
 test('editing retains the stored option position only for the same offer line and article', async (t) => {

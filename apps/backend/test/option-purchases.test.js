@@ -84,6 +84,14 @@ test('executives cannot confirm quantities or order from a Test option by ID', a
   assert.ok(f.calls.every(call => call.sql.includes('AND o.op_MandantID <> 0')));
 });
 
+test('quantity confirmation with scoped access cannot update another mandant’s shared source', async () => {
+  const f = fixture({ sourceOverride: { sourceMandantId: 19 } });
+  await assert.rejects(f.confirmOptionQuantity(1, 10, {
+    totalKg: 20000, quantityConfirmed: true, quantitySourceHash: 'original',
+  }, 'NEW', { active: true, mainCompanyId: 3 }, 3), { details: { code: 'OPTION_SOURCE_MANDANT_REQUIRED' } });
+  assert.equal(f.calls.some(call => call.sql.startsWith('UPDATE')), false);
+});
+
 test('explicit kg/t selection converts only tonnes, persists kg and rejects unspecified units',async()=>{
   assert.equal(quantityInputKg({totalAmount:24,totalUnit:'kg'}),24);
   assert.equal(quantityInputKg({totalAmount:24,totalUnit:'t'}),24000);

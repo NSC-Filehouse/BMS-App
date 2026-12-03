@@ -17,7 +17,7 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     const foreign = Number(database.firmaId) !== Number(req.database.firmaId);
     if (action && foreign) throw createHttpError(403, 'Fremde VL-Mandanten sind nur lesbar.', { code: 'FOREIGN_VL_READ_ONLY' });
     const readOnly = foreign || Boolean(req.database.readOnly)
-      || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false }).offers;
+      || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers;
     if (action && typeof req.query.stockStorageId !== 'string') {
       throw createHttpError(400, 'Bitte die Lagerposition der VL angeben.');
     }

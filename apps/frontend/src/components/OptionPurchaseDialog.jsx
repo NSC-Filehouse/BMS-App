@@ -130,7 +130,7 @@ export default function OptionPurchaseDialog({ offer, position, preferredSupplie
   const invalidAmount=requestedAmount==='' || !Number.isFinite(Number(requestedAmount)) || Number(requestedAmount)<=0 || Number(requestedAmount)>effectiveAvailability.remainingKg || (onPrepared && (!Number.isSafeInteger(Number(requestedAmount)) || Number(requestedAmount)>Number(defaultAmount)));
   const choicesUnavailable = availabilityLoading || Boolean(availabilityError) || packagingLoading || Boolean(packagingError);
   const unavailable = choicesUnavailable || effectiveAvailability.remainingKg == null || effectiveAvailability.remainingKg<=0 || quantityEditing || !selectedPackaging;
-  const enteringQuantity=!automaticTruck && (availability.remainingKg===null || quantityEditing);
+  const enteringQuantity=!automaticTruck && availability.canConfirmQuantity!==false && (availability.remainingKg===null || quantityEditing);
   const totalKg=confirmedTotalKg(totalAmount,totalUnit,selectedPackaging);
   return <Dialog open onClose={busy?undefined:onClose} fullWidth maxWidth="sm">
     <DialogTitle>{t('purchase_option_title')}</DialogTitle>

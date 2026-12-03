@@ -10,7 +10,7 @@ const offers = [
   { id: 3, supplierKey: 'borealis', supplierName: 'Borealis', sourceMandantId: 3, positions: [{ id: 30 }] },
 ];
 require.cache[require.resolve('../src/middlewares/mandant.middleware')] = { exports: {
-  requireMandant: (req, res, next) => { Object.assign(req, { userIdentity: identity, database: { firmaId: company }, mandant: String(company) }); next(); },
+  requireMandant: (req, res, next) => { Object.assign(req, { userIdentity: identity, database: { firmaId: company, shortName: company === 3 ? 'FRU' : 'PLA' }, mandant: String(company) }); next(); },
 } };
 require.cache[require.resolve('../src/db/customer-access')] = { exports: {
   getCustomerAccessScope: async () => ({}),
@@ -20,7 +20,12 @@ require.cache[require.resolve('../src/db/customer-access')] = { exports: {
 require.cache[require.resolve('../src/db/access')] = { exports: {
   runSQLQueryAccess: async () => { throw new Error('Unexpected ERP read'); },
   runSQLQuerySqlServer: async (_database, sql, params) => {
-    if (sql.startsWith('UPDATE')) { deletes.push({ sql, params }); return [{ id: params[2] }]; }
+    if (sql.startsWith('UPDATE')) {
+      deletes.push({ sql, params });
+      const offer = offers.find(item => item.id === params[2]);
+      if (!offer || (sql.includes('o.op_MandantID=?') && offer.sourceMandantId !== params.at(-1))) return [];
+      return [{ id: offer.id }];
+    }
     return [];
   }, runSQLQueryFx: async () => [], canConnectToDatabase: async () => false,
 } };
@@ -74,6 +79,21 @@ test('removing a shared option does not depend on the currently selected mandant
   assert.equal((await fetch(`${base}/options/2`, { method: 'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true}) })).status, 204);
   assert.deepEqual(deletes[0].params.slice(2), [2]);
   assert.doesNotMatch(deletes[0].sql, /op_MandantID=/);
+});
+test('general FRU access reads shared options but only deletes FRU options and positions', async () => {
+  identity = { active: true, mainCompanyId: 3, shortCode: 'NEW' };
+  company = 3;
+  const read = async id => (await (await fetch(`${base}/options/${id}`)).json()).data;
+  assert.equal((await read(1)).canDelete, true);
+  assert.equal((await read(2)).canDelete, false);
+  const remove = path => fetch(base + path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true }) });
+  assert.equal((await remove('/options/2')).status, 404);
+  assert.equal((await remove('/options/2/positions/20')).status, 404);
+  assert.equal((await remove('/options/1')).status, 204);
+  assert.equal((await remove('/options/1/positions/10')).status, 204);
+  assert.ok(deletes.every(({ sql, params }) => sql.includes('o.op_MandantID=?') && params.at(-1) === 3));
+  company = 2;
+  assert.equal((await fetch(`${base}/options`)).status, 403);
 });
 test('supplier identities normalize family names but do not confuse a reseller with the producer', () => {
   for (const name of ['Total', 'TotalEnergies', 'Total Petrochemicals & Refining SA/NV']) assert.equal(supplierKey(name), 'totalenergies');

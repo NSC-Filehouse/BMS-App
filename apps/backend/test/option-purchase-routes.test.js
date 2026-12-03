@@ -23,6 +23,7 @@ const deps={
   '../incoterm':require('../src/incoterm'),
   '../middlewares/mandant.middleware':{requireMandant:(req,res,next)=>{req.database={firmaId:10};req.userIdentity=identity;next();}},
   '../middlewares/pilot-feature.middleware':require('../src/middlewares/pilot-feature.middleware'),
+  '../pilot-features':require('../src/pilot-features'),
   '../options/purchase-source':{
     confirmOptionQuantity:async(id,positionId,body,actor)=>{quantityRequests.push({id,positionId,body,actor});return {offeredKg:25000,orderedKg:0,remainingKg:25000,confirmedQuantityKg:25000};},
     loadOptionPosition:async()=>{if(expired)throw createHttpError(422,'Expired',{code:'OPTION_NOT_AVAILABLE'});return {...source,opp_PreisProTonne:price,...(truckOffer?{opp_Mengenart:'truckloads',truckMax:2,confirmedPackagingTypeId:79}: {})};},

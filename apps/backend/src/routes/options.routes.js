@@ -22,11 +22,17 @@ const { checkMfi } = require('../options/mfi-compatibility');
 const {checkMaterial}=require('../options/material-facts');
 const { appTableSql } = require('../db/app-tables');
 const { excludeTestMandantSql } = require('../executive-access');
-const { pilotFeaturesForIdentity } = require('../pilot-features');
+const { pilotFeaturesForIdentity, optionSourceMandant } = require('../pilot-features');
 const router = express.Router();
 const OPTIONS = appTableSql('options'), POSITIONS = appTableSql('optionPositions');
 const optionActionsReadOnly = req => Boolean(req.database.readOnly)
- || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false }).options;
+ || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).options;
+function optionAccess(req, offer) {
+ const sourceMandant = optionSourceMandant(req.userIdentity, req.database);
+ const readOnly = Number(offer.sourceMandantId) !== Number(req.database.firmaId);
+ const actionsReadOnly = optionActionsReadOnly(req);
+ return { readOnly, actionsReadOnly, canDelete: !actionsReadOnly && (sourceMandant === null || !readOnly) };
+}
 function positiveId(value) {
  const id=Number(value);
  if(!Number.isSafeInteger(id)||id<1)throw createHttpError(400,'Ungültige ID.',{code:'INVALID_ID'});
@@ -39,7 +45,7 @@ router.get('/options/:id',requireMandant,requirePilotFeature('options'),asyncHan
  const offers=await loadOffers(null,{optionId:positiveId(req.params.id),identity:req.userIdentity});
  if(!offers.length)throw createHttpError(404,'Option nicht gefunden.',{code:'OPTION_NOT_FOUND'});
  const offer=await enrichOptionContactPhone(req.database,offers[0]);
- sendEnvelope(res,{data:{...offer,readOnly:Number(offer.sourceMandantId)!==Number(req.database.firmaId),actionsReadOnly:optionActionsReadOnly(req)},
+ sendEnvelope(res,{data:{...offer,...optionAccess(req,offer)},
   meta:{mandant:req.mandant,viewMandantId:offers[0].sourceMandantId,sharedOptions:true}});
 }));
 router.get('/options/:id/positions/:positionId',requireMandant,requirePilotFeature('options'),asyncHandler(async(req,res)=>{
@@ -56,7 +62,7 @@ router.get('/options/:id/positions/:positionId',requireMandant,requirePilotFeatu
  publicPosition.matchedArticle = article ? { articleIndex: String(article.articleIndex), articleName: article.articleName } : null;
  if (confirmationIndex) publicPosition.articleConfirmationIndex = confirmationIndex;
  res.set('Cache-Control', 'private, no-store');
- sendEnvelope(res,{data:{...detail,positions:[publicPosition],readOnly:Number(offer.sourceMandantId)!==Number(req.database.firmaId),actionsReadOnly:optionActionsReadOnly(req)},meta:{mandant:req.mandant,sharedOptions:true}});
+ sendEnvelope(res,{data:{...detail,positions:[publicPosition],...optionAccess(req,offer)},meta:{mandant:req.mandant,sharedOptions:true}});
 }));
 async function loadOfferPositionForCustomers(req) {
  const optionId = positiveId(req.params.id);
@@ -210,24 +216,30 @@ router.post('/options/:id/positions/:positionId/article',requireMandant,requireP
 router.delete('/options/:id',requireMandant,requirePilotFeature('options'),asyncHandler(async(req,res)=>{
  if(req.body?.confirmed!==true)throw createHttpError(422,'Bitte das Löschen ausdrücklich bestätigen.',{code:'OPTION_DELETE_CONFIRMATION_REQUIRED'});
  const actor=String(req.userIdentity?.shortCode||req.userEmail||'APP').slice(0,100);
+ const sourceMandant=optionSourceMandant(req.userIdentity,req.database);
  const rows=await runSQLQuerySqlServer(config.sql.database,`UPDATE o SET op_GeloeschtAm=SYSUTCDATETIME(),op_GeloeschtVon=?,
   op_GeaendertVon=?,op_GeaendertAm=SYSUTCDATETIME() OUTPUT inserted.op_id AS id
   FROM ${OPTIONS} o WHERE o.op_id=? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
    AND ${optionAvailableForPurchaseSql('o')}
-   ${excludeTestMandantSql(req.userIdentity, 'op_MandantID')}`,[actor,actor,positiveId(req.params.id)]);
+   ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
+   ${excludeTestMandantSql(req.userIdentity, 'op_MandantID')}`,
+  [actor,actor,positiveId(req.params.id),...(sourceMandant === null ? [] : [sourceMandant])]);
  if(!rows.length)throw createHttpError(404,'Option nicht gefunden.',{code:'OPTION_NOT_FOUND'});
  res.status(204).end();
 }));
 router.delete('/options/:id/positions/:positionId',requireMandant,requirePilotFeature('options'),asyncHandler(async(req,res)=>{
  if(req.body?.confirmed!==true)throw createHttpError(422,'Bitte das Löschen ausdrücklich bestätigen.',{code:'OPTION_DELETE_CONFIRMATION_REQUIRED'});
  const actor=String(req.userIdentity?.shortCode||req.userEmail||'APP').slice(0,100);
+ const sourceMandant=optionSourceMandant(req.userIdentity,req.database);
  const rows=await runSQLQuerySqlServer(config.sql.database,`UPDATE p SET opp_GeloeschtAm=SYSUTCDATETIME(),opp_GeloeschtVon=?,
   opp_GeaendertVon=?,opp_GeaendertAm=SYSUTCDATETIME() OUTPUT inserted.opp_id AS id
   FROM ${POSITIONS} p JOIN ${OPTIONS} o ON o.op_id=p.opp_op_id
   WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0
    AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus IN(N'approved',N'pending')
    AND ${optionAvailableForPurchaseSql('o')}
-   ${excludeTestMandantSql(req.userIdentity, 'o.op_MandantID')}`,[actor,actor,positiveId(req.params.id),positiveId(req.params.positionId)]);
+   ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
+   ${excludeTestMandantSql(req.userIdentity, 'o.op_MandantID')}`,
+  [actor,actor,positiveId(req.params.id),positiveId(req.params.positionId),...(sourceMandant === null ? [] : [sourceMandant])]);
  if(!rows.length)throw createHttpError(404,'Optionsposition nicht gefunden.',{code:'OPTION_NOT_FOUND'});
  res.status(204).end();
 }));

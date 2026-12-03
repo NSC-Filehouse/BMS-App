@@ -207,8 +207,8 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
     loadOfferCustomerStatuses(Number(database.firmaId), sourceId),
   ]);
   const matchedArticle = articleIndex ? { index: articleIndex, name: text(article.articleName) } : null;
-  const offersEnabled = pilotFeaturesForIdentity(userIdentity).offers;
-  const viewAll = offersEnabled && canViewAllOffers({ userIdentity });
+  const offersEnabled = pilotFeaturesForIdentity(userIdentity, { mandant: database }).offers;
+  const viewAll = offersEnabled && canViewAllOffers({ userIdentity, database });
   const shortCode = text(userIdentity?.shortCode).toUpperCase();
   const withStatus = customer => {
     const record = statuses.get(customer.id.toUpperCase());

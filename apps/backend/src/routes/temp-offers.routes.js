@@ -37,13 +37,12 @@ const {
   insert,
   read,
 } = require('../offers/storage');
-const { canViewAllOffers, canRollbackOwnOffer } = require('../offers/read-access');
+const { canViewAllOffers, canEditAllOffers, canRollbackOwnOffer } = require('../offers/read-access');
 const { offerRollbackControl, rollbackOffer } = require('../offers/erp-rollback');
 const { synchronizeReservations } = require('../offers/reservations');
 const { pilotFeaturesForIdentity, canReadProcurement } = require('../pilot-features');
 const { procurementSchemaReady, loadOrderProcurement } = require('../db/linked-procurement');
 const { readOfferForOrder, prepareOfferOrder, assertOfferPositionsEditable, loadOfferOrderIds, hasOfferOrderSchema } = require('../offers/order-conversion');
-const { hasExecutiveAccess } = require('../executive-access');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
@@ -60,8 +59,8 @@ const gate = [requireMandant, requirePilotFeature('offers')];
 const query = async (sql, params = []) => ({
   rows: await runSQLQuerySqlServer(config.sql.database, sql, params),
 });
-const owner = (req) => req.userIdentity.shortCode;
-const offerOwnerFilter = (req) => hasExecutiveAccess(req.userIdentity) ? null : owner(req);
+const owner = (req) => req.userIdentity.shortCode || '';
+const offerOwnerFilter = (req) => canEditAllOffers(req) ? null : owner(req);
 const offerReadOwnerFilter = (req) => canViewAllOffers(req) ? null : owner(req);
 const isOwnRejectedOffer = (req, row) => row.status === 3 && !row.bmsOfferNumber
   && canRollbackOwnOffer(req.userIdentity) && text(row.createdBy).toUpperCase() === owner(req).toUpperCase();
@@ -405,7 +404,7 @@ router.get(
     if (!row) notFound();
     const ownOffer = text(row.createdBy).toUpperCase() === owner(req).toUpperCase();
     if (req.database.readOnly || (offerOwnerFilter(req) !== null && !ownOffer)
-      || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false }).offers) row.readOnly = true;
+      || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers) row.readOnly = true;
     let failedBeforeMail = false;
     if (Number(row.status) !== 0 && await offerMailSchemaReady()) {
       const [state] = (await query(`

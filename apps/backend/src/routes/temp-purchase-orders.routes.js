@@ -471,7 +471,7 @@ async function deletePurchaseForUser(id, companyId, userShortCode, isFullAccess)
   });
 }
 
-router.get('/purchase-order-loading-locations', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/purchase-order-loading-locations', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplierId = asText(req.query?.supplierId);
   await assertSupplier(req.database, supplierId, accessScope);
@@ -480,7 +480,7 @@ router.get('/purchase-order-loading-locations', requirePurchaseOrders, requireMa
   sendEnvelope(res, { data: context.addresses, meta: { count: context.addresses.length, source: context.source } });
 }));
 
-router.get('/purchase-order-options', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const supplierId = asText(req.query?.supplierId);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplier = await assertSupplier(req.database, supplierId, scope);
@@ -498,7 +498,7 @@ router.get('/purchase-order-options', requirePurchaseOrders, requireMandant, asy
   sendEnvelope(res, { data: { ...options, defaults, supplierAddress, warehouses } });
 }));
 
-router.get('/purchase-order-addresses', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/purchase-order-addresses', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplierId = asText(req.query?.supplierId);
   await assertSupplier(req.database, supplierId, scope);
@@ -545,7 +545,7 @@ router.get('/purchase-order-addresses', requirePurchaseOrders, requireMandant, a
   sendEnvelope(res, { data: addresses });
 }));
 
-router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defaults', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defaults', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const supplierId = asText(req.params.supplierId);
   const articleIndex = asText(req.params.articleIndex);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
@@ -653,7 +653,7 @@ async function insertPurchasePositions(query, id, positions, currency, user, now
   }
 }
 
-router.get('/temp-purchase-orders', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/temp-purchase-orders', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const userShortCode = asText(req.userIdentity?.shortCode);
   const companyId = Number(req.database?.firmaId || 0);
@@ -705,14 +705,14 @@ router.get('/temp-purchase-orders', requirePurchaseOrders, requireMandant, async
   });
 }));
 
-router.get('/temp-purchase-orders/:id', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const companyId = Number(req.database?.firmaId || 0);
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const row = await loadOrderForUser(id, companyId, asText(req.userIdentity?.shortCode), accessScope.isFullAccess);
   if (!row) throw createHttpError(404, 'Bestellung nicht gefunden.', { code: 'RESOURCE_NOT_FOUND' });
   const data = await withPurchaseOrderAttachments(mapOrder(row, await enrichPurchaseArticleNames(req.database, row.supplierId, await loadPositions(row.id))));
-  if (req.database.readOnly || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false }).purchaseOrders
+  if (req.database.readOnly || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).purchaseOrders
     || (hasDelegatedAkiReadAccess(req.userIdentity)
       && asText(row.createdBy).toUpperCase() !== asText(req.userIdentity.shortCode).toUpperCase()
       && !(await getCustomerAccessScope(req.userIdentity, req.database)).isFullAccess)) {
@@ -724,7 +724,7 @@ router.get('/temp-purchase-orders/:id', requirePurchaseOrders, requireMandant, a
   sendEnvelope(res, { status: 200, data, meta: { mandant: req.mandant }, error: null });
 }));
 
-router.get('/temp-purchase-orders/:id/attachments/:attachmentId', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.get('/temp-purchase-orders/:id/attachments/:attachmentId', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const attachmentId = Number(req.params.attachmentId);
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(attachmentId) || attachmentId <= 0) {
@@ -784,7 +784,7 @@ async function savePurchaseDraft(query, req, draft) {
   return withPurchaseOrderAttachments(order, query);
 }
 
-router.post('/temp-purchase-orders', requirePurchaseOrders, requireMandant, attachmentUploadMiddleware, asyncHandler(async (req, res) => {
+router.post('/temp-purchase-orders', requireMandant, requirePurchaseOrders, attachmentUploadMiddleware, asyncHandler(async (req, res) => {
   parsePurchaseBody(req);
   const reserveOrderPosition = req.body?.reserveOrderPosition === true || req.body?.reserveOrderPosition === 'true';
   if (reserveOrderPosition) {
@@ -831,7 +831,7 @@ router.post('/temp-purchase-orders', requirePurchaseOrders, requireMandant, atta
   sendEnvelope(res, { status: 201, data: created, meta: { mandant: req.mandant } });
 }));
 
-router.put('/temp-purchase-orders/:id', requirePurchaseOrders, requireMandant, attachmentUploadMiddleware, asyncHandler(async (req, res) => {
+router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, attachmentUploadMiddleware, asyncHandler(async (req, res) => {
   parsePurchaseBody(req);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
   const id = Number(req.params.id);
@@ -901,7 +901,7 @@ router.put('/temp-purchase-orders/:id', requirePurchaseOrders, requireMandant, a
   sendEnvelope(res, { data: updated, meta: { mandant: req.mandant } });
 }));
 
-router.delete('/temp-purchase-orders/:id', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.delete('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database);
   const id = Number(req.params.id);
   const companyId = Number(req.database?.firmaId || 0);
@@ -1033,7 +1033,7 @@ async function finalizePurchase(req, id, { draftOnly = false, linkedOnly = false
   return { status: 200, data: { ...mapped, csMail }, meta: { alreadyFinalized: false }, error: null };
 }
 
-router.post('/temp-purchase-orders/:id/finalize', requirePurchaseOrders, requireMandant, asyncHandler(async (req, res) => {
+router.post('/temp-purchase-orders/:id/finalize', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   sendEnvelope(res, await finalizePurchase(req, Number(req.params.id)));
 }));
 

@@ -70,13 +70,15 @@ async function loadOptionAvailability(position, excludeOrderId = null, query = n
   return quantityAvailability(position, Number((result.rows || result)[0]?.orderedKg || 0));
 }
 
-async function confirmOptionQuantity(optionId,positionId,body,actor,identity) {
+async function confirmOptionQuantity(optionId,positionId,body,actor,identity,sourceMandantId=null) {
   let totalKg=quantityInputKg(body,body?.totalUnit==='truck'?1:null);
   if(body?.quantityConfirmed!==true || !Number.isFinite(totalKg) || totalKg<=0
     || !Number.isSafeInteger(Math.round(totalKg*1000)) || Math.abs(totalKg*1000-Math.round(totalKg*1000))>0.00001)
     throw createHttpError(422,'Bitte die angebotene Gesamtmenge und Einheit (kg oder t) auf Gramm genau eingeben und ausdrücklich bestätigen.',{code:'OPTION_QUANTITY_CONFIRMATION_REQUIRED'});
   return withSqlTransaction(config.sql.database,async({query})=>{
     const source=await loadOptionPosition(optionId,positionId,query,{lock:true,identity});
+    if(sourceMandantId!==null && Number(source.sourceMandantId)!==sourceMandantId)
+      throw createHttpError(403,'Die Gesamtmenge kann nur im Quellmandanten der Option bestätigt werden.',{code:'OPTION_SOURCE_MANDANT_REQUIRED'});
     let packaging=null;
     if(isTruckOffer(source) || body.totalUnit==='truck') {
       if(!isTruckOffer(source))throw createHttpError(422,'Diese Option enthält keine Truck-Mengenangabe.',{code:'OPTION_TRUCK_UNIT_INVALID'});

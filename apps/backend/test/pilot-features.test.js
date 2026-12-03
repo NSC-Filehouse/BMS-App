@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { pilotFeaturesForIdentity } = require('../src/pilot-features');
+const { canViewAllOffers, canEditAllOffers, canRollbackOwnOffer } = require('../src/offers/read-access');
 
 test('pilot features belong to the three verified employee identities', () => {
   for (const [shortCode, personNumber, userId] of [
@@ -66,4 +67,33 @@ test('active employees of every Frupack company receive group VL without other p
   for (const mainCompanyId of [null, undefined, '', 0, 2, 9, 99]) {
     assert.equal(pilotFeaturesForIdentity({ mainCompanyId, active: true }).frupackGroupVl, false);
   }
+});
+
+test('ordinary FRU employees can work with documents in their own active mandant', () => {
+  const identity = { active: true, mainCompanyId: 3, shortCode: 'TEST' };
+  const fru = { firmaId: 3, shortName: 'FRU' };
+  const pla = { firmaId: 2, shortName: 'PLA' };
+  for (const [user, mandant, allowed] of [
+    [identity, fru, true],
+    [identity, pla, false],
+    [identity, undefined, false],
+    [{ ...identity, active: false }, fru, false],
+    [{ ...identity, mainCompanyId: 19 }, fru, false],
+    [{ ...identity, mainCompanyId: 2 }, pla, false],
+  ]) {
+    const features = pilotFeaturesForIdentity(user, { mandant, readOnly: false });
+    assert.equal(features.offers, allowed);
+    assert.equal(features.purchaseOrders, allowed);
+    assert.equal(features.options, allowed);
+    assert.equal(features.offerToOrder, false);
+    assert.equal(features.linkedProcurement, false);
+    assert.equal(canViewAllOffers({ userIdentity: user, database: mandant }), allowed);
+    assert.equal(canEditAllOffers({ userIdentity: user, database: mandant }), allowed);
+    assert.equal(canRollbackOwnOffer(user), false);
+  }
+  const readOnly = { ...fru, readOnly: true };
+  assert.equal(pilotFeaturesForIdentity(identity, { mandant: readOnly }).offers, true);
+  assert.equal(pilotFeaturesForIdentity(identity, { mandant: readOnly, readOnly: false }).offers, false);
+  assert.equal(canEditAllOffers({ userIdentity: identity, database: readOnly }), false);
+  assert.equal(pilotFeaturesForIdentity({ ...identity, shortCode: null }, { mandant: fru, readOnly: false }).offers, false);
 });

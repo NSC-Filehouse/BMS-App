@@ -10,7 +10,8 @@ const {
 
 async function loadOptionPurchaseCommitments(database, identity, optionId, position) {
   const companyId = Number(database.firmaId);
-  const canReadPurchases = database.firmaId != null && Number.isInteger(companyId) && pilotFeaturesForIdentity(identity, { readOnly: true }).purchaseOrders;
+  const canReadPurchases = database.firmaId != null && Number.isInteger(companyId)
+    && pilotFeaturesForIdentity(identity, { mandant: database }).purchaseOrders;
   let orderIdSql = 'NULL';
   const params = [];
   if (canReadPurchases) {

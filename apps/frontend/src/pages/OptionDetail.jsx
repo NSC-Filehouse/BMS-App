@@ -160,7 +160,7 @@ export default function OptionDetail() {
   return <Box sx={{ width: '100%', maxWidth: 900, minWidth: 0, mx: 'auto' }}>
     <PositionDetailHeader title={t('option_detail_title')} sx={{ mb: 1.5 }}
       onBack={() => navigateToReturn(navigate, location.state?.returnTo, '/options')}
-      actions={offer && !offer.actionsReadOnly && <Button color="error" disabled={deleting} onClick={()=>setDeleteConfirm(true)}>{t('option_delete')}</Button>}
+      actions={offer?.canDelete && <Button color="error" disabled={deleting} onClick={()=>setDeleteConfirm(true)}>{t('option_delete')}</Button>}
     />
     {loading && <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>}
     {error && <Alert severity="error">{error}</Alert>}

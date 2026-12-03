@@ -1,3 +1,4 @@
+const config = require('./config');
 const { isFrupackEmployee } = require('./frupack-membership');
 const { hasExecutiveAccess } = require('./executive-access');
 const { AKI, PBO, KMU, matchesActiveIdentity, hasDelegatedAkiReadAccess } = require('./aki-read-access');
@@ -11,19 +12,27 @@ const PILOT_USERS = [
   OFFER_ORDER_USER,
 ];
 
-function pilotFeaturesForIdentity(identity, { readOnly = true } = {}) {
+function hasDocumentAccess(identity, mandant) {
+  return identity?.active === true
+    && Number(mandant?.firmaId) > 0
+    && Number(identity.mainCompanyId) === Number(mandant.firmaId)
+    && config.featureFlags.documentMandants.includes(mandant.shortName);
+}
+
+function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const matches = account => matchesActiveIdentity(identity, account);
   const enabled = hasExecutiveAccess(identity) || PILOT_USERS.some(matches);
   const akiReadAccess = readOnly && hasDelegatedAkiReadAccess(identity);
   const visibleFeatures = enabled || akiReadAccess;
   const purchasingEnabled = enabled || matches(KMU) || matches(PBO);
   const orderPurchasingEnabled = PILOT_USERS.some(matches) || matches(KMU);
+  const documentAccess = hasDocumentAccess(identity, mandant) && (readOnly || !mandant.readOnly);
   return {
-    offers: visibleFeatures || orderPurchasingEnabled,
+    offers: visibleFeatures || orderPurchasingEnabled || (documentAccess && (readOnly || Boolean(identity.shortCode))),
     offerToOrder: orderPurchasingEnabled,
     linkedProcurement: orderPurchasingEnabled,
-    purchaseOrders: purchasingEnabled || akiReadAccess,
-    options: purchasingEnabled || akiReadAccess,
+    purchaseOrders: purchasingEnabled || akiReadAccess || documentAccess,
+    options: purchasingEnabled || akiReadAccess || documentAccess,
     optionsVlPreview: visibleFeatures,
     vlRedesign: matches(AKI) || matches(OFFER_ORDER_USER),
     forecast: visibleFeatures,
@@ -35,4 +44,9 @@ function canReadProcurement(identity) {
   return pilotFeaturesForIdentity(identity).linkedProcurement || hasDelegatedAkiReadAccess(identity);
 }
 
-module.exports = { pilotFeaturesForIdentity, canReadProcurement };
+function optionSourceMandant(identity, mandant) {
+  // The existing purchasing pilot can maintain shared sources across mandants.
+  return pilotFeaturesForIdentity(identity, { readOnly: false }).options ? null : Number(mandant.firmaId);
+}
+
+module.exports = { pilotFeaturesForIdentity, canReadProcurement, hasDocumentAccess, optionSourceMandant };

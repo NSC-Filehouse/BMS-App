@@ -26,6 +26,7 @@ const vlMailRouter = require('./routes/vl-mail.routes');
 const { getUserContextFromRequest } = require('./user-context');
 const { runSQLQuerySqlServer } = require('./db/access');
 const { getUserIdentityFromRequestContext } = require('./db/users');
+const { getMandantsForIdentity } = require('./db/databases');
 const { pilotFeaturesForIdentity } = require('./pilot-features');
 const { hasExecutiveAccess } = require('./executive-access');
 const { hasDelegatedAkiReadAccess } = require('./aki-read-access');
@@ -84,6 +85,9 @@ app.get(`${config.apiBasePath}/me`, async (req, res) => {
 
   try {
     const identity = await getUserIdentityFromRequestContext(base);
+    const selected = String(req.header('x-mandant') || '').trim().toLowerCase();
+    const mandants = selected ? await getMandantsForIdentity(identity).catch(() => []) : [];
+    const mandant = mandants.find(item => item.name.toLowerCase() === selected);
     res.json({
       ...publicBase,
       email: identity?.email || publicBase.email || null,
@@ -94,7 +98,7 @@ app.get(`${config.apiBasePath}/me`, async (req, res) => {
       identityResolved: true,
       executiveAccess: hasExecutiveAccess(identity),
       akiReadAccess: hasDelegatedAkiReadAccess(identity),
-      features: pilotFeaturesForIdentity(identity),
+      features: pilotFeaturesForIdentity(identity, { mandant }),
     });
   } catch {
     res.json({ ...publicBase, identityResolved: false });

@@ -2,21 +2,21 @@ import React from 'react';
 import { Box, CircularProgress } from '@mui/material';
 import { Navigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
+import { getMandant, subscribeMandant } from '../utils/mandant.js';
 
 const noFeatures = { offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, forecast: false, vlRedesign: false };
-const FeatureContext = React.createContext({ loading: true, features: noFeatures });
+const pendingAccess = { loading: true, features: noFeatures };
+const FeatureContext = React.createContext(pendingAccess);
 
 export function FeatureProvider({ children }) {
-  const [state, setState] = React.useState({
-    loading: true,
-    features: noFeatures,
-  });
+  const mandant = React.useSyncExternalStore(subscribeMandant, getMandant);
+  const [state, setState] = React.useState(pendingAccess);
 
   React.useEffect(() => {
-    let active = true;
-    apiRequest('/me')
+    const controller = new AbortController();
+    apiRequest('/me', { signal: controller.signal })
       .then((me) => {
-        if (active) setState({ loading: false, userId: me?.identityResolved ? me.userId : null, features: {
+        if (!controller.signal.aborted) setState({ mandant, loading: false, userId: me?.identityResolved ? me.userId : null, features: {
           offers: Boolean(me?.identityResolved && me?.features?.offers),
           offerToOrder: Boolean(me?.identityResolved && me?.features?.offerToOrder),
           linkedProcurement: Boolean(me?.identityResolved && me?.features?.linkedProcurement),
@@ -27,12 +27,12 @@ export function FeatureProvider({ children }) {
         } });
       })
       .catch(() => {
-        if (active) setState({ loading: false, features: noFeatures });
+        if (!controller.signal.aborted) setState({ mandant, loading: false, features: noFeatures });
       });
-    return () => { active = false; };
-  }, []);
+    return () => controller.abort();
+  }, [mandant]);
 
-  return <FeatureContext.Provider value={state}>{children}</FeatureContext.Provider>;
+  return <FeatureContext.Provider value={state.mandant === mandant ? state : pendingAccess}>{children}</FeatureContext.Provider>;
 }
 
 export function useFeatureAccess() {
