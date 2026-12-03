@@ -165,6 +165,10 @@ Versandvorgang. Bereits zugestellte Testmails bleiben im Postfach des Erstellers
 Bei einer Ablehnung zeigt das Angebotsdetail den Grund. Bei einem unklaren Ergebnis
 setzt **Rückbau fortsetzen** denselben Vorgang fort.
 
+Hat MAJA ein Angebot aus VL oder Option bereits bei der Anlage abgelehnt,
+können AKI und NSC ihr eigenes Angebot lokal löschen, sofern noch keine Mail
+übergeben wurde. Die Quellposition bleibt für einen neuen Versuch verfügbar.
+
 Bestehende Installationen benötigen
 [`offer-erp-rollback.sql`](../apps/backend/sql/upgrades/offer-erp-rollback.sql).
 Die Neuinstallation enthält das Schema. In MAJA braucht der App-Zugang das Recht

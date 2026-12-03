@@ -693,6 +693,23 @@ test('the offer detail sends ERP deletion only after confirming the BMS number',
   assert.deepEqual(deletes, [{ method: 'DELETE', body: { version: '0x0000000000000001' } }]);
 });
 
+test('the detail offers local deletion for a rejected generated offer', async () => {
+  const deletes = [];
+  const view = await mount('../src/pages/TempOfferDetail.jsx', {}, async (path, _lang, options) => {
+    assert.equal(path, '/temp-offers/1037');
+    if (options?.method !== 'DELETE') return { data: { id: 1037, version: '0x0000000000000001', status: 3,
+      positions: [], generated: true, canDeleteRejectedOffer: true, mailStatus: 'failed' } };
+    deletes.push(JSON.parse(options.body));
+    return { data: { deleted: true } };
+  }, { id: '1037' });
+  await view.flush();
+  view.find(node => node.type === 'Button' && node.props.children.includes('Löschen')).props.onClick();
+  await view.flush();
+  assert.match(view.text(), /Das abgelehnte Angebot wird aus der App gelöscht/);
+  await view.find(node => node.type === 'Button' && node.props.children.includes('Bestätigen')).props.onClick();
+  assert.deepEqual(deletes, [{ version: '0x0000000000000001' }]);
+});
+
 test('recorded offers sort with article buyers and remain visible under the sales filter', async () => {
   const view = await mount('../src/components/OptionOfferCustomers.jsx', {
     customers: [{ id: 'Z', name: 'Zeta', salesCode: 'ADM' }, { id: 'B', name: 'Beta', offerId: 11, offerStatus: 4, salesCode: 'TPR' },

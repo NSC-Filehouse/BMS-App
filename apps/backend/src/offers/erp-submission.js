@@ -74,13 +74,14 @@ async function queueErpSubmission(query, database, id, offer, header, positions)
   }
 }
 
-async function loadErpSubmission(id) {
-  const [row] = (await run(`SELECT State AS state, LastError AS error,
-      ResponseBody AS response FROM ${submissions} WHERE TempOfferId=?`, [id])).rows;
+async function loadErpSubmission(id, { query = run, lock = false } = {}) {
+  const [row] = (await query(`SELECT State AS state, LastError AS error, ResponseBody AS response, LeaseId AS lease
+      FROM ${submissions} ${lock ? 'WITH (UPDLOCK,HOLDLOCK)' : ''} WHERE TempOfferId=?`, [id])).rows;
   if (!row) return null;
   const warnings = row.response ? JSON.parse(row.response).warnungen : [];
   return {
     state: row.state, error: row.error,
+    rejectedBeforeCreation: row.state === 'rejected' && row.response == null && row.lease == null,
     warnings: warningMessages(Array.isArray(warnings) && warnings.filter(warning =>
       row.state !== 'done' || warning?.code !== 'DOKUMENT.NICHT_ABGELEGT')),
   };

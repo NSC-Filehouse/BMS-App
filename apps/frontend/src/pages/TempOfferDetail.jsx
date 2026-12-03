@@ -368,7 +368,7 @@ export default function TempOfferDetail() {
               >
                 {t('copy_label')}
               </Button>}
-              {editable && !offer.generated && (
+              {editable && (!offer.generated || offer.canDeleteRejectedOffer) && (
                 <Button
                   variant="outlined"
                   color="error"
@@ -420,7 +420,8 @@ export default function TempOfferDetail() {
               : 'Angebot löschen?'}
         </DialogTitle>
         {action === 'delete' && <DialogContent>
-          {en ? 'The draft and its own reservations will be deleted.' : 'Der Entwurf und seine eigenen Reservierungen werden gelöscht.'}
+          {offer?.canDeleteRejectedOffer ? t('offer_rejected_delete_confirm')
+            : en ? 'The draft and its own reservations will be deleted.' : 'Der Entwurf und seine eigenen Reservierungen werden gelöscht.'}
         </DialogContent>}
         {action === 'erp-rollback' && <DialogContent>{t('offer_erp_rollback_confirm', { number: offer.bmsOfferNumber })}</DialogContent>}
         <DialogActions>

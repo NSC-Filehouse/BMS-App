@@ -92,15 +92,17 @@ async function queueManualOffer(query, offer, id) {
   await writeOfferMail(query, offer, id, existing);
 }
 
-async function discardManualOfferMail(query, id) {
+async function discardUnsentOfferMail(query, id, { allowRejectedSource = false } = {}) {
   if (Number((await query(readySql, readyParams)).rows[0]?.ready) !== 1) return;
   const existing = (await query(`
-    SELECT Id AS id, Status AS status, AttemptCount AS attempt, OptionPositionId AS optionId, StockPositionKey AS stockKey
+    SELECT Id AS id, Status AS status, AttemptCount AS attempt, OptionPositionId AS optionId, StockPositionKey AS stockKey,
+      MailServiceId AS mailServiceId, SentAt AS sentAt
     FROM ${outbox} WITH (UPDLOCK,HOLDLOCK)
     WHERE TempOfferId=?
   `, [id])).rows[0];
   if (!existing) return;
-  if (existing.optionId || existing.stockKey) {
+  const rejectedBeforeMail = allowRejectedSource && existing.status === 'failed' && !existing.mailServiceId && !existing.sentAt;
+  if ((existing.optionId || existing.stockKey) && !rejectedBeforeMail) {
     throw createHttpError(409, 'Das Angebot ist mit einem Versandvorgang aus der Option oder der VL verknüpft.', { code: 'OFFER_RETRY_AT_SOURCE' });
   }
   assertOfferMailReplaceable(existing, { kind: 'app', customerName: 'den Kunden' });
@@ -318,7 +320,7 @@ const storedPdfSql = `${bmsOfferNumberSql} IS NOT NULL
 const readyPdfSql = `h.tag_status=2 AND ${storedPdfSql}`;
 
 module.exports = {
-  offerMailSendEnabled, stockOfferMailEnabled, queueOptionOffers, queueManualOffer, discardManualOfferMail,
+  offerMailSendEnabled, stockOfferMailEnabled, queueOptionOffers, queueManualOffer, discardUnsentOfferMail,
   assertOfferMailIdle, discardOfferMailAfterRollback,
   startOptionOfferMailWorker, classifyServiceStatus, deliverOffer, claimOffer, storedPdfSql, readyPdfSql, offerMailSchemaReady,
 };

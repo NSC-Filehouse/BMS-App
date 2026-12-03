@@ -368,7 +368,18 @@ async function fixture(t) {
     if (sql.includes('SELECT 1 AS generated')) {
       return { rows: state.mail.filter(row => row.tempOfferId === params[0] && row.generated) };
     }
+    if (sql.includes('SELECT State AS state, LastError AS error, ResponseBody AS response')) {
+      const job = state.erpJobs.get(params[0]);
+      return { rows: job ? [job] : [] };
+    }
     if (sql.includes('WHERE TempOfferId=?')) return { rows: state.mail.filter(row => row.tempOfferId === params[0]) };
+    if (sql.startsWith('DELETE FROM BMSApp.OptionOfferDocument WHERE OptionOfferMailId=?')) {
+      return { rows: [] };
+    }
+    if (sql.startsWith('DELETE FROM BMSApp.OptionOfferMailOutbox WHERE Id=?')) {
+      state.mail = state.mail.filter(row => row.id !== params[0]);
+      return { rows: [] };
+    }
     if (sql.includes('INSERT INTO BMSApp.OptionOfferDocument')) {
       state.drafts.push(JSON.parse(params[1]));
       return { rows: [] };
@@ -377,7 +388,8 @@ async function fixture(t) {
       const offer = state.headers.find(row => row.tag_id === params[0] && row.tag_company_id === params[1]);
       const mail = state.mail.find(row => row.tempOfferId === params[0]);
       return { rows: [{ pdfReady: [2, 4, 5].includes(offer?.tag_status) && offer.pdf ? 1 : 0,
-        mailStatus: mail?.status, generated: Number(Boolean(mail?.generated)) }] };
+        mailStatus: mail?.status, generated: Number(Boolean(mail?.generated)),
+        noMailSubmission: Number(!mail?.mailServiceId && !mail?.sentAt) }] };
     }
     if (sql.includes('h.tag_offer_pdf AS pdf')) {
       return { rows: state.headers.filter(row => row.tag_id === params[0] && row.tag_company_id === params[1]
@@ -388,6 +400,7 @@ async function fixture(t) {
       return { rows: state.positions.filter((p) => p.tagp_offer_id === params[0] && p.tagp_order_position_id)
         .map((p) => ({ id: p.tagp_id })) };
     }
+    if (sql.includes('SELECT DISTINCT o.ta_id AS id')) return { rows: [] };
     if (/INSERT INTO/.test(sql)) {
       const columns = sql
         .slice(sql.indexOf('(') + 1, sql.indexOf(')'))
@@ -488,6 +501,7 @@ async function fixture(t) {
     }
     if (sql.startsWith('DELETE FROM [BMSApp].[tbl_Temp_Angebot]')) {
       state.headers = state.headers.filter((p) => p.tag_id !== params[0]);
+      state.erpJobs.delete(params[0]);
       return { rows: [] };
     }
     throw new Error(`Unexpected SQL: ${sql}`);
@@ -865,6 +879,40 @@ test('NSC can view an AKI offer and switch back to own offers', async (t) => {
   const detail = await call(`/temp-offers/${id}`);
   assert.equal(detail.json.data.createdBy, 'AKI');
   assert.equal(detail.json.data.readOnly, true);
+});
+
+test('NSC can delete rejected option and VL offers locally only before ERP creation and mail submission', async (t) => {
+  const { state, call } = await fixture(t);
+  state.schemaReady = true;
+  for (const source of [{ optionId: 1926 }, { stockKey: 'vl-position' }]) {
+    const { json: { data: { id, version } } } = await call('/temp-offers', 'POST', input());
+    const offer = state.headers.find(row => row.tag_id === id);
+    offer.tag_status = 3;
+    const job = { state: 'rejected', response: null, lease: null };
+    const mail = { id, tempOfferId: id, status: 'failed', generated: true, ...source };
+    state.erpJobs.set(id, job);
+    state.mail.push(mail);
+    const url = `/temp-offers/${id}`;
+
+    const detail = await call(url);
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    assert.equal(detail.json.data.canDeleteRejectedOffer, true);
+    assert.equal((await call(url, 'DELETE', { version }, { 'x-test-user': 'AKI' })).status, 404);
+    state.mail.find(row => row.tempOfferId === id).mailServiceId = 'already-processed';
+    assert.equal((await call(url)).json.data.canDeleteRejectedOffer, false);
+    assert.equal((await call(url, 'DELETE', { version })).status, 409);
+    state.mail.find(row => row.tempOfferId === id).mailServiceId = null;
+    job.response = JSON.stringify({ nummer: '0-01-26-00100' });
+    assert.equal((await call(url)).json.data.canDeleteRejectedOffer, false);
+    assert.equal((await call(url, 'DELETE', { version })).status, 409);
+    job.response = null;
+    assert.equal((await call(url, 'DELETE', { version })).status, 200);
+    assert.equal((await call(url)).status, 404);
+    assert.ok(!state.mail.some(row => row.tempOfferId === id));
+    assert.ok(!state.erpJobs.has(id));
+  }
+  assert.ok(!state.calls.some(({ sql }) => /DELETE FROM .*tblOptionenPositionen/.test(sql)));
+  assert.deepEqual(state.erpCalls, []);
 });
 
 test('recovering an existing ERP PDF uses the stored number, authorizes the retry and saves the document', async (t) => {

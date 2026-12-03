@@ -37,7 +37,7 @@ const {
   insert,
   read,
 } = require('../offers/storage');
-const { canViewAllOffers } = require('../offers/read-access');
+const { canViewAllOffers, canRollbackOwnOffer } = require('../offers/read-access');
 const { offerRollbackControl, rollbackOffer } = require('../offers/erp-rollback');
 const { synchronizeReservations } = require('../offers/reservations');
 const { pilotFeaturesForIdentity, canReadProcurement } = require('../pilot-features');
@@ -47,7 +47,7 @@ const { hasExecutiveAccess } = require('../executive-access');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
-const { queueManualOffer, discardManualOfferMail, offerMailSchemaReady, storedPdfSql } = require('../db/option-offer-outbox');
+const { queueManualOffer, discardUnsentOfferMail, offerMailSchemaReady, storedPdfSql } = require('../db/option-offer-outbox');
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 const {
   apiPendingStatus, offerErpSchemaReady, queueErpSubmission, loadErpSubmission, retryErpSubmission, recoverErpPdf,
@@ -63,6 +63,8 @@ const query = async (sql, params = []) => ({
 const owner = (req) => req.userIdentity.shortCode;
 const offerOwnerFilter = (req) => hasExecutiveAccess(req.userIdentity) ? null : owner(req);
 const offerReadOwnerFilter = (req) => canViewAllOffers(req) ? null : owner(req);
+const isOwnRejectedOffer = (req, row) => row.status === 3 && !row.bmsOfferNumber
+  && canRollbackOwnOffer(req.userIdentity) && text(row.createdBy).toUpperCase() === owner(req).toUpperCase();
 function notFound() {
   throw createHttpError(404, 'Angebot nicht gefunden.', {
     code: 'OFFER_NOT_FOUND',
@@ -404,18 +406,22 @@ router.get(
     const ownOffer = text(row.createdBy).toUpperCase() === owner(req).toUpperCase();
     if (req.database.readOnly || (offerOwnerFilter(req) !== null && !ownOffer)
       || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false }).offers) row.readOnly = true;
+    let failedBeforeMail = false;
     if (Number(row.status) !== 0 && await offerMailSchemaReady()) {
       const [state] = (await query(`
         SELECT CASE WHEN ${offerDownloadPdfSql} THEN 1 ELSE 0 END AS pdfReady,
-          q.Status AS mailStatus, CASE WHEN q.OptionPositionId IS NOT NULL OR q.StockPositionKey IS NOT NULL THEN 1 ELSE 0 END AS generated
+          q.Status AS mailStatus, CASE WHEN q.OptionPositionId IS NOT NULL OR q.StockPositionKey IS NOT NULL THEN 1 ELSE 0 END AS generated,
+          CASE WHEN q.MailServiceId IS NULL AND q.SentAt IS NULL THEN 1 ELSE 0 END AS noMailSubmission
         FROM ${H} h LEFT JOIN BMSApp.OptionOfferMailOutbox q ON q.TempOfferId=h.tag_id AND q.CompanyId=h.tag_company_id
         WHERE h.tag_id=? AND h.tag_company_id=?
       `, [row.id, req.database.firmaId])).rows;
       row.pdfReady = Number(state?.pdfReady) === 1;
       row.mailStatus = state?.mailStatus ?? null;
       row.generated = Number(state?.generated) === 1;
+      failedBeforeMail = row.mailStatus === 'failed' && Number(state?.noMailSubmission) === 1;
     }
-    if ((config.offerApi.enabled || row.status === apiPendingStatus) && row.status !== 0 && await offerErpSchemaReady(query)) {
+    if ((config.offerApi.enabled || row.status === apiPendingStatus || (row.generated && isOwnRejectedOffer(req, row)))
+      && row.status !== 0 && await offerErpSchemaReady(query)) {
       row.erpSubmission = await loadErpSubmission(row.id);
     }
     if (canReadProcurement(req.userIdentity) && (!row.readOnly || hasDelegatedAkiReadAccess(req.userIdentity))
@@ -428,6 +434,8 @@ router.get(
       }));
     }
     row.canMarkNotInterested = !row.readOnly && ownOffer && !row.orders?.length && notInterestedSourceStatuses.includes(row.status);
+    row.canDeleteRejectedOffer = !row.readOnly && row.generated === true && failedBeforeMail
+      && !row.orders?.length && isOwnRejectedOffer(req, row) && row.erpSubmission?.rejectedBeforeCreation === true;
     row.erpRollback = await offerRollbackControl(query, req, row);
     sendEnvelope(res, { data: row });
   }),
@@ -752,7 +760,9 @@ router.delete(
       editable(row);
       requireVersion(row, req.body?.version);
       await assertOfferPositionsEditable(tx, row.id);
-      await discardManualOfferMail(tx, row.id);
+      const allowRejectedSource = isOwnRejectedOffer(req, row) && await offerErpSchemaReady(tx)
+        && (await loadErpSubmission(row.id, { query: tx, lock: true }))?.rejectedBeforeCreation === true;
+      await discardUnsentOfferMail(tx, row.id, { allowRejectedSource });
       await synchronizeReservations(tx, req, row.id, row.positions, [], row.createdBy);
       await tx(`DELETE FROM ${P} WHERE tagp_offer_id=?`, [row.id]);
       await tx(`DELETE FROM ${H} WHERE tag_id=?`, [row.id]);
