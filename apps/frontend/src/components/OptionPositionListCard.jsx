@@ -3,11 +3,12 @@ import { Box, Typography } from '@mui/material';
 import PositionListCard from './PositionListCard.jsx';
 import { optionDate, optionPrice, optionQuantity, optionPositionTitle, optionPackaging, optionDeliveryTerm } from '../utils/optionDisplay.js';
 
-export default function OptionPositionListCard({ offer, position, onOpen, source, highlighted, t, lang }) {
+export default function OptionPositionListCard({ offer, position, onOpen, source, highlighted, showChevron, t, lang }) {
   const validity = optionDate(position.validUntil || offer.validUntil);
   const method = lang === 'en' ? 'Test method' : 'Messmethode';
   return <PositionListCard
     highlighted={highlighted}
+    showChevron={showChevron}
     onOpen={onOpen}
     title={<>
       {optionPositionTitle(position)}

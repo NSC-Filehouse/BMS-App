@@ -963,6 +963,7 @@ export default function VlList({ redesigned = false }) {
           position={item.option}
           source={isGroupVl || isForeignVl ? item.sourceMandantName : ''}
           highlighted
+          showChevron={false}
           onOpen={() => openProductDetail(item)}
           t={t}
           lang={lang}
