@@ -31,6 +31,8 @@ import { getMandant } from '../utils/mandant.js';
 import ProductOfferCustomers from '../components/ProductOfferCustomers.jsx';
 import { PositionDetailHeader, PositionDetailRow } from '../components/PositionDetail.jsx';
 import { buildProductSourceQuery } from '../utils/vlScope.js';
+import { optionPositionTitle } from '../utils/optionDisplay.js';
+import { formatMfiValue } from '../utils/mfi.js';
 
 function formatPrice(value) {
   if (value === null || value === undefined || value === '') return '-';
@@ -95,54 +97,41 @@ function InfoRow({ label, value, valueColor }) {
 function VlPositionDetails({ item, availableAmount, readOnly, cartAdding, wpzLink, onAction, onEmployeeClick, t }) {
   const quantity = (amount) => amount == null ? null : `${Number(amount).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${item.unit || 'kg'}`;
   const hasReservation = Number(item.reserved) > 0;
-  return <>
+  return (
     <Card>
       <CardContent>
-        <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{item.article || item.beNumber}</Typography>
-        <Typography variant="h6" sx={{ my: 1 }}>{t('product_price')} {formatPrice(item.acquisitionPrice)}</Typography>
-        <PositionDetailRow label={t('vl_mandant_label')} value={item.sourceMandantName} />
+        <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{optionPositionTitle({
+          articleName: item.article || item.beNumber,
+          mfi: item.mfiMeasured ?? item.mfi,
+          mfiTestCondition: item.mfiTestMethod,
+        })}</Typography>
+        <Typography variant="h6" sx={{ my: 1 }}>{formatPrice(item.acquisitionPrice)}</Typography>
         <PositionDetailRow label={t('product_be_number')} value={item.beNumber} />
         <PositionDetailRow label={t('product_category')} value={item.category} />
-        <PositionDetailRow label={t('product_vl_remark')} value={item.about} />
-        {!readOnly && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
-          <Button variant="contained" startIcon={<ShoppingCartIcon />}
-            onClick={() => onAction('cart')} disabled={cartAdding || !(availableAmount > 0)}>
-            {t('cart_add')}
-          </Button>
-          <Button variant="outlined" onClick={() => onAction('reserve')}>{t('product_reserve_submit')}</Button>
-        </Box>}
-      </CardContent>
-    </Card>
-    <Card>
-      <CardContent>
-        <Typography variant="subtitle1" fontWeight={600}>{t('vl_stock_details')}</Typography>
-        <PositionDetailRow label={t('product_available_now')} value={quantity(availableAmount)} />
-        <PositionDetailRow label={t('product_amount')} value={quantity(item.amount)} />
         <PositionDetailRow label={t('product_warehouse')} value={item.warehouse} />
         <PositionDetailRow label={t('product_description')} value={item.description} />
-      </CardContent>
-    </Card>
-    <Card>
-      <CardContent>
-        <Typography variant="subtitle1" fontWeight={600}>{t('vl_stock_quality')}</Typography>
-        <PositionDetailRow label={t('product_mfi')} value={item.mfi} />
-        <PositionDetailRow label={t('product_mfi_measured')} value={item.mfiMeasured} />
+        <PositionDetailRow label={t('product_amount')} value={quantity(item.amount)} />
+        <PositionDetailRow label={t('product_mfi')} value={formatMfiValue(item.mfi)} />
+        <PositionDetailRow label={t('product_mfi_measured')} value={formatMfiValue(item.mfiMeasured)} />
         <PositionDetailRow label={t('product_mfi_method')} value={item.mfiTestMethod} />
         <PositionDetailRow label={t('wpz_label')} value={wpzLink} />
-      </CardContent>
-    </Card>
-    {(hasReservation || item.tempPlannedBy?.length > 0) && <Card>
-      <CardContent>
-        <Typography variant="subtitle1" fontWeight={600}>{t('vl_reservation_details')}</Typography>
+        <PositionDetailRow label={t('product_vl_remark')} value={item.about} />
         {hasReservation && <>
           <PositionDetailRow label={t('product_reserved')} value={quantity(item.reserved)} />
           <PositionDetailRow label={t('product_reserved_by')} value={item.reservedBy} />
           <PositionDetailRow label={t('product_reserved_until')} value={formatDateDe(item.reservedUntil)} />
         </>}
         <TempPlanningHint item={item} onEmployeeClick={onEmployeeClick} t={t} />
+        {!readOnly && <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
+          <Button variant="outlined" onClick={() => onAction('reserve')}>{t('product_reserve_submit')}</Button>
+          <Button variant="contained"
+            onClick={() => onAction('cart')} disabled={cartAdding || !(availableAmount > 0)}>
+            {t('cart_add')}
+          </Button>
+        </Box>}
       </CardContent>
-    </Card>}
-  </>;
+    </Card>
+  );
 }
 
 export default function ProductDetail({ modal = false, redesigned = false }) {
