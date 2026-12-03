@@ -13,6 +13,7 @@ async function synchronizeReservations(
   oldPositions,
   positions,
   owner = req.userIdentity.shortCode,
+  { keepChangedReservations = false } = {},
 ) {
   if (![...oldPositions, ...positions].some((p) => p.reserve)) return;
   await lockTempOrderAvailability(query, req.database.firmaId);
@@ -51,8 +52,10 @@ async function synchronizeReservations(
     if (
       current.version !== old.reservationVersion ||
       String(current.owner).toLowerCase() !== owner.toLowerCase()
-    )
+    ) {
+      if (keepChangedReservations && positions.length === 0) continue;
       conflict();
+    }
     await query(
       `DELETE FROM ${table} WHERE bePR_BEposID=? AND bePR_LagerID=?`,
       [old.beNumber, old.warehouseId],

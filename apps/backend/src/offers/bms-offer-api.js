@@ -120,6 +120,12 @@ function createBmsOfferClient(settings = config.offerApi, transport = requestWit
         method: 'POST', key,
       });
     },
+    async rollback(mandant, number, key) {
+      const preflight = await verifyEnvironment(mandant);
+      return preflight ? { ...preflight, preflight: true } : request(mandant, `/angebote/${encodeURIComponent(number)}`, {
+        method: 'DELETE', key,
+      });
+    },
     pdf: fetchPdf,
   };
 }

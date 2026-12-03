@@ -47,6 +47,25 @@ test('the MAJA request uses catalog values and converts per-unit prices without 
   assert.throws(() => offerRequest({}, {}, new Array(100), 20), { status: 422 });
 });
 
+test('the client sends DELETE with the rollback key only after verifying the MAJA environment', async () => {
+  const calls = [];
+  const client = createBmsOfferClient(settings, async (url, options) => {
+    calls.push({ url, ...options });
+    return { status: options.method === 'GET' ? 404 : 200, environment: 'test',
+      contentType: 'application/json', body: Buffer.from('{}') };
+  });
+  await client.rollback('TES', created.nummer, 'rollback-key');
+  assert.deepEqual(calls.map(call => call.method), ['GET', 'DELETE']);
+  assert.equal(new URL(calls[1].url).pathname, `/api/v1/mandanten/TES/angebote/${created.nummer}`);
+  assert.equal(calls[1].headers['Idempotency-Key'], 'rollback-key');
+
+  const refused = createBmsOfferClient(settings, async (_url, options) => {
+    assert.equal(options.method, 'GET');
+    return { status: 403, contentType: 'application/problem+json', body: Buffer.from('{}') };
+  });
+  assert.equal((await refused.rollback('TES', created.nummer, 'rollback-key')).preflight, true);
+});
+
 test('the client checks the configured environment via GET before POST and uses the documented JSON and PDF paths', async () => {
   const calls = [];
   const client = createBmsOfferClient(settings, async (url, options) => {

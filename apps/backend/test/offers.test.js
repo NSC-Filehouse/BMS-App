@@ -128,6 +128,148 @@ function loadWithMocks(filename, mocks) {
   );
   return module.exports;
 }
+
+function rollbackFixture() {
+  const identity = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
+  const db = { shortName: 'FRU', firmaId: 3 };
+  const request = { userIdentity: identity, database: db };
+  const target = { mandant: 'FRU', baseAddress: 'https://erp.example.invalid', environment: 'produktiv', number: '3-01-26-00004' };
+  const state = {
+    operation: null, submission: { ...target, state: 'done' },
+    offer: { id: 20, status: 2, bmsOfferNumber: target.number, createdBy: 'NSC', positions: [] },
+    mailState: 'pending', events: [],
+    response: { status: 200, data: { nummer: target.number, mandant: 'FRU' } },
+  };
+  async function query(sql, params = []) {
+    assert.equal((sql.match(/\?/g) || []).length, params.length, sql);
+    if (sql.includes("OBJECT_ID(N'BMSApp.OfferErpRollback'")) return { rows: [{ ready: 1 }] };
+    if (sql.startsWith('SELECT TempOfferId AS id,CompanyId')) {
+      assert.deepEqual(Array.from(params), [20]);
+      return { rows: state.operation ? [{ ...state.operation, busy: Boolean(state.operation.lease) }] : [] };
+    }
+    if (sql.startsWith('SELECT State AS state,Mandant')) return { rows: state.submission ? [{ ...state.submission }] : [] };
+    if (sql.startsWith('INSERT INTO [BMSApp].[OfferErpRollback]')) {
+      const [id, companyId, actor, mandant, baseAddress, environment, number, operationKey, originalStatus, originalSubmissionState, lease] = params;
+      state.operation = { id, companyId, actor, mandant, baseAddress, environment, number, operationKey,
+        originalStatus, originalSubmissionState, lease, state: 'pending', uncertain: true };
+    } else if (sql.includes("SET State=N'rollback',LeaseId=NULL")) state.submission.state = 'rollback';
+    else if (sql.includes('SET tag_status=6,tag_modified_at=')) state.offer.status = 6;
+    else if (sql.includes('SET LeaseId=?,LeaseUntil=')) {
+      state.operation.lease = params[0];
+      if (state.operation.state === 'pending') state.operation.uncertain = true;
+    } else if (sql.includes('SET OriginalOfferStatus=')) {
+      const [originalStatus, originalSubmissionState, lease] = params;
+      Object.assign(state.operation, { originalStatus, originalSubmissionState, lease, state: 'pending', uncertain: true });
+    } else if (sql.includes('SET State=?,LastError=?,Uncertain=?')) {
+      const [result, error, uncertain, , lease] = params;
+      assert.equal(state.operation.lease, lease);
+      Object.assign(state.operation, { state: result, error, uncertain, lease: null });
+      return { rows: [{ id: 20 }] };
+    } else if (sql.includes("SET State=? WHERE TempOfferId=? AND State=N'rollback'")) state.submission.state = params[0];
+    else if (sql.includes('SET tag_status=?,tag_modified_at=')) state.offer.status = params[0];
+    else if (sql.includes("SET State=N'erp_deleted',ResponseBody=?")) {
+      assert.equal(state.operation.lease, params[2]);
+      Object.assign(state.operation, { state: 'erp_deleted', receipt: JSON.parse(params[0]), uncertain: false });
+      return { rows: [{ id: 20 }] };
+    } else if (sql.startsWith('DELETE FROM [BMSApp].[tbl_Temp_Ang_Position]')) state.events.push('delete positions');
+    else if (sql.startsWith('DELETE FROM [BMSApp].[tbl_Temp_Angebot]')) {
+      state.events.push('delete offer');
+      state.offer = null;
+      state.submission = null;
+    } else if (sql.includes("SET State=N'done',LeaseId=NULL")) Object.assign(state.operation, { state: 'done', lease: null, error: null });
+    else assert.fail(`Unexpected SQL: ${sql}`);
+    return { rows: [] };
+  }
+  const { rollbackOffer, offerRollbackControl } = loadWithMocks(path.resolve(__dirname, '../src/offers/erp-rollback.js'), {
+    '../config': { sql: {}, offerApi: { baseAddress: target.baseAddress, environment: target.environment } },
+    '../logger': { error() {} },
+    '../db/access': { withSqlTransaction: async (_database, work) => work({ query }) },
+    '../db/option-offer-outbox': {
+      offerMailSchemaReady: async () => true,
+      assertOfferMailIdle: async () => {
+        if (state.mailState === 'sending') throw Object.assign(new Error('Mail already sending'), { status: 409 });
+      },
+      discardOfferMailAfterRollback: async () => {
+        assert.equal(state.operation.state, 'erp_deleted');
+        if (state.failCleanup) throw new Error('Temporary cleanup failure');
+        state.mailState = null;
+        state.events.push('delete outbox');
+      },
+    },
+    './storage': { ...require('../src/offers/storage'), read: async (_query, id, companyId, actor) =>
+      id === state.offer?.id && companyId === db.firmaId && state.offer.createdBy === actor ? { ...state.offer } : null },
+    './order-conversion': { assertOfferPositionsEditable: async () => {} },
+    './reservations': { synchronizeReservations: async () => state.events.push('release reservations') },
+    './bms-offer-api': {
+      canSubmitBmsOffer: mandant => mandant === 'FRU',
+      createBmsOfferClient: () => ({ rollback: async (mandant, number, key) => {
+        assert.equal(state.offer.status, 6);
+        assert.equal(state.submission.state, 'rollback');
+        assert.equal(state.operation.state, 'pending');
+        assert.equal(state.mailState, 'pending');
+        state.events.push([mandant, number, key]);
+        if (state.response instanceof Error) throw state.response;
+        return state.response;
+      } }),
+    },
+  });
+  return { state, request, query, control: offerRollbackControl, rollback: (req = request) => rollbackOffer(req, 20, () => {}) };
+}
+
+test('only AKI and NSC can roll back their own API offers after an active mail send is finished', async () => {
+  const { state, request, rollback, query, control } = rollbackFixture();
+  const aki = { ...request, userIdentity: { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true } };
+  const mfr = { ...request, userIdentity: { shortCode: 'MFR', personNumber: 130, userId: 'm.frank', active: true } };
+  await assert.rejects(rollback(aki), { status: 404 });
+  await assert.rejects(rollback(mfr), { status: 403 });
+  const offer = { ...state.offer, generated: true, erpSubmission: { state: 'done' } };
+  assert.equal((await control(query, request, offer)).canDelete, true);
+  assert.equal(await control(query, aki, offer), null);
+  state.mailState = 'sending';
+  await assert.rejects(rollback(), { status: 409 });
+  assert.equal(state.operation, null);
+  assert.equal(state.offer.status, 2);
+  assert.deepEqual(state.events, []);
+});
+
+test('ERP refusal preserves the offer and resumes PDF/mail, but an uncertain result keeps both paused', async () => {
+  const { state, rollback } = rollbackFixture();
+  state.response = { status: 409, data: { code: 'AKTIVITAET.GEAENDERT', hindernisse: [{ nachricht: 'Aktivität gelesen' }] } };
+  await assert.rejects(rollback(), { status: 409, message: 'AKTIVITAET.GEAENDERT · Aktivität gelesen' });
+  assert.equal(state.operation.state, 'refused');
+  assert.equal(state.offer.status, 2);
+  assert.equal(state.submission.state, 'done');
+  state.response = new Error('MAJA timeout');
+  await assert.rejects(rollback(), { status: 502 });
+  assert.equal(state.offer.status, 6);
+  assert.equal(state.submission.state, 'rollback');
+  assert.equal(state.operation.lease, null);
+  state.response = { status: 404, data: { code: 'ANGEBOT.NICHT_GEFUNDEN' } };
+  await assert.rejects(rollback(), { status: 502 });
+  assert.equal(state.offer.status, 6);
+  state.response = { status: 200, data: { nummer: '3-01-26-00004' } };
+  await rollback();
+  assert.equal(new Set(state.events.filter(Array.isArray).map(([, , key]) => key)).size, 1);
+  assert.equal(state.operation.state, 'done');
+});
+
+test('confirmed ERP rollback can finish local cleanup without issuing another DELETE', async () => {
+  const { state, rollback } = rollbackFixture();
+  state.failCleanup = true;
+  await assert.rejects(rollback(), { status: 503 });
+  assert.equal(state.operation.state, 'erp_deleted');
+  assert.equal(state.offer.status, 6);
+  assert.equal(state.mailState, 'pending');
+  state.failCleanup = false;
+  await rollback();
+  await rollback();
+  const [erpCall, ...local] = state.events;
+  assert.deepEqual(erpCall.slice(0, 2), ['FRU', '3-01-26-00004']);
+  assert.deepEqual(local, ['delete outbox', 'release reservations', 'delete positions', 'delete offer']);
+  assert.equal(state.operation.state, 'done');
+  assert.equal(state.offer, null);
+});
+
 async function fixture(t) {
   const state = { headers: [], positions: [], calls: [], transactionCount: 0, schemaReady: false, stock: [],
     drafts: [], mail: [], erpStates: new Map(), erpJobs: new Map(), erpCalls: [], recipientEmail: 'kunde@example.invalid' };

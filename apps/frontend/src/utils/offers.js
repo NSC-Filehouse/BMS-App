@@ -14,6 +14,7 @@ const offerStatusLabelKeys = {
 export const offerStatus = (status, t, { bmsOfferNumber, erpState } = {}) => {
   const statusNumber = Number(status);
   if (statusNumber === OFFER_API_PENDING_STATUS && bmsOfferNumber) {
+    if (erpState === 'rollback') return t('offer_erp_rollback_pending');
     return t(erpState === 'blocked' ? 'offer_erp_pdf_blocked_status' : 'offer_erp_pdf_pending_status');
   }
   const key = offerStatusLabelKeys[statusNumber];

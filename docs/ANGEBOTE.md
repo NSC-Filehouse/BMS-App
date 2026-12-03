@@ -150,6 +150,21 @@ Dokumentenschritt fortgesetzt werden.
 `BMS_OFFER_API_ENABLED=true` aktiviert den Angebotsversand. Ein bereits eingereihter Vorgang bleibt
 an seine konfigurierte Adresse und Betriebsart gebunden.
 
+### MAJA-Angebote zurückbauen
+
+AKI und NSC können eigene Angebote mit bestätigter MAJA-Anlage im Angebotsdetail löschen.
+Der Rückbau gilt auch für Angebote aus VL und Optionen. Die App hält weitere PDF- und
+Mailversuche an und ruft `DELETE …/angebote/{nummer}` mit einem dauerhaft gespeicherten
+Idempotency-Key auf. Nach MAJAs Bestätigung entfernt die App das Angebot und seinen
+Versandvorgang. Bereits zugestellte Testmails bleiben im Postfach des Erstellers.
+Bei einer Ablehnung zeigt das Angebotsdetail den Grund. Bei einem unklaren Ergebnis
+setzt **Rückbau fortsetzen** denselben Vorgang fort.
+
+Bestehende Installationen benötigen
+[`offer-erp-rollback.sql`](../apps/backend/sql/upgrades/offer-erp-rollback.sql).
+Die Neuinstallation enthält das Schema. In MAJA braucht der App-Zugang das Recht
+`angebote_zurueckbauen` sowie im Produktivmodus den freigegebenen Schreibweg für den Mandanten.
+
 ## Prüfungen
 
 Backend-/Frontend-Tests prüfen Preisberechnung, Kontakt-Rangfolge, Kundenwechsel,

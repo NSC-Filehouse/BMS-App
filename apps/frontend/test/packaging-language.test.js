@@ -89,7 +89,7 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     '../utils/purchaseOrderAttachments.js': purchaseOrderAttachments,
     '../utils/optionPurchaseNavigation.js': { optionPurchaseReturnTo: () => ({ pathname: '/test' }) },
     '../utils/navigation.js': { createReturnTo: () => ({}), navigateToReturn: navigate },
-    '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc' }) },
+    '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc', features: {} }) },
   };
   async function loadModule(path) {
     const module = { exports: {} };
@@ -673,6 +673,24 @@ test('the offers list retries a missing PDF, falls back to details and opens a r
   assert.equal(prevented, 4);
   assert.deepEqual(pdfRequests, [...retry, ...retry, ['GET', '/temp-offers/1032/pdf']]);
   assert.equal(view.find(node => node.type === 'LazyPdfDialog').props.offer.id, 1032);
+});
+
+test('the offer detail sends ERP deletion only after confirming the BMS number', async () => {
+  const deletes = [];
+  const view = await mount('../src/pages/TempOfferDetail.jsx', {}, async (path, _lang, options) => {
+    if (path === '/temp-offers/1031') return { data: { id: 1031, version: '0x0000000000000001', status: 2,
+      bmsOfferNumber: '3-01-26-00004', positions: [], generated: true, erpRollback: { canDelete: true } } };
+    assert.equal(path, '/temp-offers/1031/erp-rollback');
+    deletes.push({ method: options.method, body: JSON.parse(options.body) });
+    return { data: { deleted: true } };
+  }, { id: '1031' });
+  await view.flush();
+  view.find(node => node.type === 'Button' && node.props.children.includes('Löschen')).props.onClick();
+  await view.flush();
+  assert.match(view.text(), /Angebot 3-01-26-00004 wird in BMS zurückgebaut/);
+  assert.deepEqual(deletes, []);
+  await view.find(node => node.type === 'Button' && node.props.children.includes('Bestätigen')).props.onClick();
+  assert.deepEqual(deletes, [{ method: 'DELETE', body: { version: '0x0000000000000001' } }]);
 });
 
 test('recorded offers sort with article buyers and remain visible under the sales filter', async () => {

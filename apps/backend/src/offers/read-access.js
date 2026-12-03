@@ -8,7 +8,11 @@ const offerReadAccess = [
 
 function canViewAllOffers({ userIdentity }) {
   return hasExecutiveAccess(userIdentity) || hasDelegatedAkiReadAccess(userIdentity)
-    || offerReadAccess.some(account => matchesActiveIdentity(userIdentity, account));
+    || canRollbackOwnOffer(userIdentity);
 }
 
-module.exports = { canViewAllOffers };
+function canRollbackOwnOffer(identity) {
+  return offerReadAccess.some(account => matchesActiveIdentity(identity, account));
+}
+
+module.exports = { canViewAllOffers, canRollbackOwnOffer };

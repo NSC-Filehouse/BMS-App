@@ -63,6 +63,7 @@ export default function TempOfferDetail() {
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [action, setAction] = React.useState('');
   const erp = offer?.erpSubmission;
+  const rollback = offer?.erpRollback;
   const waiting = erp?.state !== 'blocked' && (
     [1, OFFER_API_PENDING_STATUS].includes(offer?.status) || ['pending', 'sending', 'submitted'].includes(offer?.mailStatus)
   );
@@ -108,15 +109,16 @@ export default function TempOfferDetail() {
     setError('');
     try {
       const suffix = action === 'delete' ? '' : `/${action}`;
+      const deleting = action === 'delete' || action === 'erp-rollback';
       const result = await apiRequest(
         `/temp-offers/${id}${suffix}`,
         {
-          method: action === 'delete' ? 'DELETE' : 'POST',
+          method: deleting ? 'DELETE' : 'POST',
           body: JSON.stringify({ version: offer.version }),
         },
       );
       setAction('');
-      if (action === 'delete')
+      if (deleting)
         navigateToReturn(navigate, state.returnTo, '/temp-offers');
       else if (action === 'not-interested')
         setOffer((current) => ({ ...current, ...result.data, canMarkNotInterested: false }));
@@ -213,6 +215,11 @@ export default function TempOfferDetail() {
               value={offerStatus(offer.status, t, { bmsOfferNumber: offer.bmsOfferNumber, erpState: erp?.state })}
             />
             {erp?.state === 'document' && <Alert severity="info" sx={{ my: 1 }}>{t('offer_erp_pdf_pending')}</Alert>}
+            {(erp?.state === 'rollback' || rollback?.error) && rollback?.error !== error && (
+              <Alert severity={rollback?.error ? 'warning' : 'info'} sx={{ my: 1 }}>
+                {rollback?.error || t('offer_erp_rollback_pending')}
+              </Alert>
+            )}
             {erp?.state === 'blocked' && (
               <Alert severity="error" sx={{ my: 1 }} action={!offer.readOnly && (
                 <Button color="inherit" disabled={busy} onClick={retryBms}>{t('offer_erp_retry')}</Button>
@@ -338,6 +345,11 @@ export default function TempOfferDetail() {
                   {t('temp_order_send_to_bms')}
                 </Button>
               )}
+              {rollback?.canDelete && (
+                <Button variant="outlined" color="error" disabled={busy} onClick={() => setAction('erp-rollback')}>
+                  {['pending', 'erp_deleted'].includes(rollback.state) ? t('offer_erp_rollback_retry') : t('delete_label')}
+                </Button>
+              )}
               {editable && !offer.generated && (
                 <Button
                   variant="outlined"
@@ -410,6 +422,7 @@ export default function TempOfferDetail() {
         {action === 'delete' && <DialogContent>
           {en ? 'The draft and its own reservations will be deleted.' : 'Der Entwurf und seine eigenen Reservierungen werden gelöscht.'}
         </DialogContent>}
+        {action === 'erp-rollback' && <DialogContent>{t('offer_erp_rollback_confirm', { number: offer.bmsOfferNumber })}</DialogContent>}
         <DialogActions>
           <Button disabled={busy} onClick={() => setAction('')}>
             {t('back_label')}

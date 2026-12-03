@@ -347,7 +347,7 @@ export default function TempOffersList() {
                           sx={{ overflowWrap: 'anywhere', textDecoration: 'underline' }}
                           onClick={(event) => {
                             event.stopPropagation();
-                            const retryMissingPdf = o.status === OFFER_API_PENDING_STATUS;
+                            const retryMissingPdf = o.status === OFFER_API_PENDING_STATUS && o.erpState !== 'rollback';
                             if (retryMissingPdf || [2, 4, 5].includes(o.status)) {
                               void openOffer(event, o.id, { retryMissingPdf });
                             }

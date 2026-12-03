@@ -38,6 +38,7 @@ const {
   read,
 } = require('../offers/storage');
 const { canViewAllOffers } = require('../offers/read-access');
+const { offerRollbackControl, rollbackOffer } = require('../offers/erp-rollback');
 const { synchronizeReservations } = require('../offers/reservations');
 const { pilotFeaturesForIdentity, canReadProcurement } = require('../pilot-features');
 const { procurementSchemaReady, loadOrderProcurement } = require('../db/linked-procurement');
@@ -427,6 +428,7 @@ router.get(
       }));
     }
     row.canMarkNotInterested = !row.readOnly && ownOffer && !row.orders?.length && notInterestedSourceStatuses.includes(row.status);
+    row.erpRollback = await offerRollbackControl(query, req, row);
     sendEnvelope(res, { data: row });
   }),
 );
@@ -724,6 +726,14 @@ router.post(
       }
     });
     sendEnvelope(res, { data: { queued: true } });
+  }),
+);
+router.delete(
+  '/temp-offers/:id/erp-rollback',
+  ...gate,
+  asyncHandler(async (req, res) => {
+    await rollbackOffer(req, offerId(req), offer => requireVersion(offer, req.body?.version));
+    sendEnvelope(res, { data: { deleted: true } });
   }),
 );
 router.delete(

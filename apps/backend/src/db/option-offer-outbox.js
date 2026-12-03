@@ -30,8 +30,8 @@ const readySql = `
 `;
 const readyParams = [H, H];
 
-async function offerMailSchemaReady() {
-  const [row] = await run(readySql, readyParams);
+async function offerMailSchemaReady(query) {
+  const [row] = query ? (await query(readySql, readyParams)).rows : await run(readySql, readyParams);
   return Number(row?.ready) === 1;
 }
 
@@ -106,6 +106,20 @@ async function discardManualOfferMail(query, id) {
   assertOfferMailReplaceable(existing, { kind: 'app', customerName: 'den Kunden' });
   await query(`DELETE FROM ${documents} WHERE OptionOfferMailId=?`, [existing.id]);
   await query(`DELETE FROM ${outbox} WHERE Id=?`, [existing.id]);
+}
+
+async function assertOfferMailIdle(query, id) {
+  if (!await offerMailSchemaReady(query)) return;
+  const { rows } = await query(`SELECT Status AS status FROM ${outbox} WITH (UPDLOCK,HOLDLOCK) WHERE TempOfferId=?`, [id]);
+  if (rows.some(row => row.status === 'sending')) {
+    throw createHttpError(409, 'Die Angebotsmail wird gerade verarbeitet. Bitte erneut versuchen.', { code: 'OFFER_MAIL_SENDING' });
+  }
+}
+
+async function discardOfferMailAfterRollback(query, id) {
+  if (!await offerMailSchemaReady(query)) return;
+  await query(`DELETE FROM ${documents} WHERE OptionOfferMailId IN (SELECT Id FROM ${outbox} WHERE TempOfferId=?)`, [id]);
+  await query(`DELETE FROM ${outbox} WHERE TempOfferId=?`, [id]);
 }
 
 async function queueOptionOffers(database, offers) {
@@ -305,5 +319,6 @@ const readyPdfSql = `h.tag_status=2 AND ${storedPdfSql}`;
 
 module.exports = {
   offerMailSendEnabled, stockOfferMailEnabled, queueOptionOffers, queueManualOffer, discardManualOfferMail,
+  assertOfferMailIdle, discardOfferMailAfterRollback,
   startOptionOfferMailWorker, classifyServiceStatus, deliverOffer, claimOffer, storedPdfSql, readyPdfSql, offerMailSchemaReady,
 };
