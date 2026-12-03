@@ -47,15 +47,21 @@ function requestWithCurl(url, { method, headers, body, timeoutSec, negotiate }) 
 }
 
 function usesBmsOfferApi(mandant, settings = config.offerApi) {
-  return settings.enabled && settings.mandants.includes(String(mandant ?? '').toUpperCase());
+  return settings.enabled && (settings.mandants.includes('*')
+    || settings.mandants.includes(String(mandant ?? '').toUpperCase()));
+}
+
+function offerApiConfigured(settings = config.offerApi) {
+  const root = URL.canParse(settings.baseAddress) ? new URL(settings.baseAddress) : null;
+  return Boolean(settings.enabled && settings.mandants.some(value => value === '*' || /^[A-Z0-9]{2,12}$/.test(value))
+    && root?.protocol === 'https:' && root.pathname === '/' && !root.username && !root.password
+    && !root.search && !root.hash && settings.baseAddress.length <= 300 && settings.apiKey && !/[\r\n]/.test(settings.apiKey)
+    && ['test', 'produktiv'].includes(settings.environment));
 }
 
 function canSubmitBmsOffer(mandant, settings = config.offerApi) {
   const shortName = String(mandant ?? '').toUpperCase();
-  const root = URL.canParse(settings.baseAddress) ? new URL(settings.baseAddress) : null;
-  return Boolean(usesBmsOfferApi(shortName, settings) && root?.protocol === 'https:' && root.pathname === '/' && !root.username && !root.password
-    && !root.search && !root.hash && settings.baseAddress.length <= 300 && settings.apiKey && !/[\r\n]/.test(settings.apiKey)
-    && ['test', 'produktiv'].includes(settings.environment) && /^[A-Z0-9]{2,12}$/.test(shortName));
+  return usesBmsOfferApi(shortName, settings) && /^[A-Z0-9]{2,12}$/.test(shortName) && offerApiConfigured(settings);
 }
 
 function assertBmsOfferAvailable(mandant, settings = config.offerApi) {
@@ -148,4 +154,4 @@ function offerRequest(offer, header, positions, id) {
   };
 }
 
-module.exports = { assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, createBmsOfferClient, offerRequest };
+module.exports = { assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, offerApiConfigured, createBmsOfferClient, offerRequest };

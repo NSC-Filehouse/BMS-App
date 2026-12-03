@@ -4,7 +4,9 @@ const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('../db/access');
 const { createHttpError } = require('../utils');
 const { H, P } = require('./storage');
-const { assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, createBmsOfferClient, offerRequest } = require('./bms-offer-api');
+const {
+  assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, offerApiConfigured, createBmsOfferClient, offerRequest,
+} = require('./bms-offer-api');
 
 const submissions = '[BMSApp].[OfferErpSubmission]';
 const apiPendingStatus = 6;
@@ -76,7 +78,7 @@ async function claimSubmission() {
       JOIN ${H} h ON h.tag_id=s.TempOfferId
       WHERE s.State IN (N'pending',N'document') AND s.RetryAt<=SYSUTCDATETIME()
        AND h.tag_status=${apiPendingStatus} AND s.ApiBaseAddress=? AND s.Environment=?
-       AND s.Mandant IN (SELECT value FROM OPENJSON(?))
+       AND EXISTS (SELECT 1 FROM OPENJSON(?) WHERE [value] IN (N'*',s.Mandant))
       ORDER BY s.RetryAt,s.TempOfferId
     )
     UPDATE s SET LeaseId=?,AttemptCount=AttemptCount+1,RetryAt=DATEADD(MINUTE,12,SYSUTCDATETIME())
@@ -232,7 +234,7 @@ async function processSubmission(job, client, database) {
 }
 
 function startOfferErpWorker() {
-  if (!config.offerApi.enabled || !config.offerApi.mandants.some(mandant => canSubmitBmsOffer(mandant))) return;
+  if (!offerApiConfigured()) return;
   const client = createBmsOfferClient();
   const database = { run, transaction: work => withSqlTransaction(config.sql.database, ({ query }) => work(query)) };
   let busy = false;

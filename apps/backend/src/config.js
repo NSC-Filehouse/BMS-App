@@ -79,7 +79,7 @@ const config = {
     baseAddress: String(process.env.BMS_OFFER_API_BASE_ADDRESS || '').trim(),
     apiKey: String(process.env.BMS_OFFER_API_KEY || '').trim(),
     environment: String(process.env.BMS_OFFER_API_ENVIRONMENT || 'test').trim().toLowerCase(),
-    mandants: String(process.env.BMS_OFFER_API_MANDANTS || 'TES').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
+    mandants: String(process.env.BMS_OFFER_API_MANDANTS || '*').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
     negotiate: toBool(process.env.BMS_OFFER_API_WINDOWS_AUTH, process.platform === 'win32'),
     timeoutSec: Math.min(120, Math.max(5, toInt(process.env.BMS_OFFER_API_TIMEOUT_SEC, 30))),
   },

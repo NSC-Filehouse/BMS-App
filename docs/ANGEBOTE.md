@@ -137,8 +137,11 @@ Für bestehende Installationen wird
 in der zentralen App-Datenbank ausgeführt. Die Neuinstallation enthält dieselbe
 Warteschlange bereits. Danach werden `BMS_OFFER_API_BASE_ADDRESS`,
 `BMS_OFFER_API_KEY`, `BMS_OFFER_API_ENVIRONMENT` und
-`BMS_OFFER_API_MANDANTS` konfiguriert. Für den ersten Test gilt der Mandant
-`TES` und die bestätigte Betriebsart des Testdienstes. Bei Windows-Anmeldung
+`BMS_OFFER_API_MANDANTS` konfiguriert. Die Standardeinstellung `*` verwendet
+die API in allen Mandanten, für die der Benutzer bereits Angebotsrechte in
+der App hat. MAJA prüft weiterhin die Rechte des API-Schlüssels pro Mandant.
+Für einen gezielten Test kann der Versand mit `BMS_OFFER_API_MANDANTS=TES`
+auf den Testmandanten begrenzt werden. Bei Windows-Anmeldung
 nutzt der Dienst `curl.exe` mit SSPI unter seiner eigenen Identität. Vor dem
 ersten Schreibaufruf prüft er die MAJA-Betriebsart und das PDF-Abrufrecht
 über Leseaufrufe.

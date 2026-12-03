@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createBmsOfferClient, offerRequest, usesBmsOfferApi } = require('../src/offers/bms-offer-api');
+const { canSubmitBmsOffer, createBmsOfferClient, offerApiConfigured, offerRequest, usesBmsOfferApi } = require('../src/offers/bms-offer-api');
 const { processSubmission } = require('../src/offers/erp-submission');
 
 const request = {
@@ -90,6 +90,30 @@ test('a different MAJA environment or a mandant outside the rollout cannot trigg
   assert.equal(usesBmsOfferApi('tes', settings), true);
   assert.equal(usesBmsOfferApi('FRU', settings), false);
   assert.equal(usesBmsOfferApi('TES', { ...settings, enabled: false }), false);
+});
+
+test('all-mandant mode uses the selected mandant and still requires a valid API configuration', async () => {
+  const all = { ...settings, mandants: ['*'] };
+  assert.equal(offerApiConfigured(all), true);
+  assert.equal(canSubmitBmsOffer('FRU', all), true);
+  assert.equal(canSubmitBmsOffer('PLA', all), true);
+  assert.equal(canSubmitBmsOffer('*', all), false);
+  assert.equal(canSubmitBmsOffer('FRU', { ...all, apiKey: '' }), false);
+  assert.equal(offerApiConfigured({ ...settings, mandants: [] }), false);
+
+  const calls = [];
+  const client = createBmsOfferClient(all, async (url, { method }) => {
+    calls.push({ url, method });
+    return {
+      status: method === 'POST' ? 201 : 404, contentType: 'application/json',
+      environment: 'test', body: Buffer.from('{}'),
+    };
+  });
+  await client.create('FRU', job.request, job.createKey);
+  await client.create('PLA', job.request, job.createKey);
+  assert.deepEqual(calls.filter(call => call.method === 'POST').map(call => new URL(call.url).pathname), [
+    '/api/v1/mandanten/FRU/angebote', '/api/v1/mandanten/PLA/angebote',
+  ]);
 });
 
 test('a 201 stores the ERP number and sums before the separate PDF stage', async () => {
