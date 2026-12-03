@@ -70,12 +70,24 @@ function totals(positions, discountPercent, vatPercent) {
     totalAmount: amount(subtotal + vat),
   };
 }
+function setOfferAmounts(header, positions) {
+  const { lineTotals, netAmount, discountAmount, subtotal } = totals(positions, 0, 0);
+  Object.assign(header, { netAmount, discountPercent: 0, discountAmount, subtotal });
+  positions.forEach((position, index) => {
+    position.total = lineTotals[index];
+  });
+}
+
+function offerDate() {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format();
+}
+
 function normalize(body = {}) {
   const header = {
     customerId: text(body.customerId, 10),
     contactId: body.contactId ? number(body.contactId, 0, 2147483647) : null,
     contact: text(body.contact, 50),
-    customerReference: text(body.customerReference, 20),
+    customerReference: text(body.customerReference, 50),
     paymentId: body.paymentId ? number(body.paymentId, 0, 2147483647) : null,
     paymentText: text(body.paymentText, 1000),
     specialPaymentCondition: body.specialPaymentCondition === true,
@@ -154,11 +166,7 @@ function normalize(body = {}) {
       invalid('Bitte eine WPZ-Anweisung angeben.');
     return position;
   });
-  const calculated = totals(positions, 0, 0);
-  positions.forEach((p, i) => {
-    p.total = calculated.lineTotals[i];
-  });
-  delete calculated.lineTotals;
+  setOfferAmounts(header, positions);
   return { header, positions };
 }
-module.exports = { normalize, totals, text, date, uuid };
+module.exports = { normalize, totals, setOfferAmounts, offerDate, text, date, uuid };

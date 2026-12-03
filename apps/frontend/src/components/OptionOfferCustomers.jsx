@@ -175,6 +175,8 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
   const { t } = useI18n();
   const titleId = React.useId();
   const [incoterms, setIncoterms] = React.useState([]);
+  const [packagingTypes, setPackagingTypes] = React.useState([]);
+  const [selectedPackagingId, setSelectedPackagingId] = React.useState(null);
   const [pickupLocations, setPickupLocations] = React.useState(null);
   const [error, setError] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -182,6 +184,10 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
   const costPrice = !position.priceNeedsReview && Number.isFinite(position.pricePerTonne) ? position.pricePerTonne : null;
   const maxQuantity = stock && Number.isFinite(position.remainingKg) ? position.remainingKg : null;
   const defaultTerm = findOptionOfferIncoterm(incoterms) || findDefaultIncoterm(incoterms);
+  const sourcePackaging = String(position.positionPackaging || '').trim().toLowerCase();
+  const defaultPackaging = packagingTypes.find(type => type.id === Number(position.packagingTypeId))
+    || packagingTypes.find(type => type.aliases.some(alias => alias.toLowerCase() === sourcePackaging));
+  const packagingId = selectedPackagingId ?? defaultPackaging?.id ?? '';
   const values = customers.map(customer => offerValues(customer.id, {
     quantityKg: stock && maxQuantity > 0 ? String(Math.min(Number(defaultOfferQuantityKg), maxQuantity)) : undefined,
     ...drafts[customer.id],
@@ -194,8 +200,15 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
 
   React.useEffect(() => {
     const controller = new AbortController();
-    apiRequest('/temp-orders/incoterms', { signal: controller.signal })
-      .then(response => { if (!controller.signal.aborted) setIncoterms(response.data); })
+    Promise.all([
+      apiRequest('/temp-orders/incoterms', { signal: controller.signal }),
+      apiRequest('/temp-orders/packaging-types', { signal: controller.signal }),
+    ])
+      .then(([terms, packaging]) => {
+        if (controller.signal.aborted) return;
+        setIncoterms(terms.data);
+        setPackagingTypes(packaging.data);
+      })
       .catch(cause => { if (!controller.signal.aborted) setError(cause.message || t('loading_error')); });
     return () => controller.abort();
   }, [t]);
@@ -217,7 +230,9 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
     setBusy(true);
     setError('');
     try {
-      const response = await apiRequest(`${endpoint}/send${query}`, { method: 'POST', body: JSON.stringify({ customers: values }) });
+      const response = await apiRequest(`${endpoint}/send${query}`, {
+        method: 'POST', body: JSON.stringify({ packagingId, customers: values }),
+      });
       onQueued(response.data.customers);
       onClose();
     } catch (cause) {
@@ -232,6 +247,12 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
     <DialogContent dividers>
       <Stack spacing={2} divider={<Divider />}>
         {error && <Alert severity="error">{error}</Alert>}
+        <TextField select size="small" fullWidth required label={t('packaging_type_label')} value={packagingId}
+          InputLabelProps={{ shrink: true }} disabled={!packagingTypes.length || busy}
+          onChange={event => setSelectedPackagingId(event.target.value)}>
+          <MenuItem value="" disabled>{t('packaging_type_select')}</MenuItem>
+          {packagingTypes.map(type => <MenuItem key={type.id} value={type.id}>{type.text}</MenuItem>)}
+        </TextField>
         {customers.map((customer, index) => (
           <OfferCustomerFields key={customer.id} customer={customer} draft={drafts[customer.id] ?? emptyDraft}
             values={values[index]} incoterms={incoterms} loadingLocation={loadingLocation} updateDraft={updateDraft}
@@ -243,7 +264,7 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
     </DialogContent>
     <DialogActions>
       <Button onClick={onClose} disabled={busy}>{t('close_label')}</Button>
-      <Button variant="contained" onClick={send} disabled={!sendEnabled || busy || !values.every(row => isValidOffer(row, maxQuantity))}>
+      <Button variant="contained" onClick={send} disabled={!sendEnabled || busy || !packagingId || !values.every(row => isValidOffer(row, maxQuantity))}>
         {t('option_offer_send')}
       </Button>
     </DialogActions>

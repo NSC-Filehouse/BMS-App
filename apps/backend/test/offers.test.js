@@ -284,6 +284,7 @@ async function fixture(t) {
     '../options/customer-offers': {
       loadOfferContacts: async (_database, [customerId]) => [{
         customerId, id: 71, name: 'Testkontakt', email: state.recipientEmail, language: 'de',
+          department: 'Einkauf',
       }],
     },
   });
@@ -335,7 +336,7 @@ async function fixture(t) {
           sql.includes('agA_Artikelindex AS')
             ? [{ articleIndex: 'A', article: 'Artikel Ä' }]
             : sql.includes('dbo.tblKun_Ansprech')
-              ? [{ name: 'Testkontakt' }]
+              ? [{ name: 'Testkontakt', department: 'Einkauf', language: 'de' }]
               : sql.includes('SELECT agA_Artikelindex')
               ? [{ agA_Artikelindex: 'A' }]
               : [],
@@ -360,19 +361,22 @@ async function fixture(t) {
       },
       '../offers/terms': {
         loadOfferOptions: async () => ({
-          payments: [],
+          payments: [{ id: 8, text: '30 Tage netto' }],
           packagingTypes: [{ id: 1, text: 'Sackware' }],
           incoterms: [{ id: 1, text: 'FCA' }, { id: 2, text: 'DAP' }],
         }),
       },
       '../offers/order-conversion': conversion,
+      '../db/delivery-addresses': {
+        loadCustomerDeliveryAddresses: async () => [{ id: 357, text: 'Werkstraße 2' }],
+      },
       '../offers/erp-mail': mail,
       '../db/option-offer-outbox': outbox,
       '../db/customer-access': {
         getCustomerAccessScope: async () => ({ isFullAccess: true }),
         loadVisibleCustomer: async (_db, id) =>
           id === '100'
-            ? { kd_KdNR: '100', kd_Name1: 'Testkunde', kd_Strasse: 'Straße 1' }
+            ? { kd_KdNR: '100', kd_Name1: 'Testkunde', kd_Strasse: 'Straße 1', kd_Zahltext: 8 }
             : null,
       },
     },
@@ -418,7 +422,18 @@ test('manual offers require a loading location only for FCA', async (t) => {
 
 test('manual release enqueues a verified recipient and the detail serves only the completed ERP file', async (t) => {
   const { state, call } = await fixture(t);
-  const { json: { data: offer } } = await call('/temp-offers', 'POST', input());
+  const { json: { data: offer } } = await call('/temp-offers', 'POST', {
+    ...input(), deliveryTermsId: 2, deliveryAddressId: 357,
+  });
+  assert.deepEqual({
+    contactId: offer.contactId, department: offer.department, paymentId: offer.paymentId,
+    deliveryTermsId: offer.deliveryTermsId, packagingId: offer.packagingId, deliveryAddressId: offer.deliveryAddressId,
+    netAmount: offer.netAmount, lineTotal: offer.positions[0].total,
+  }, {
+    contactId: 71, department: 'Einkauf', paymentId: 8,
+    deliveryTermsId: 2, packagingId: 1, deliveryAddressId: 357,
+    netAmount: 45595, lineTotal: 29150,
+  });
   const url = `/temp-offers/${offer.id}`;
   const body = { version: offer.version };
   assert.equal((await call(`${url}/not-interested`, 'POST', body)).status, 409);
@@ -432,6 +447,8 @@ test('manual release enqueues a verified recipient and the detail serves only th
   assert.equal(released.json.data.status, 1);
   assert.equal(released.json.data.mailStatus, 'pending');
   assert.equal(state.drafts[0].recipientEmail, state.recipientEmail);
+  assert.equal(state.drafts[0].contactId, 71);
+  assert.equal(state.drafts[0].incotermId, 2);
   const pdf = Buffer.from('%PDF-1.7\nERP');
   state.headers[0].pdf = pdf;
   assert.equal((await call(`${url}/pdf`)).status, 404);

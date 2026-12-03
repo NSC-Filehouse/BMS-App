@@ -6,6 +6,8 @@ if(!input){console.error('Usage: node generate-schema-installer.cjs --input sche
 const output=argument('--output') || path.resolve(__dirname,'../sql/install_BMSApp.sql');
 const schema=JSON.parse(fs.readFileSync(input,'utf8').replace(/^\uFEFF/,''));
 const addOptionOfferSchema=require('./option-offer-schema.cjs');
+const offerErpSchema=require('./temp-offer-erp-schema.cjs');
+const offerErpNames = new Set(offerErpSchema.columns.map(c => `${c.tableName}.${c.name}`));
 addOptionOfferSchema(schema);
 const missingContact=!schema.tables.some(t=>t.name==='ContactCreationOperation');
 const quote=value=>'['+String(value).replaceAll(']',']]')+']';
@@ -131,11 +133,12 @@ BEGIN TRY
  -- Tables and their primary/unique keys. Foreign keys follow after all tables.
 `;
 for(const table of schema.tables){
- const entries=schema.columns.filter(c=>c.tableName===table.name).map(c=>{
+ const entries=schema.columns.filter(c=>c.tableName===table.name && !offerErpNames.has(`${c.tableName}.${c.name}`)).map(c=>{
   if(c.is_computed)return `    ${quote(c.name)} AS ${c.computedDefinition}${c.is_persisted?' PERSISTED':''}`;
   if(c.is_sparse || c.is_filestream)throw Error('Unexpected special column.');
   return `    ${quote(c.name)} ${type(c)}${c.collation_name?' COLLATE '+c.collation_name:''}${c.is_identity?` IDENTITY(${c.seedValue},${c.incrementValue})${c.identityNotForReplication?' NOT FOR REPLICATION':''}`:''}${c.is_rowguidcol?' ROWGUIDCOL':''} ${c.is_nullable?'NULL':'NOT NULL'}${c.defaultDefinition?` CONSTRAINT ${quote(c.defaultName)} DEFAULT ${c.defaultDefinition}`:''}`;
  });
+ if (table.name === 'tbl_Temp_Angebot') entries.push('    [zz_rowver] [timestamp] NOT NULL');
  for(const index of schema.indexes.filter(i=>i.tableName===table.name && (i.is_primary_key||i.is_unique_constraint))){
   entries.push(`    CONSTRAINT ${quote(index.name)} ${index.is_primary_key?'PRIMARY KEY':'UNIQUE'} ${index.type_desc} (${keyColumns(index)})`);
  }
@@ -168,6 +171,7 @@ for (const column of additionalColumns) {
   sql += ' IF COL_LENGTH(' + table + ',' + name + ') IS NULL\n  ' + execute(ddl) + '\n';
 }
 sql+=addOptionOfferSchema.offerMailUpgrade;
+sql+=offerErpSchema.installColumns();
 sql+=`
  IF OBJECT_ID(N'BMSApp.CK_TempBestPosition_ArticleIndex',N'C') IS NULL
         ALTER TABLE BMSApp.tbl_Temp_Best_Position WITH CHECK ADD CONSTRAINT CK_TempBestPosition_ArticleIndex
@@ -175,7 +179,10 @@ sql+=`
 `;
 // Keep the compatibility manifest inside the one executable SQL file. It
 // contains schema metadata only; no environment names, accounts or row data.
-const expected=[...schema.columns,...(missingContact?contactSchema:[])].map(c=>({table:c.tableName,column:c.name,type:c.typeName,length:c.max_length,precision:c.precision,scale:c.scale,nullable:c.is_nullable,identity:c.is_identity,computed:c.is_computed,collation:c.collation_name}));
+const expected=[...schema.columns,...(missingContact?contactSchema:[])]
+ .filter(c => !offerErpNames.has(`${c.tableName}.${c.name}`))
+ .map(c=>({table:c.tableName,column:c.name,type:c.typeName,length:c.max_length,precision:c.precision,scale:c.scale,nullable:c.is_nullable,identity:c.is_identity,computed:c.is_computed,collation:c.collation_name}));
+expected.push(...offerErpSchema.columns.map(c => c.manifest));
 sql+=`\n -- Fail before adding constraints/indexes to incompatible existing tables.\n DECLARE @expectedColumns NVARCHAR(MAX)=${literal('[\n'+expected.map(row=>JSON.stringify(row)).join(',\n')+'\n]')};\n IF EXISTS (\n  SELECT e.tableName,e.columnName,e.typeName,e.maxLength,e.precisionValue,e.scaleValue,e.nullableValue,e.identityValue,e.computedValue,e.collationName\n  FROM OPENJSON(@expectedColumns) WITH(tableName SYSNAME '$.table',columnName SYSNAME '$.column',typeName SYSNAME '$.type',maxLength SMALLINT '$.length',precisionValue TINYINT '$.precision',scaleValue TINYINT '$.scale',nullableValue BIT '$.nullable',identityValue BIT '$.identity',computedValue BIT '$.computed',collationName NVARCHAR(128) '$.collation')e\n  EXCEPT\n  SELECT t.name,c.name,ty.name,c.max_length,c.precision,c.scale,c.is_nullable,c.is_identity,c.is_computed,c.collation_name\n  FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.columns c ON c.object_id=t.object_id JOIN sys.types ty ON ty.user_type_id=c.user_type_id WHERE s.name=N'BMSApp'\n ) THROW 51001,N'Existing BMSApp columns differ from the installation baseline. Restore or upgrade that installation explicitly; no data was changed.',1;\n\n -- Secondary indexes.\n`;
 const indexes=[...schema.indexes.filter(i=>!i.is_primary_key&&!i.is_unique_constraint),...(missingContact?[{tableName:'ContactCreationOperation',name:'IX_ContactCreationOperation_Scope',type_desc:'NONCLUSTERED',is_unique:false,contact:true}]:[])];
 for(const index of indexes){

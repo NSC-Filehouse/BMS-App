@@ -49,21 +49,33 @@ zu Aufträgen. Entwürfe werden pro Benutzer, Mandant und Vorgang in der
 Browsersitzung wiederherstellbar gehalten; Versionskonflikte verhindern
 unbemerktes Überschreiben.
 
-## Datenmodell und Umstellung am 11.11.2026
+## Datenmodell für die BMS-Übergabe
 
-Das Modell enthält die Auftrags-relevanten Kopf-/Positionsdaten sowie die
-separate Angebotssteuerung. Dokumentensprache, Anfrage-Metadaten, Abteilung,
-Angebotstitel, Gültigkeit, Währungsauswahl, Einleitungs-/Schlusstext,
-Rabatt-/Steuer-/Druckfelder, Muster-/Abgelehnt-Markierungen und alternative
-Positionstexte wurden aus dem App-Modell entfernt. Preise bleiben Dezimalwerte;
-Einheit und Preisbasis sind intern für die korrekte Betragsberechnung nötig.
-Die Währung ist wie beim Auftrag EUR. Summen werden aus Positionen berechnet.
+`BMSApp.tbl_Temp_Angebot` enthält alle 39 Felder von `dbo.tblAngebot`.
+`BMSApp.tbl_Temp_Ang_Position` enthält alle 24 Felder von `dbo.tblAng_Position`.
+Die BMS-Spalten verwenden dieselben SQL-Typen, Längen und Kollationen.
+Angebotsnummer und ERP-Positions-ID können bis zur BMS-Anlage leer sein.
+Die App verwendet weiterhin ihre eigenen Schlüssel und Dezimalwerte. Die
+BMS-Spalten zeigen die entsprechenden Werte in den ERP-Formaten, darunter
+`datetime2(7)` für Datumsfelder und `float` für Mengen und Beträge.
 
-Die Neuinstallation verwendet ausschließlich
-[`install_BMSApp.sql`](../apps/backend/sql/install_BMSApp.sql). Es enthält direkt
-das aktuelle gekürzte Angebotsmodell. Einrichtung und Prüfung stehen in
-[INSTALLATION.md](INSTALLATION.md); historische Umstellungsschritte sind in der
-Git-Historie erhalten. Die App verändert das Produktionsschema nicht automatisch.
+| Herkunft | Belegung |
+|---|---|
+| Kunde und Ansprechpartner | Mandant und Kundennummer, Name und Anschrift, Ansprechpartner-PK `kdA_lfdNR` in `tag_contact_id`, Kontaktname in `an_Kontaktperson` und Abteilung aus `kdA_Abt`. Beim Kopieren werden die Kundenwerte für den Zielkunden neu aufgelöst. |
+| Zahlungsbedingung, Lieferbedingung, Verpackung | `tag_payment_id` enthält die fachliche Zahltext-ID `zaS_ID`. `tag_delivery_terms_id` enthält `lib_ID`, `tag_packaging_id` enthält `spT_ID`. BMS speichert Zahltext als `int` sowie Lieferbedingung und Verpackung als Text. Im Options- und VL-Dialog wird eine erkannte Verpackungsart vorbelegt. Bei fehlender eindeutiger Zuordnung steht die Auswahl aus den Stammdaten bereit. |
+| Liefer- oder Abholadresse | Bei einer ausgewählten Kunden-Lieferadresse enthält `tag_delivery_address_id` den PK `kdL_ID`. Bei FCA wird der eingegebene Ladeort mit leerer ID gespeichert. Der Sammeldialog für Optionen und VL erfasst bei sonstigen Incoterms keine separate Lieferadresse. |
+| Angebotskopf | Angebotsdatum, Sprache, Vertriebskennzeichen, Kundenreferenz, interne Bemerkung, EUR und Nettosummen stehen beim Speichern oder Freigeben zur Verfügung. Positionen werden auf Cent gerundet. Handelsrabatt ist im aktuellen App-Formular null Prozent. Der Ausdruck der Gesamtsumme ist ohne explizite Vorgabe ausgeschaltet. |
+| Angebotsposition | Positionsnummer, Artikelnummer, Artikelname, Menge, Einheit, Preis und Positionssumme kommen aus der Position. BMS verwendet den Verkaufspreis je 1.000 Einheiten, auch bei Stück und Litern. Lieferdatum und bekannter Zusatztext, etwa die Charge aus einem Optionsangebot, stehen ebenfalls zur Verfügung. Muster, Auftrag und Ablehnung beginnen mit dem Wert false. |
+| App-Zusatzdaten | Einkaufspreis, Preisbasis, Valutadatum, WPZ, Gültigkeit, Lieferadresse und Reservierungs- oder Herkunftsschlüssel bleiben in den App-Spalten verfügbar. Das ERP-Feld `anP_Valuta` ist ein kurzer Text. |
+| BMS-Rückgabe und Steuer | BMS vergibt Angebotsnummer und Positions-ID. Auftragsnummer und offizielle Angebotsnummer hängen vom ERP-Vorgang ab. Umsatzsteuer-ID, Steuersatz, Steuerbetrag und Brutto hängen von der ERP-Steuerfindung ab. Die App hinterlegt dafür keinen pauschalen Steuersatz. |
+| Optionale ERP-Felder | Titel, Einleitung, Schlusstext, Anfrage-Metadaten, Positionsart, Altpositionsnummer, Betragstext, Positionsmitarbeiter, Gültigkeitsbereich je Position und DM-Beträge haben im aktuellen Angebot keinen eigenen Eingabe- oder Ableitungsweg. Die Felder stehen für die spätere BMS-Verarbeitung bereit. |
+
+Die Neuinstallation verwendet
+[`install_BMSApp.sql`](../apps/backend/sql/install_BMSApp.sql).
+Für bestehende Installationen enthält
+[`temp-offer-erp-schema.sql`](../apps/backend/sql/upgrades/temp-offer-erp-schema.sql)
+die Migration für die beiden Angebotstabellen. Weitere Informationen zur
+Einrichtung stehen in [INSTALLATION.md](INSTALLATION.md).
 
 ## Reservierung und externer BMS-Import
 
@@ -88,9 +100,8 @@ schreibt BMS die Rückmeldung in `tag_return_comment`.
 Der Import muss über `tag_id` idempotent sein.
 Die Zielmandanten-ID ist tag_company_id; Kunde und Artikel sind technische
 Schlüssel des Zielmandanten. Die Nummernvergabe muss den bestehenden ERP-
-Mechanismus verwenden, niemals MAX+1. Angebotsdatum wird aus tag_created_at
-abgeleitet. Zahlungs-, Verpackungs- und Incoterm-IDs werden serverseitig geprüft;
-Lieferadress-IDs sind technische kdL_ID-Werte, bei manuellen/Abholadressen NULL.
+Mechanismus verwenden, niemals MAX+1. Bei älteren Angeboten ohne gespeichertes
+Angebotsdatum dient das Erstellungsdatum als Rückfallwert.
 Positionsdaten umfassen Menge, Einheit, Preisbasis, VK, EP, Liefer-/Valutadatum
 und WPZ-Anweisung. BMS-Muster-/Auftrag-/Abgelehnt-Flags bleiben bei Neuanlage aus.
 Preisstaffeln dürfen nicht zusammengeführt werden. Die Übernahme erzeugt keinen

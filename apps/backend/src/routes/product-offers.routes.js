@@ -5,6 +5,7 @@ const { resolveVlDatabase } = require('../vl-source');
 const { loadCustomerOfferAudience, loadOfferContacts } = require('../options/customer-offers');
 const { buildCustomerOfferSubmissions } = require('../options/offer-submission');
 const { stockOfferMailEnabled, queueOptionOffers } = require('../db/option-offer-outbox');
+const { loadStockOfferPackaging } = require('../offers/erp-mail');
 
 module.exports = function registerProductOffers(router, loadProductDetail) {
   const path = '/products/:id/offer-customers';
@@ -21,15 +22,19 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
       : undefined;
     const loadAudience = () => loadCustomerOfferAudience(database, req.userIdentity, item, stockPositionKey, { group: !action });
     res.set('Cache-Control', 'private, no-store');
-    return { item, readOnly: readOnly || Boolean(req.database.readOnly) || !stockPositionKey, stockPositionKey, loadAudience };
+    return { database, item, readOnly: readOnly || Boolean(req.database.readOnly) || !stockPositionKey, stockPositionKey, loadAudience };
   }
 
   router.get(path, requireMandant, asyncHandler(async (req, res) => {
-    const { item, readOnly, loadAudience } = await context(req, res);
+    const { database, item, readOnly, loadAudience } = await context(req, res);
     const remainingKg = item.unit.trim().toLowerCase() === 'kg' ? item.availableAmount : 0;
+    const [audience, sendEnabled, packaging] = await Promise.all([
+      loadAudience(),
+      !readOnly && remainingKg > 0 && stockOfferMailEnabled(),
+      !readOnly && remainingKg > 0 ? loadStockOfferPackaging(database, item.beNumber) : '',
+    ]);
     sendEnvelope(res, { data: {
-      ...await loadAudience(), readOnly, remainingKg, pricePerTonne: item.stockCostPerTonne,
-      sendEnabled: !readOnly && remainingKg > 0 && await stockOfferMailEnabled(),
+      ...audience, readOnly, remainingKg, pricePerTonne: item.stockCostPerTonne, packaging, sendEnabled,
     } });
   }));
 

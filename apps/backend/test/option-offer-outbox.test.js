@@ -124,6 +124,12 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.ok(inserts.every(call => call.transaction));
     assert.equal(inserts.length, 4);
     assert.match(inserts[0].sql, /tbl_Temp_Angebot.*\[tag_status\]/);
+    const headerColumns = inserts[0].sql.split('OUTPUT')[0].match(/\[tag_\w+\]/g);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_packaging_id]')], 34);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_contact_id]')], 11);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_delivery_terms_id]')], 7);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_payment_id]')], 8);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_net_amount]')], 32670);
     assert.match(inserts[1].sql, /tbl_Temp_Ang_Position/);
     const positionColumns = inserts[1].sql.split('OUTPUT')[0].match(/\[tagp_\w+\]/g);
     assert.equal(inserts[1].params[positionColumns.indexOf('[tagp_source_be_number]')], source.stockOrderPosition ?? null);
@@ -131,6 +137,18 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.deepEqual(inserts[2].params.slice(0, 5), [3, source.positionId ?? null, source.stockPositionKey ?? null, 81, '100']);
     assert.match(inserts[3].sql, /OptionOfferDocument/);
   }
+});
+
+test('an option without packaging requires an explicit valid packaging ID before it is queued', async () => {
+  const submission = {
+    ...offer, companyId: 3, positionId: 17, customerId: '100', customerName: 'Test GmbH',
+    contactId: 11, incotermId: 7, incotermText: 'CFR', articleIndex: 'A',
+  };
+  await assert.rejects(queueOptionOffers({ firmaId: 3 }, [submission]), { status: 422 });
+  await assert.rejects(queueOptionOffers({ firmaId: 3 }, [{ ...submission, requestedPackagingId: 999 }]), { status: 422 });
+  assert.ok(calls.every(call => !call.transaction));
+  await queueOptionOffers({ firmaId: 3 }, [{ ...submission, requestedPackagingId: 34 }]);
+  assert.ok(calls.some(call => call.transaction && call.sql.includes('INSERT INTO [BMSApp].[tbl_Temp_Angebot]')));
 });
 
 test('confirmation marks only the outbox for an internal preview', async () => {

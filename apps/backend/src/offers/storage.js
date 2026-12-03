@@ -5,6 +5,7 @@ const headerFields = {
   customerAddress: 'tag_customer_address',
   contactId: 'tag_contact_id',
   contact: 'tag_contact',
+  department: 'tag_department',
   customerReference: 'tag_customer_reference',
   paymentId: 'tag_payment_id',
   paymentText: 'tag_payment_text',
@@ -17,6 +18,13 @@ const headerFields = {
   deliveryAddress: 'tag_delivery_address',
   deliveryAddressManual: 'tag_delivery_address_manual',
   internalNote: 'tag_internal_note',
+  offerDate: 'tag_offer_date',
+  language: 'tag_language',
+  currency: 'tag_currency',
+  discountPercent: 'tag_discount_percent',
+  discountAmount: 'tag_discount_amount',
+  netAmount: 'tag_net_amount',
+  subtotal: 'tag_subtotal',
 };
 const positionFields = {
   lineNo: 'tagp_line_no',
@@ -28,6 +36,7 @@ const positionFields = {
   unit: 'tagp_unit',
   price: 'tagp_price',
   priceBasis: 'tagp_price_basis',
+  total: 'tagp_total',
   deliveryDate: 'tagp_delivery_date',
   valutaDate: 'tagp_valuta_date',
   costPrice: 'tagp_cost_price',
@@ -94,7 +103,7 @@ async function read(query, id, companyId, owner, locked = false) {
   ).rows;
   const { totals } = require('./values');
   row.totalAmount = totals(row.positions, 0, 0).netAmount;
-  row.currency = 'EUR';
+  row.currency ??= 'EUR';
   return row;
 }
 module.exports = {

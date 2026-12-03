@@ -19,7 +19,7 @@ const {
   loadTempOrderPlanning,
   getTempOrderPlanningEntry,
 } = require('../db/temp-order-planning');
-const { normalize, text, uuid, totals } = require('../offers/values');
+const { normalize, text, uuid, totals, setOfferAmounts, offerDate } = require('../offers/values');
 const {
   catalogWhere,
   catalogSelect,
@@ -438,6 +438,9 @@ router.post(
 async function save(req) {
   const { header, positions } = normalize(req.body);
   const c = await customer(req, header.customerId);
+  header.customerId = c.kd_KdNR;
+  header.language = language(req);
+  header.currency = 'EUR';
   header.customerName = text(
     req.body.customerName || c.kd_Name1 || c.kd_Name2,
     255,
@@ -453,7 +456,9 @@ async function save(req) {
     const contact = (
       await runSQLQueryAccess(
         req.database,
-        `SELECT kdA_lfdNR,LTRIM(RTRIM(CONCAT(kdA_Anrede,N' ',kdA_Vorname,N' ',kdA_Name))) AS name FROM dbo.tblKun_Ansprech WHERE kdA_lfdNR=? AND kdA_KdNR=?`,
+        `SELECT kdA_lfdNR AS id, kdA_Abt AS department, LOWER(kdA_SprachID) AS language,
+          LTRIM(RTRIM(CONCAT(kdA_Anrede,N' ',kdA_Vorname,N' ',kdA_Name))) AS name
+          FROM dbo.tblKun_Ansprech WHERE kdA_lfdNR=? AND kdA_KdNR=?`,
         [header.contactId, header.customerId],
       )
     )[0];
@@ -464,6 +469,8 @@ async function save(req) {
         { code: 'INVALID_OFFER_CONTACT' },
       );
     header.contact = text(contact.name, 50);
+    header.department = text(contact.department, 50) || null;
+    if (['de', 'en'].includes(contact.language)) header.language = contact.language;
   } else {
     header.contact = '';
   }
@@ -543,6 +550,7 @@ async function save(req) {
       editable(old);
       requireVersion(old, req.body.version);
       await assertOfferPositionsEditable(tx, id);
+      header.offerDate = old.offerDate ? new Date(old.offerDate).toISOString().slice(0, 10) : null;
     } else {
       if (!uuid(req.body.clientRequestId))
         throw createHttpError(400, 'Ungültige Vorgangskennung.', {
@@ -561,6 +569,7 @@ async function save(req) {
         !(await read(tx, copySourceId, req.database.firmaId, offerOwnerFilter(req)))
       )
         notFound();
+      header.offerDate = offerDate();
       const result = await insert(tx, H, headerFields, header, {
         tag_company_id: req.database.firmaId,
         tag_created_by: owner(req),
@@ -645,11 +654,16 @@ router.post(
             { code: 'OFFER_ARTICLE_INACTIVE' },
           );
         const mail = await manualOfferMail(req, current, language(req));
+        setOfferAmounts(current, current.positions);
         await queueManualOffer(tx, mail, current.id);
         await tx(
           `UPDATE ${H} SET tag_status=1,tag_offer_pdf=NULL,[BMS_Angebotsnummer]=NULL,tag_bms_offer_number=NULL,tag_language=?,
+            tag_contact_id=?,tag_contact=?,tag_department=?,tag_sales_rep=?,tag_currency=N'EUR',
+            tag_net_amount=?,tag_discount_percent=?,tag_discount_amount=?,tag_subtotal=?,
             tag_released_at=SYSUTCDATETIME(),tag_modified_at=SYSUTCDATETIME(),tag_modified_by=? WHERE tag_id=?`,
-          [mail.language, owner(req), current.id],
+          [mail.language, mail.contactId, mail.contactName, mail.contactDepartment ?? null, mail.senderCode,
+            current.netAmount, current.discountPercent, current.discountAmount, current.subtotal,
+            owner(req), current.id],
         );
         return { ...await read(tx, current.id, req.database.firmaId, offerOwnerFilter(req)), mailStatus: 'pending', pdfReady: false };
       },

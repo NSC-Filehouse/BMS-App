@@ -253,14 +253,14 @@ async function loadOfferContacts(database, customerIds) {
     SELECT kdA_KdNR AS customerId, kdA_lfdNR AS id,
       LTRIM(RTRIM(CONCAT(kdA_Anrede,N' ',kdA_Vorname,N' ',kdA_Name))) AS name,
       kdA_Anrede AS salutation, kdA_Name AS lastName,
-      kdA_Position AS position, kdA_Ranking AS ranking, kdA_eMail AS email, kdA_SprachID AS language
+      kdA_Abt AS department, kdA_Position AS position, kdA_Ranking AS ranking, kdA_eMail AS email, kdA_SprachID AS language
     FROM dbo.tblKun_Ansprech
     WHERE kdA_KdNR IN (SELECT [value] FROM OPENJSON(?))
     ORDER BY ISNULL(kdA_Ranking, 9), kdA_Name, kdA_Vorname, kdA_lfdNR
   `, [JSON.stringify(customerIds)]);
   return rows.filter(row => Number(row.id) > 0 && text(row.name)).map(row => ({
     customerId: text(row.customerId), id: Number(row.id), name: text(row.name), position: text(row.position),
-    salutation: text(row.salutation), lastName: text(row.lastName),
+    salutation: text(row.salutation), lastName: text(row.lastName), department: text(row.department),
     ranking: Number(row.ranking) || null, email: text(row.email), language: text(row.language).toLowerCase(),
   }));
 }

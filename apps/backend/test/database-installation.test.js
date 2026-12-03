@@ -53,7 +53,7 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,815);
+ assert.equal(manifest.length,879);
  assert.equal(new Set(manifest.map(c=>c.table)).size,47);
  assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_delivery_address_id').type,'int');
  const purchaseOrderColumns = manifest.filter(c => ['tb_supplier_contact_id','tb_warehouse_id','tb_address_customer_id',
@@ -87,4 +87,19 @@ test('incompatible installations abort atomically instead of altering or deletin
  assert.ok(upgrade.includes(definition));
  assert.match(upgrade,/IF COL_LENGTH\(N'BMSApp\.tbl_Temp_Bestellung_Anhang', N'tba_OptionSnapshot'\) IS NULL/);
  assert.match(sql,/FOREIGN KEY \(\[TempOfferId\]\) REFERENCES \[BMSApp\]\.\[tbl_Temp_Angebot\] \(\[tag_id\]\)/);
+});
+
+test('new and existing databases expose the same typed BMS offer columns',()=>{
+ const native=require('../scripts/temp-offer-erp-schema.cjs');
+ const upgrade=fs.readFileSync(path.join(sqlDirectory,'upgrades/temp-offer-erp-schema.sql'),'utf8');
+ assert.ok(sql.includes(native.installColumns()));
+ assert.ok(upgrade.includes(native.installColumns()));
+ const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
+ const headers=manifest.filter(c=>c.table==='tbl_Temp_Angebot');
+ const positions=manifest.filter(c=>c.table==='tbl_Temp_Ang_Position');
+ assert.equal(headers.filter(c=>c.column.startsWith('an_') || c.column==='zz_rowver').length,39);
+ assert.equal(positions.filter(c=>c.column.startsWith('anP_') || c.column.startsWith('zz_')).length,24);
+ for(const {manifest: column} of native.columns) {
+  assert.deepEqual(manifest.filter(c=>c.table===column.table && c.column===column.column),[column]);
+ }
 });

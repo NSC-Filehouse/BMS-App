@@ -515,7 +515,7 @@ export default function TempOfferEditor() {
             label={en ? 'Customer reference' : 'Kundenreferenz'}
             value={form.customerReference}
             onChange={(e) => patch({ customerReference: e.target.value })}
-            inputProps={{ maxLength: 20 }}
+            inputProps={{ maxLength: 50 }}
             fullWidth
           />
           <TextField

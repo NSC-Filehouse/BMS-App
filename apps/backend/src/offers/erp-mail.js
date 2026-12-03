@@ -7,6 +7,7 @@ const { createHttpError } = require('../utils');
 const { loadOfferContacts } = require('../options/customer-offers');
 const { singleEmail } = require('../options/offer-documents');
 const { H, P, headerFields, positionFields, insert } = require('./storage');
+const { offerDate, setOfferAmounts, text: boundedText } = require('./values');
 const { incotermCode } = require('../incoterm');
 
 const text = value => String(value ?? '').trim();
@@ -34,7 +35,8 @@ async function manualOfferMail(req, offer, language) {
   return {
     kind: 'app', messageKey: randomUUID(), companyId: Number(req.database.firmaId),
     customerId: offer.customerId, customerName: offer.customerName,
-    contactId: contact.id, contactName: contact.name, recipientEmail,
+    contactId: contact.id, contactName: boundedText(contact.name, 50), recipientEmail,
+    contactDepartment: boundedText(contact.department, 50) || null,
     contactSalutation: contact.salutation, contactLastName: contact.lastName,
     language: ['de', 'en'].includes(contact.language) ? contact.language : language,
     incotermId: offer.deliveryTermsId, incotermText: offer.deliveryTerms,
@@ -42,8 +44,17 @@ async function manualOfferMail(req, offer, language) {
   };
 }
 
+async function loadStockOfferPackaging(database, stockOrderPosition) {
+  const [stock] = await runSQLQueryAccess(database, `
+    SELECT b.be_Verpackung AS packaging FROM dbo.tblBest_Position p
+    JOIN dbo.tblBestellung b ON b.be_Bestellindex=p.beP_BestellIndex
+    WHERE p.beP_BEposID=?
+  `, [stockOrderPosition]);
+  return text(stock?.packaging);
+}
+
 async function loadGeneratedOfferHeaders(database, offers) {
-  const stockOrderPosition = offers[0].stockOrderPosition;
+  const { stockOrderPosition, requestedPackagingId, packagingId, packaging: optionPackaging } = offers[0];
   const [customers, packagingTypes, stockPackaging] = await Promise.all([
     runSQLQueryAccess(database, `
       SELECT kd_KdNR AS id, kd_Strasse AS street, kd_PLZ AS postalCode,
@@ -51,14 +62,15 @@ async function loadGeneratedOfferHeaders(database, offers) {
       FROM dbo.tblKunden WHERE kd_KdNR IN (SELECT [value] FROM OPENJSON(?))
     `, [JSON.stringify(offers.map(offer => offer.customerId))]),
     loadPackagingTypes(),
-    stockOrderPosition ? runSQLQueryAccess(database, `
-      SELECT b.be_Verpackung AS packaging FROM dbo.tblBest_Position p
-      JOIN dbo.tblBestellung b ON b.be_Bestellindex=p.beP_BestellIndex
-      WHERE p.beP_BEposID=?
-    `, [stockOrderPosition]) : [],
+    stockOrderPosition && requestedPackagingId == null ? loadStockOfferPackaging(database, stockOrderPosition) : '',
   ]);
-  const packaging = packagingTypes.find(type => type.id === Number(offers[0].packagingId)
-    || (stockPackaging[0]?.packaging && type.aliases.some(alias => key(alias) === key(stockPackaging[0].packaging))));
+  const sourcePackaging = key(stockPackaging || optionPackaging);
+  const packaging = packagingTypes.find(type => type.id === Number(requestedPackagingId ?? packagingId))
+    || (requestedPackagingId == null && sourcePackaging
+      && packagingTypes.find(type => type.aliases.some(alias => key(alias) === sourcePackaging)));
+  if (!packaging) {
+    throw createHttpError(422, 'Bitte eine gültige Verpackungsart auswählen.', { code: 'OFFER_PACKAGING_REQUIRED' });
+  }
   const byId = new Map(customers.map(customer => [key(customer.id), customer]));
   const payments = await runSQLQuerySqlServer(config.sql.database, `
     SELECT zaS_ID AS id, LOWER(zaS_SprachID) AS language, zaS_Zahl_Text AS text
@@ -78,37 +90,42 @@ async function loadGeneratedOfferHeaders(database, offers) {
       customerName: text(offer.customerName).slice(0, 255),
       customerAddress: [customer.street, [customer.postalCode, customer.city].map(text).filter(Boolean).join(' '), customer.country]
         .map(text).filter(Boolean).join('\n'),
-      contactId: offer.contactId, contact: offer.contactName.slice(0, 50),
+      contactId: offer.contactId, contact: boundedText(offer.contactName, 50),
+      department: boundedText(offer.contactDepartment, 50) || null,
+      offerDate: offerDate(), language: offer.language, currency: 'EUR',
       paymentId, paymentText: paymentTexts.get(`${paymentId}:${offer.language}`) ?? paymentTexts.get(`${paymentId}:de`) ?? null,
       specialPaymentCondition: false,
       deliveryTermsId: offer.incotermId, deliveryTerms: offer.incotermText,
-      packagingId: packaging?.id ?? null, packaging: packaging?.text ?? null,
+      packagingId: packaging.id,
+      packaging: (offer.language === 'en' ? packaging.aliases[1] : packaging.text) || packaging.text,
       deliveryAddress: pickup || null, deliveryAddressManual: Boolean(pickup),
     }];
   }));
 }
 
 async function createGeneratedTempOffer(query, offer, header) {
+  const position = {
+    lineNo: 1, lineKey: randomUUID(), articleIndex: offer.articleIndex, article: offer.article.slice(0, 75),
+    masterArticle: offer.article.slice(0, 75), quantity: offer.quantityKg, unit: 'KG', price: offer.salePrice,
+    priceBasis: 1000, costPrice: offer.costPrice || 0, wpzOriginal: true, wpzComment: 'Original verwenden', reserve: false,
+    sourceBeNumber: offer.stockOrderPosition || null,
+  };
+  setOfferAmounts(header, [position]);
   const result = await insert(query, H, headerFields, header, {
     tag_company_id: offer.companyId, tag_created_by: offer.senderCode, tag_modified_by: offer.senderCode,
     tag_client_request_id: offer.messageKey, tag_status: 1, tag_released_at: new Date().toISOString(),
-    tag_language: offer.language, tag_currency: 'EUR', tag_valid_until: offer.validUntil || null,
+    tag_valid_until: offer.validUntil || null,
   });
   const id = result.rows[0].tag_id;
   const optionPositionId = offer.stockPositionKey ? null : Number(offer.positionId) || null;
   const sourceSchema = optionPositionId ? (await query(`
     SELECT CASE WHEN COL_LENGTH(?, 'tagp_option_position_id') IS NOT NULL THEN 1 ELSE 0 END AS ready
   `, [appTableDisplayName('tempOfferPosition')])).rows[0] : null;
-  await insert(query, P, positionFields, {
-    lineNo: 1, lineKey: randomUUID(), articleIndex: offer.articleIndex, article: offer.article.slice(0, 75),
-    masterArticle: offer.article.slice(0, 75), quantity: offer.quantityKg, unit: 'KG', price: offer.salePrice,
-    priceBasis: 1000, costPrice: offer.costPrice || 0, wpzOriginal: true, wpzComment: 'Original verwenden', reserve: false,
-    sourceBeNumber: offer.stockOrderPosition || null,
-  }, {
+  await insert(query, P, positionFields, position, {
     tagp_offer_id: id, tagp_description: offer.batch ? `Charge ${offer.batch}` : null,
     ...(Number(sourceSchema?.ready) === 1 ? { tagp_option_position_id: optionPositionId } : {}),
   });
   return id;
 }
 
-module.exports = { offerMailSender, manualOfferMail, loadGeneratedOfferHeaders, createGeneratedTempOffer };
+module.exports = { offerMailSender, manualOfferMail, loadStockOfferPackaging, loadGeneratedOfferHeaders, createGeneratedTempOffer };
