@@ -3,7 +3,7 @@ import { Box, ButtonBase, Typography } from '@mui/material';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 
 export default function PositionListCard({
-  title, details, onOpen, leading, actions, footer, highlighted = false, inCart = false,
+  title, details, onOpen, leading, actions, footer, highlighted = false, inCart = false, showChevron = true,
 }) {
   return (
     <Box sx={{
@@ -23,7 +23,7 @@ export default function PositionListCard({
           <Typography component="span" variant="body2" sx={{ display: 'block', fontWeight: 600 }}>{title}</Typography>
           {details}
         </Box>
-        <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />
+        {showChevron && <ChevronRightIcon sx={{ color: 'text.secondary', flexShrink: 0 }} />}
       </ButtonBase>
       {actions}
       {footer && <Box sx={{ flexBasis: '100%', pb: 0.65 }}>{footer}</Box>}

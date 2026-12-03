@@ -453,6 +453,7 @@ function StockPositionListCard({
 
   return <PositionListCard
     title={title}
+    showChevron={false}
     onOpen={onOpen}
     inCart={inCart}
     leading={!readOnly && <Checkbox
