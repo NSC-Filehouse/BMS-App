@@ -323,11 +323,12 @@ test('offer submission rechecks buyers and uses the selected article in the offe
   target = { ...catalogArticle, articleIndex: 'B-PP', articleName: 'PP Copo NT MFI 11 - 15 natur' };
   invoices = [invoices[1]];
   const draft = { customerId: 'B', contactId: 71, incotermId: 29, quantityKg: 24750, salePrice: 1320, pickup: 'Hamburg' };
-  const userIdentity = { email: 'ad@example.invalid', fullName: 'Vertrieb', shortCode: 'ADM' };
+  const userIdentity = { email: 'ad@example.invalid', fullName: 'Vertrieb', shortCode: 'ADM', mainCompanyId: 3 };
   const req = { database: sameDatabase, userIdentity, query: { articleIndex: 'B-PP' }, get: () => 'de', body: { customers: [draft] } };
   const [offer] = await buildOfferSubmissions(req, owner, { ...position, singleCandidateIndex: null });
   assert.equal(offer.articleIndex, 'B-PP');
   assert.equal(offer.article, target.articleName);
+  assert.equal(offer.senderCompanyId, 3);
   assert.deepEqual(calls.find(call => call.sql.includes('dbo.tblRechnung')).params, ['B-PP', 'ADM']);
   await assert.rejects(() => buildOfferSubmissions({ ...req, body: { customers: [{ ...draft, customerId: 'A' }] } }, owner, position), /nicht verfügbar/);
 });

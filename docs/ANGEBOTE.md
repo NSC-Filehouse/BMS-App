@@ -127,11 +127,13 @@ Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
-Angebotsmails gehen standardmäßig als Vorschau an den Angebotsersteller.
-Bei `BMS_OFFER_CUSTOMER_MAIL_ENABLED=true` verwenden neu eingereihte Angebote
-eines Mandanten mit Angebotsadresse den ausgewählten Kundenkontakt als Empfänger.
-MAJA-Testvorgänge verwenden den Vorschaumodus. Die zwei Antwortbuttons in der
-Kundenmail adressieren das Angebotspostfach des Mandanten und setzen den
+Der Kundenversand über die produktive MAJA-API ist standardmäßig für Frupack
+Deutschland (Mandanten-ID `3`) aktiv. Mitarbeiter mit FRU als Hauptfirma senden
+im Mandanten FRU an den ausgewählten Kundenkontakt und erhalten selbst eine
+Kopie im CC der Angebotsmail. `BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS` steuert die
+freigegebenen Mandanten. `BMS_OFFER_CUSTOMER_MAIL_ENABLED=false` schaltet den
+Kundenversand aus. In den übrigen Fällen erhält der Angebotsersteller die Vorschau.
+Die zwei Antwortbuttons in der Kundenmail adressieren das Angebotspostfach des Mandanten und setzen den
 absendenden AD im Antwortentwurf in CC. Der Mail-Worker prüft die Freigabe für
 Kundenmails auch beim Versand. `BMS_OPTION_OFFER_MAIL_ENABLED=false` schaltet den
 Mail-Worker ab.

@@ -144,6 +144,7 @@ async function assembleOfferMail(offer, document, delivery, now = new Date()) {
     clientMessageId: delivery?.clientMessageId ?? `bms-app:option-offer:${offer.messageKey}`,
     fromAddress, fromDisplayName: offer.senderName,
     to: delivery?.to ?? [{ address: recipient, displayName: offer.contactName }],
+    ...(delivery?.cc?.length && { cc: delivery.cc }),
     subject: document.subject, body, isBodyHtml: true,
     attachments: [
       { fileName: `Angebot-${fileLabel(document.number)}.pdf`, contentType: 'application/pdf', content: document.pdf },

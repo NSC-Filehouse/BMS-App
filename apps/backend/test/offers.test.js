@@ -675,7 +675,7 @@ test('manual offers require a loading location only for FCA', async (t) => {
 });
 
 test('ordinary FRU employees can create and edit offers in FRU, including another employee’s draft', async (t) => {
-  const { call } = await fixture(t);
+  const { state, call } = await fixture(t);
   const headers = { 'x-test-company': '3', 'x-test-mandant': 'FRU', 'x-test-main-company': '3' };
   const { status, json } = await call('/temp-offers', 'POST', input(), { ...headers, 'x-test-user': 'AD1' });
   assert.equal(status, 201);
@@ -685,10 +685,15 @@ test('ordinary FRU employees can create and edit offers in FRU, including anothe
   const detail = await call(path, 'GET', undefined, other);
   assert.equal(detail.status, 200);
   assert.equal(Boolean(detail.json.data.readOnly), false);
-  assert.equal((await call(path, 'PUT', { ...offer, positions: offer.positions }, other)).status, 200);
+  const edited = await call(path, 'PUT', { ...offer, positions: offer.positions }, other);
+  assert.equal(edited.status, 200);
   assert.equal((await call(`${path}/erp-rollback`, 'DELETE', { version: offer.version }, other)).status, 403);
   assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-main-company': '19' })).status, 403);
   assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-company': '2', 'x-test-mandant': 'PLA' })).status, 403);
+  const released = await call(`${path}/release`, 'POST', { version: edited.json.data.version }, other);
+  assert.equal(released.status, 200);
+  assert.equal(state.drafts[0].senderCode, 'AD2');
+  assert.equal(state.drafts[0].senderCompanyId, 3);
 });
 
 test('editing retains the stored option position only for the same offer line and article', async (t) => {

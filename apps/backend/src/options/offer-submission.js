@@ -91,7 +91,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
       contactDepartment: contact.department,
       contactSalutation: contact.salutation, contactLastName: contact.lastName,
       language: contact.language === 'de' || contact.language === 'en' ? contact.language : (req.get('x-lang') === 'en' ? 'en' : 'de'),
-      senderCode, senderName, senderEmail,
+      senderCode, senderName, senderEmail, senderCompanyId: sender.mainCompanyId ?? null,
     };
   });
 }

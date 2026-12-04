@@ -22,8 +22,15 @@ function optionOfferMailEnabled() {
   return Boolean(config.optionOfferMail.enabled && config.mailService.enabled && config.mailService.baseAddress && config.mailService.apiKey);
 }
 
-function offerCustomerDeliveryEnabled(offer) {
-  return config.optionOfferMail.customerDeliveryEnabled && !(offer.erpApi && config.offerApi.environment === 'test');
+function offerCustomerReplyAddress(offer) {
+  const companyId = Number(offer.companyId);
+  if (!config.optionOfferMail.customerDeliveryEnabled
+    || !config.optionOfferMail.customerDeliveryMandantIds.includes(companyId)
+    || Number(offer.senderCompanyId) !== companyId
+    || offer.erpApi !== true
+    || config.offerApi.environment !== 'produktiv') return null;
+  const addresses = parseMandantAddressMap(config.optionOfferMail.replyAddresses);
+  return singleEmail(addresses.get(companyId)) || null;
 }
 
 const readySql = `
@@ -74,9 +81,7 @@ async function writeOfferMail(query, offer, tempOfferId, existing) {
     OUTPUT inserted.Id AS id
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
-  const replyAddress = offerCustomerDeliveryEnabled(offer)
-    ? singleEmail(parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(Number(offer.companyId))) || null
-    : null;
+  const replyAddress = offerCustomerReplyAddress(offer);
   await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress })]);
 }
 
@@ -244,7 +249,7 @@ async function deliverOffer(client, row) {
       return;
     }
     if (row.status !== 'submitted') {
-      if (offer.replyAddress && !offerCustomerDeliveryEnabled(offer)) {
+      if (offer.replyAddress && !offerCustomerReplyAddress(offer)) {
         // An older queued customer mail may already have reached the provider under its original key.
         await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', 'Der Kundenversand für Angebote ist deaktiviert.');
         return;
@@ -280,6 +285,7 @@ async function deliverOffer(client, row) {
       request = await assembleOfferMail({ ...offer, header: row, seller, positions }, document, {
         clientMessageId: `bms-app:${offer.replyAddress ? 'customer-offer' : 'offer-preview'}:${offer.messageKey}`,
         to: [{ address: recipient }],
+        ...(offer.replyAddress && { cc: [{ address: singleEmail(offer.senderEmail) }] }),
       });
     }
   } catch {

@@ -38,13 +38,15 @@ require.cache[require.resolve('../src/db/users')] = { exports: {
   },
 } };
 
-const { deliverOffer, claimOffer, queueOptionOffers } = require('../src/db/option-offer-outbox');
+const { withSqlTransaction } = require('../src/db/access');
+const { deliverOffer, claimOffer, queueManualOffer, queueOptionOffers } = require('../src/db/option-offer-outbox');
 const offer = {
   messageKey: '42-key', senderCode: 'AD', senderEmail: 'ad@example.invalid', senderName: 'Vertrieb',
   recipientEmail: 'customer@example.invalid', contactName: 'Muster', language: 'de',
   article: 'PPC 7600 OG', validUntil: '2099-12-31', quantityKg: 24750, salePrice: 1320,
   availableQuantityKg: 49500, incotermCode: 'CFR',
 };
+const fruOffer = { ...offer, companyId: 3, senderCompanyId: 3, erpApi: true };
 const bmsDocument = {
   messageKey: offer.messageKey, source: 'bms', number: 'AN-42', subject: 'BMS-Angebot',
   body: 'BMS-Originaltext', isBodyHtml: false, pdfBase64: Buffer.from('%PDF-1.6\nTest-only').toString('base64'),
@@ -56,6 +58,9 @@ test.beforeEach(() => {
   calls.length = 0;
   existingOffer = null;
   config.optionOfferMail.customerDeliveryEnabled = false;
+  config.optionOfferMail.customerDeliveryMandantIds = [3];
+  config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3';
+  config.offerApi.environment = 'produktiv';
 });
 
 test('accepted mail keeps its MailService ID and creates no ERP activity yet', async () => {
@@ -63,6 +68,7 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
     submitMail: async request => {
       assert.equal(request.clientMessageId, 'bms-app:offer-preview:42-key');
       assert.deepEqual(request.to, [{ address: offer.senderEmail }]);
+      assert.equal(request.cc, undefined);
       assert.deepEqual(request.attachments[0].content, pdf);
       assert.equal(request.attachments[1].contentType, 'application/xml');
       assert.equal(request.attachments.length, 3);
@@ -77,12 +83,13 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
   assert.equal(calls[1].transaction, false);
 });
 
-test('new customer dispatch addresses all reply drafts to the sales mailbox with the sending AD in CC', async () => {
+test('customer dispatch copies the sending AD and directs reply drafts to the sales mailbox', async () => {
   config.optionOfferMail.customerDeliveryEnabled = true;
-  const draft = { ...row, createdBy: 'OTHER', status: 'sending', offerJson: JSON.stringify({ ...offer, replyAddress: 'angebot@frupack.de', companyId: 3 }) };
+  const draft = { ...row, createdBy: 'OTHER', status: 'sending', offerJson: JSON.stringify({ ...fruOffer, replyAddress: 'angebot@frupack.de' }) };
   let submitted;
   await deliverOffer({ submitMail: async request => { submitted = request; return { id: 'm', status: 'Pending' }; } }, draft);
   assert.deepEqual(submitted.to, [{ address: offer.recipientEmail }]);
+  assert.deepEqual(submitted.cc, [{ address: offer.senderEmail }]);
   assert.equal(submitted.clientMessageId, 'bms-app:customer-offer:42-key');
   const drafts = [...submitted.body.matchAll(/href="(mailto:[^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
   assert.equal(drafts.length, 2);
@@ -93,8 +100,27 @@ test('new customer dispatch addresses all reply drafts to the sales mailbox with
   }
 });
 
+test('new mail is queued for the customer only for a Frupack employee in FRU using productive MAJA', async () => {
+  config.optionOfferMail.customerDeliveryEnabled = true;
+  config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3,angebot@mlpolymer.de|5';
+  for (const [changes, environment, replyAddress] of [
+    [{}, 'produktiv', 'angebot@frupack.de'],
+    [{ senderCompanyId: 2 }, 'produktiv', null],
+    [{ senderCompanyId: null }, 'produktiv', null],
+    [{ companyId: 5, senderCompanyId: 5 }, 'produktiv', null],
+    [{ erpApi: false }, 'produktiv', null],
+    [{}, 'test', null],
+  ]) {
+    calls.length = 0;
+    config.offerApi.environment = environment;
+    await withSqlTransaction('mock', ({ query }) => queueManualOffer(query, { ...fruOffer, ...changes }, 81));
+    const stored = JSON.parse(calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1]);
+    assert.equal(stored.replyAddress, replyAddress, JSON.stringify({ changes, environment }));
+  }
+});
+
 test('disabling customer delivery prevents submission of previously queued customer mails', async () => {
-  const draft = { ...row, status: 'sending', offerJson: JSON.stringify({ ...offer, replyAddress: 'angebot@frupack.de', companyId: 3 }) };
+  const draft = { ...row, status: 'sending', offerJson: JSON.stringify({ ...fruOffer, replyAddress: 'angebot@frupack.de' }) };
   let submissions = 0;
   const client = { submitMail: async () => { submissions++; } };
   await deliverOffer(client, draft);
@@ -102,6 +128,17 @@ test('disabling customer delivery prevents submission of previously queued custo
   assert.equal(submissions, 0);
   assert.deepEqual(calls.map(call => call.params[0]), ['failed', 'unknown']);
   assert.ok(calls.every(call => /Kundenversand.*deaktiviert/.test(call.params[2])));
+});
+
+test('a queued customer mail cannot be submitted after its mandant is removed from the configured reply addresses', async () => {
+  config.optionOfferMail.customerDeliveryEnabled = true;
+  config.optionOfferMail.replyAddresses = '';
+  const draft = { ...row, status: 'sending', offerJson: JSON.stringify({ ...fruOffer, replyAddress: 'angebot@frupack.de' }) };
+  let submissions = 0;
+  await deliverOffer({ submitMail: async () => { submissions++; } }, draft);
+  assert.equal(submissions, 0);
+  assert.equal(calls[0].params[0], 'failed');
+  assert.match(calls[0].params[2], /Kundenversand.*deaktiviert/);
 });
 
 test('when another user releases a draft, only the original creator receives the mail', async () => {

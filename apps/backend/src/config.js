@@ -72,7 +72,9 @@ const config = {
 
   optionOfferMail: {
     enabled: toBool(process.env.BMS_OPTION_OFFER_MAIL_ENABLED, true),
-    customerDeliveryEnabled: toBool(process.env.BMS_OFFER_CUSTOMER_MAIL_ENABLED, false),
+    customerDeliveryEnabled: toBool(process.env.BMS_OFFER_CUSTOMER_MAIL_ENABLED, true),
+    customerDeliveryMandantIds: String(process.env.BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS ?? '3')
+      .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0),
     replyAddresses: String(process.env.BMS_OFFER_REPLY_ADDRESSES ?? 'angebot@mlplastics.de|2,angebot@frupack.de|3,angebot@nordpoly.de|4,angebot@mlpolymer.de|5,angebot@mlconnect.de|6,angebot@chg-thermoplast.de|7,angebot@filehouse.net|8,angebot@westpoly.de|9,angebot@mlanalytics.de|15,angebot@mlcompound.de|16'),
     appUrl: String(process.env.BMS_OFFER_APP_URL || '').trim(),
     stockEnabled: toBool(process.env.BMS_STOCK_OFFER_MAIL_ENABLED, true),

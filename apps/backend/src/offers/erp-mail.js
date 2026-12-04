@@ -20,7 +20,7 @@ function offerMailSender(identity) {
   if (!senderEmail || !senderName || senderName.length > 200 || !senderCode || senderCode.length > 3) {
     throw createHttpError(422, 'Für Ihren Vertrieb fehlen gültige Absenderdaten.', { code: 'OFFER_MAIL_INVALID_SENDER' });
   }
-  return { senderEmail, senderName, senderCode };
+  return { senderEmail, senderName, senderCode, senderCompanyId: identity.mainCompanyId ?? null };
 }
 
 async function manualOfferMail(req, offer, language) {
