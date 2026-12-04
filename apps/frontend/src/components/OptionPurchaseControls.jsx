@@ -258,7 +258,6 @@ export default function OptionPurchaseControls({ enabled, offer, position, prefe
       {articleConfirmationError && <Alert severity="error">{articleConfirmationError}</Alert>}
     </Box>}
     <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
-      <Button variant="contained" disabled sx={{ '&.Mui-disabled': { bgcolor: 'grey.100', color: 'text.secondary' } }}>{t('option_counter_option')}</Button>
       {onCustomerOrder && <Button variant="outlined" sx={{ display: 'none' }} onClick={() => onCustomerOrder(article, supplier)}
         disabled={checkingStock || !article || optionArticleBlocked(article)}>{t('procurement_customer_order')}</Button>}
       <Button variant="contained" onClick={() => setPurchaseOpen(true)}

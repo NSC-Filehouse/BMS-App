@@ -14,8 +14,8 @@ entfällt die Kontaktzeile vollständig.
 Nach der Gültigkeit folgen Produktname, kleiner Artikelname und Preis, darunter
 Incoterm/Abholort, Verpackung, Menge, MFI und optionale Charge sowie weitere Angaben.
 Die Prüfmethode steht ohne Präfix in Klammern hinter dem MFI. Der Trennstrich vor
-dem Produkt entfällt. „Bestellen“ steht unten rechts neben dem hellen, zunächst
-funktionslosen Button „Gegenangebot“. Ungeklärte Verpackung heißt „ungeklärt“.
+dem Produkt entfällt. „Bestellen“ steht unten rechts. Ungeklärte Verpackung heißt
+„ungeklärt“.
 Truck-Mengen erscheinen etwa als „1–2 LKW (24.750–49.500 kg)“; bei ungeklärter
 Verpackung gilt zunächst Sackware mit 24.750 kg je LKW als Berechnungsstandard.
 Steht nur „full truck loads“ ohne Anzahl und ohne belegte Gesamtmenge in der
