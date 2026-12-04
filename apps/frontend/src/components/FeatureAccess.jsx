@@ -4,7 +4,7 @@ import { Navigate } from 'react-router-dom';
 import { apiRequest, RETRY_API_READ } from '../api/client.js';
 import { getMandant, subscribeMandant } from '../utils/mandant.js';
 
-const noFeatures = { offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, forecast: false, vlRedesign: false };
+const noFeatures = { offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: false, options: false, forecast: false };
 const pendingAccess = { loading: true, features: noFeatures };
 const FeatureContext = React.createContext(pendingAccess);
 
@@ -31,7 +31,6 @@ export function FeatureProvider({ children }) {
           purchaseOrders: Boolean(me?.identityResolved && me?.features?.purchaseOrders),
           options: Boolean(me?.identityResolved && me?.features?.options),
           forecast: Boolean(me?.identityResolved && me?.features?.forecast),
-          vlRedesign: Boolean(me?.identityResolved && me?.features?.vlRedesign),
         } });
       })
       .catch((error) => {

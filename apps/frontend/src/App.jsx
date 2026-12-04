@@ -42,6 +42,11 @@ import OptionDetail from './pages/OptionDetail.jsx';
 import ForecastList from './pages/ForecastList.jsx';
 import DatabaseUnavailable from './pages/DatabaseUnavailable.jsx';
 
+function LegacyVlRedirect() {
+  const { pathname, search, hash, state } = useLocation();
+  return <Navigate to={{ pathname: pathname.replace(/^\/vl-new/i, '/vl'), search, hash }} state={state} replace />;
+}
+
 function AppRoutes() {
   const location = useLocation();
   const backgroundLocation = location.state?.backgroundLocation || null;
@@ -111,13 +116,13 @@ function AppRoutes() {
           path="/vl"
           element={
             <MandantGuard>
-              <VlList />
+              <VlList redesigned />
             </MandantGuard>
           }
         />
-        <Route path="/vl-new" element={<FeatureGuard feature="vlRedesign"><MandantGuard><VlList key="vl-new" redesigned /></MandantGuard></FeatureGuard>} />
-        <Route path="/vl-new/positions/:id" element={<FeatureGuard feature="vlRedesign"><MandantGuard><ProductDetail redesigned /></MandantGuard></FeatureGuard>} />
-        <Route path="/vl-new/reserve" element={<FeatureGuard feature="vlRedesign"><MandantGuard><OrderCreate redesigned /></MandantGuard></FeatureGuard>} />
+        <Route path="/vl/positions/:id" element={<MandantGuard><ProductDetail redesigned /></MandantGuard>} />
+        <Route path="/vl/reserve" element={<MandantGuard><OrderCreate redesigned /></MandantGuard>} />
+        <Route path="/vl-new/*" element={<LegacyVlRedirect />} />
         <Route
           path="/timeline"
           element={

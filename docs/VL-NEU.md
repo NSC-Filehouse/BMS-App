@@ -1,6 +1,6 @@
-# VL (Neu) und Optionen im Vergleich
+# VL und Optionen im Vergleich
 
-## Klassische VL
+## Bisherige VL
 
 1. **Einstieg und Bestand.** Über das Burgermenü oder aus der Kundenansicht geht es in die VL. Der aktive Mandant bestimmt, welcher Bestand für Aktionen verwendet werden darf. Die Liste bietet je nach Berechtigung einzelne Mandanten sowie die Frupack-Gruppe an. Sie gruppiert nach Kunststoff und Untergruppe, sortiert unter anderem nach numerischem MFI und lädt weitere Treffer beim Scrollen nach. Die VL-Suche verarbeitet neben Freitext auch Fachkriterien wie MFI, Dichte, Lager, Menge und Preis und zeigt erkannte Bedingungen und Trefferhinweise an.
 2. **Listenposition.** Die kompakte Zeile zeigt Menge und Einheit, Artikel, MFI und Messmethode, EP, Lager, BE-Position und VL-Bemerkung. In der Gruppenansicht ist der Herkunftsmandant sichtbar. Planungen aus App-Aufträgen können mit Menge und Mitarbeiter verlinkt sein. Berechtigte sehen zusätzlich Optionen als grüne Zeilen in derselben Liste. In der VL werden hierfür die aktuell gültigen Optionen aus der mandantenübergreifend berechtigten Sicht geladen.
@@ -26,7 +26,7 @@
 | **App-Bestellung aus Option** | Lieferant, Währung EUR oder USD, Incoterm, Verpackung, zulässiges Lager und passende Liefer-/Abholadresse beziehungsweise Ladeort bei zulässiger manueller Abholung. Mindestens eine Position, nur eine Artikelart je Bestellung, positiver Mengenwert, EK ab 0, gültiger Liefertermin unter Berücksichtigung des Arbeitskalenders. Das Backend prüft die Lieferanten-/Artikelbestätigung für die Quelle und die Gültigkeit eines gewählten Kontakts. | Der Einkauf hat eigene Konditionen, Dokumente, Lieferantendaten und gegebenenfalls Lkw-/Verpackungsplanung. Für den Verkauf aus vorhandenem Bestand sind diese Eingaben entbehrlich. |
 | **Verknüpfter Auftrag** | Bei Beschaffung aus einem Auftrag gelten die Prüfungen beider Vorgänge. In diesem Weg wird in ganzen kg disponiert. Eine gespeicherte Einkaufsposition kann die zunächst offene BE-/Lagerzuordnung belegen. | Die Beschaffungsreferenz gehört zum verknüpften Vorgang. Ein normaler VL-Verkauf braucht seine konkrete BE-/Lagerzuordnung bereits bei der Übergabe. |
 
-## Umsetzung in VL (Neu)
+## Aktuelle VL
 
 | Ansicht | Darstellung | Verhalten |
 |---|---|---|
@@ -38,10 +38,9 @@
 
 ## Übergabe, Berechtigungen und Freigabe
 
-- **Zugriff.** Der Menüeintrag und die neuen Detail- und Reservierungsrouten sind für die aufgelösten aktiven SSO-/Mitarbeiterdatensätze von NSC und AKI freigeschaltet. Der neue Listenendpunkt prüft dieselben Identitäten serverseitig. Mandanten- und Aktionsrechte werden weiterhin in den vorhandenen Endpunkten geprüft.
-- **Daten und Aktionen.** Beide VL-Einstiege verwenden die bestehende Bestands- und Optionsquelle. Für den Pilotbetrieb gilt derselbe Warenkorb pro aktivem Mandanten. Bewusst ausgelöste Reservierungen, Speichervorgänge und Versandaktionen laufen über die regulären Endpunkte und wirken nach Bereitstellung auf die gewählten Daten.
-- **Abschluss.** Die App-Auftragsfinalisierung behält ihren bestehenden CS-Mail- und gegebenenfalls Kreditlimit-/Bankhinweisprozess. Verkaufs-Push und VL-Verkaufsmail werden vom bestehenden Abgleich ausgelöst, wenn der Auftrag im ERP als übernommen gemeldet wird und die Positionsdaten übereinstimmen. Für den Optionen-Einkauf gelten die separaten Bestellstatus und die bestehende Bestellübergabe. Der Pilot benötigt keine Datenbankmigration.
-- **Freigabe.** Beide Menüeinträge sind parallel vorhanden. Für eine spätere Ablösung sind neben dem Menü auch die Einstiege aus der Kundenansicht und den Warenkörben, Rücksprünge aus Details sowie die Rechte für Gruppen-VL und Optionsanzeige relevant. Die Umschaltung erfolgt erst nach fachlicher Freigabe.
+- Der Menüeintrag „VL“, die Kundenansicht und die Rücksprünge aus dem Warenkorb führen zur aktuellen VL unter `/vl`. Gespeicherte Links unter `/vl-new` werden weitergeleitet.
+- Der Listenendpunkt prüft die Anmeldung und den Mandantenzugriff. Die Frupack-Gruppe und Optionskarten erscheinen bei entsprechender Berechtigung. Reservierungen und Warenkorbpositionen aus ERP-Bestand sind auf den aktiven Mandanten beschränkt.
+- Die App-Auftragsfinalisierung verwendet den bestehenden CS-Mail- und gegebenenfalls Kreditlimit-/Bankhinweisprozess. Verkaufs-Push und VL-Verkaufsmail folgen, wenn der ERP-Abgleich die Übernahme des Auftrags und die übereinstimmenden Positionen bestätigt. Für den Optionen-Einkauf gelten die separaten Bestellstatus und die bestehende Bestellübergabe.
 
 ## Stellen im Code
 

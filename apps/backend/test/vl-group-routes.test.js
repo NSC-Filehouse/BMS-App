@@ -51,20 +51,18 @@ function request(path, query = {}, identity = pilot, method = 'get', body = {}) 
     const req = { query, params: { id: 'Shared PP||Warehouse||10-01-26-001-01||PP||Copo' }, body, userIdentity: identity, mandant: 'Frupack', database: databases[0] };
     const res = { status: () => res, json: resolve };
     const runHandler = () => route.stack.at(-1).handle(req, res, reject);
-    if (path.endsWith('/entries')) {
+    if (path === '/vl/entries') {
       route.stack.at(-2).handle(req, res, (error) => error ? reject(error) : runHandler());
     } else runHandler();
   });
 }
 
-test('AKI and NSC can load the redesigned VL with the same data as the existing pilot list', async () => {
+test('the standard VL preserves stock and options for users with the VL options preview', async () => {
   reset();
   const aki = { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true };
   const otherPilot = { shortCode: 'MFR', personNumber: 130, userId: 'm.frank', active: true };
   const delegate = { shortCode: 'KMU', personNumber: 126, userId: 'musah', active: true };
   const query = { vlScope: 'frupack-group', pageSize: 10 };
-  await assert.rejects(request('/vl-new/entries', query, otherPilot), { status: 403 });
-  await assert.rejects(request('/vl-new/entries', query, delegate), { status: 403 });
   await assert.rejects(request('/vl-new/entries', query, { ...aki, active: false }), { status: 403 });
   await assert.rejects(request('/vl-new/entries', query, { ...pilot, active: false }), { status: 403 });
   assert.equal(queries.length, 0);
@@ -72,8 +70,25 @@ test('AKI and NSC can load the redesigned VL with the same data as the existing 
   const redesigned = await request('/vl-new/entries', query, pilot);
   assert.deepEqual(redesigned, classic);
   assert.deepEqual(await request('/vl-new/entries', query, aki), classic);
+  assert.deepEqual(await request('/vl-new/entries', query, otherPilot), classic);
+  assert.deepEqual(await request('/vl-new/entries', query, delegate), classic);
   assert.equal(redesigned.meta.optionPositions, 1);
   assert.equal(redesigned.data.filter((item) => item.kind === 'stock').length, 2);
+});
+
+test('ordinary VL users can load stock with their existing mandant and group rights', async () => {
+  reset();
+  const outsideFrupack = { mainCompanyId: 2, active: true };
+  const ownList = await request('/vl-new/entries', { vlMandantId: '3', sort: 'received' }, outsideFrupack);
+  assert.deepEqual(ownList.data.map(item => item.kind), ['stock']);
+  assert.equal(ownList.meta.sort, 'received');
+  assert.equal(ownList.meta.optionsPreview, false);
+  assert.equal(ownList.meta.optionPositions, 0);
+  await assert.rejects(request('/vl-new/entries', { vlScope: 'frupack-group' }, outsideFrupack), { status: 403 });
+  const group = await request('/vl-new/entries', { vlScope: 'frupack-group' }, employee);
+  assert.deepEqual(group.data.map(item => item.sourceMandantId), [10, 3]);
+  permitted = [databases[0]];
+  await assert.rejects(request('/vl-new/entries', { vlMandantId: '10' }, employee), { status: 403 });
 });
 
 test('VL Neu orders filtered stock and options across mandants by date before pagination', async () => {

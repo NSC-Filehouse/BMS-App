@@ -199,7 +199,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
       return;
     }
     if (redesigned) {
-      navigate('/vl-new/reserve', { state: { source: item, vlMandantId, returnTo: productReturnTo(location) } });
+      navigate('/vl/reserve', { state: { source: item, vlMandantId, returnTo: productReturnTo(location) } });
       return;
     }
     const tomorrow = new Date();
@@ -230,7 +230,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
       if (redesigned) {
         const returnTo = productReturnTo(location);
         navigate('/order-cart', { state: {
-          fromVl: true, returnTo, shoppingReturnTo: location.state?.returnTo || { pathname: '/vl-new' },
+          fromVl: true, returnTo, shoppingReturnTo: location.state?.returnTo || { pathname: '/vl' },
         } });
       } else setCartSuccess(t('cart_added'));
     } catch (e) {
@@ -358,7 +358,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
 
   const handleBack = React.useCallback(() => {
     if (redesigned || location.state?.returnTo?.pathname) {
-      navigateToReturn(navigate, location.state?.returnTo, redesigned ? '/vl-new' : '/products');
+      navigateToReturn(navigate, location.state?.returnTo, redesigned ? '/vl' : '/products');
       return;
     }
     const fromVl = Boolean(location.state?.fromVl);

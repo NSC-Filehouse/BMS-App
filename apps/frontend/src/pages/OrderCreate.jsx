@@ -184,7 +184,7 @@ export default function OrderCreate({ redesigned = false }) {
       return;
     }
     if (redesigned || location.state?.fromVl) {
-      navigate(redesigned ? '/vl-new' : '/vl', {
+      navigate('/vl', {
         replace: true,
         state: location.state?.vlReturnState
           ? { vlReturnState: location.state.vlReturnState }
@@ -195,7 +195,7 @@ export default function OrderCreate({ redesigned = false }) {
     navigate('/orders', { replace: true });
   }, [location.state, navigate, redesigned]);
 
-  if (redesigned && !location.state?.source) return <Navigate to="/vl-new" replace />;
+  if (redesigned && !location.state?.source) return <Navigate to="/vl" replace />;
 
   return (
     <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', overflowX: 'hidden' }}>

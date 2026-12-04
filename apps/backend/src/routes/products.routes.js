@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncHandler, createHttpError, sendEnvelope, parseListParams } = require('../utils');
 const { requireMandant, requireMandantRead } = require('../middlewares/mandant.middleware');
 const { requirePilotFeature } = require('../middlewares/pilot-feature.middleware');
+const { pilotFeaturesForIdentity } = require('../pilot-features');
 const { runSQLQueryAccess } = require('../db/access');
 const { getDatabaseConnectionForIdentityById, getDatabaseConnectionForCompanyId } = require('../db/databases');
 const {
@@ -358,7 +359,8 @@ const loadVlEntries = ({ allowDateSort = false } = {}) => asyncHandler(async (re
   const stockSource = byReceivedDate ? VIEW_WITH_ORDER_DATE_SQL : VIEW_SQL;
   const search = parseProductSearch(q);
   const { whereSql, params } = buildWhereClause(req.query);
-  const offers = await loadOffers(null, { includeExpired: false, identity: req.userIdentity });
+  const { optionsVlPreview } = pilotFeaturesForIdentity(req.userIdentity);
+  const offers = optionsVlPreview ? await loadOffers(null, { includeExpired: false, identity: req.userIdentity }) : [];
   const batches = await Promise.all(databases.map(async database => {
     const stocks = await runSQLQueryAccess(database, `SELECT * FROM ${stockSource} ${whereSql}`, params).catch(error => {
       if (scope) throw createHttpError(503, 'Frupack Gruppe konnte nicht vollständig geladen werden.', { code: 'FRUPACK_GROUP_UNAVAILABLE', sourceMandantId: database.firmaId });
@@ -389,13 +391,13 @@ const loadVlEntries = ({ allowDateSort = false } = {}) => asyncHandler(async (re
   sendEnvelope(res, { status: 200, data: data.map(item => item.kind === 'option' ? item : applyTempOrderPlanning(item, planning.get(Number(item.sourceMandantId)))),
     meta: { mandant: req.mandant, page, pageSize, total: all.length, count: data.length, q,
       sort: byReceivedDate ? 'received' : 'vl', dir: byReceivedDate ? 'DESC' : 'ASC',
-      optionsPreview: true, includeExpired: false, search: searchMetadata(search),
+      optionsPreview: optionsVlPreview, includeExpired: false, search: searchMetadata(search),
       optionPositions: all.filter(item => item.kind === 'option').length,
       viewMandants: databases.map(database => ({ id: database.firmaId, name: database.name })) }, error: null });
 });
 
 router.get('/vl/entries', requireMandant, requirePilotFeature('optionsVlPreview'), loadVlEntries());
-router.get('/vl-new/entries', requireMandant, requirePilotFeature('vlRedesign'), loadVlEntries({ allowDateSort: true }));
+router.get('/vl-new/entries', requireMandant, loadVlEntries({ allowDateSort: true }));
 
 router.get('/products', requireMandant, asyncHandler(async (req, res) => {
   if (getVlScope(req.query)) return sendFrupackGroupVl(req, res, false);

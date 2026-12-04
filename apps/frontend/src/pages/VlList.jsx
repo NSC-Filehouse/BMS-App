@@ -491,8 +491,7 @@ function StockPositionListCard({
 export default function VlList({ redesigned = false }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const vlPath = redesigned ? '/vl-new' : '/vl';
-  const reservationPath = redesigned ? '/vl-new/reserve' : '/orders/new';
+  const reservationPath = redesigned ? '/vl/reserve' : '/orders/new';
   const { lang, t } = useI18n();
   const validityRefresh=useOptionValidityRefresh();
   const isFinePointer = useMediaQuery('(pointer: fine)');
@@ -853,12 +852,12 @@ export default function VlList({ redesigned = false }) {
       replace: true,
       state: {
         afterSelect: {
-          to: vlPath,
+          to: '/vl',
           state: { ...(location.state || {}), pendingCustomerAction, vlReturnState: getVlReturnState() },
         },
       },
     });
-  }, [getVlReturnState, location.state, navigate, pendingCustomerAction, vlPath]);
+  }, [getVlReturnState, location.state, navigate, pendingCustomerAction]);
 
   React.useEffect(() => {
     const pending = location.state?.pendingCustomerAction;
@@ -907,7 +906,7 @@ export default function VlList({ redesigned = false }) {
       const params = new URLSearchParams({ vlMandantId: getProductSourceMandantId(item, vlMandantId) });
       if (isGroupVl) params.set('vlScope', FRUPACK_GROUP_SCOPE);
       if (item.storageId != null) params.set('stockStorageId', item.storageId);
-      navigate(`${vlPath}/positions/${encodeURIComponent(getItemId(item))}?${params}`, {
+      navigate(`/vl/positions/${encodeURIComponent(getItemId(item))}?${params}`, {
         state: { returnTo: createVlReturnTo(location, getVlReturnState()) },
       });
       return;
@@ -923,7 +922,7 @@ export default function VlList({ redesigned = false }) {
         returnTo: createVlReturnTo(location, getVlReturnState()),
       },
     });
-  }, [getVlReturnState, isGroupVl, isItemReadOnly, location, navigate, redesigned, vlMandantId, vlPath]);
+  }, [getVlReturnState, isGroupVl, isItemReadOnly, location, navigate, redesigned, vlMandantId]);
 
   const handleRowTap = React.useCallback((item) => {
     const itemId = getVlPositionKey(item);
@@ -1044,7 +1043,7 @@ export default function VlList({ redesigned = false }) {
                 <ArrowBackIcon />
               </DisclosureBackButton>
             )}
-            <Typography variant="h5">{t(redesigned ? 'vl_new_title' : 'vl_title')}</Typography>
+            <Typography variant="h5">{t('vl_title')}</Typography>
           </Box>
           <TextField
             select

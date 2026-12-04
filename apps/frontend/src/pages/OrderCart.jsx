@@ -117,8 +117,8 @@ export default function OrderCart() {
       return;
     }
     const returnTo = location.state?.returnTo;
-    if (returnTo?.pathname?.startsWith('/vl-new/positions/')) {
-      navigateToReturn(navigate, returnTo.state?.returnTo, '/vl-new');
+    if (/^\/vl(?:-new)?\/positions\//.test(returnTo?.pathname || '')) {
+      navigateToReturn(navigate, returnTo.state?.returnTo, '/vl');
       return;
     }
     if (location.state?.fromVl || ['/vl', '/vl-new'].includes(returnTo?.pathname)) {
