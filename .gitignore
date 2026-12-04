@@ -4,6 +4,7 @@ node_modules/
 .pnp.*
 
 # Environment and machine-local configuration
+/AGENTS.md
 .env
 .env.*
 !.env.example
