@@ -98,7 +98,7 @@ function defaultOfferBody(offer, number, now) {
     'Dear Sir or Madam,',
     `Please find our offer ${number} attached. ${englishNonBindingNotice} Our general terms and conditions of sale and delivery apply.`,
     validityNotice.en,
-    `We hope our offer meets your requirements. When placing your order, please quote our offer reference ${number}. If you have any questions, we will be happy to help.`,
+    `We hope our offer is meeting your interest and looking forward to receive your order. When placing your order, please quote our offer reference ${number}. If you have any questions, we will be happy to help.`,
     `Kind regards\n${offer.senderName}`,
   ].join('\n\n');
   const greeting = weekdayGreetings[offerWeekday.format(now)];
@@ -107,7 +107,7 @@ function defaultOfferBody(offer, number, now) {
     ...(greeting ? [greeting] : []),
     `${greeting ? 'Anbei' : 'anbei'} senden wir Ihnen unser freibleibendes Angebot ${number} zu unseren allgemeinen Geschäfts- und Lieferbedingungen.`,
     validityNotice.de,
-    `Wir hoffen, unser Angebot sagt Ihnen zu, und freuen uns auf Ihren Auftrag. Bei Ihrer Bestellung bitten wir Sie, unsere Angebotsreferenz ${number} anzugeben. Für Rückfragen stehen wir Ihnen gerne zur Verfügung.`,
+    `Wir hoffen, unser Angebot sagt Ihnen zu und dürfen mit Ihrem Auftrag rechnen. Bei Ihrer Bestellung bitten wir Sie, unsere Angebotsreferenz ${number} anzugeben. Für Rückfragen stehen wir Ihnen gerne zur Verfügung.`,
     `Mit freundlichen Grüßen\n${offer.senderName}`,
   ].join('\n\n');
 }
