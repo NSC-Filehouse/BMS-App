@@ -59,11 +59,11 @@ export default function TempOffersList() {
     let active = true;
     setLoading(true);
     setError('');
-    apiRequest(
+    const refresh = () => apiRequest(
       `/temp-offers?${new URLSearchParams({ q, status, period, ownerScope, customerId, page: String(page), pageSize: '12' })}`,
     )
       .then((r) => {
-        if (active) setResult(r);
+        if (active) { setResult(r); setError(''); }
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -71,7 +71,10 @@ export default function TempOffersList() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    void refresh();
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 30000);
     return () => {
+      window.clearInterval(timer);
       active = false;
     };
   }, [q, status, period, ownerScope, page, customerId, revision]);

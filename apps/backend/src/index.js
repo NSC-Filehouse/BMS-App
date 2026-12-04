@@ -38,6 +38,7 @@ const { startTempOrderReworkPushWorker } = require('./db/temp-order-rework-push'
 const { startVlCompletionMailWorker } = require('./db/vl-completion-mail');
 const { startDailyVlMailWorker } = require('./db/daily-vl-mail');
 const { startPurchaseOrderMailWorker } = require('./db/purchase-order-mail-outbox');
+const { startOfferReplyNotifications } = require('./db/offer-reply-notifications');
 const { startOptionOfferMailWorker } = require('./db/option-offer-outbox');
 const { startOfferErpWorker } = require('./offers/erp-submission');
 
@@ -175,5 +176,6 @@ app.listen(config.port, config.host, () => {
   startDailyVlMailWorker();
   startPurchaseOrderMailWorker();
   startOptionOfferMailWorker();
+  startOfferReplyNotifications();
   startOfferErpWorker();
 });

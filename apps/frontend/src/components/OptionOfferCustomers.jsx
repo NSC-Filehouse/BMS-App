@@ -310,9 +310,10 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
       {visible.length ? (
         <Stack component="ul" divider={<Divider component="li" />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {visible.map(customer => {
-            const status = customer.offerStatus === 4 ? { Icon: CheckIcon, color: 'success', label: 'temp_offer_status_converted' }
+            const status = customer.customerAccepted ? { Icon: CheckIcon, color: 'success', label: 'offer_reply_accepted' }
+              : customer.orderConfirmed ? { Icon: CheckIcon, color: 'success', label: 'temp_offer_status_converted' }
               : customer.offerStatus === 5 ? { Icon: CloseIcon, color: 'error', label: 'temp_offer_status_not_interested' }
-              : customer.sent || customer.queued ? { Icon: HourglassEmptyIcon, color: 'primary', label: customer.queued ? 'option_offer_queued' : 'option_offer_sent' }
+              : customer.sent || customer.queued || customer.offerStatus === 4 ? { Icon: HourglassEmptyIcon, color: 'primary', label: customer.queued ? 'option_offer_queued' : 'option_offer_sent' }
               : null;
             const statusIcon = status && <Tooltip title={t(status.label)}>
               <Box sx={{ width: 40, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>

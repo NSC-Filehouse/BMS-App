@@ -11,6 +11,7 @@ const { checkMaterial } = require('./material-facts');
 const { checkMfi } = require('./mfi-compatibility');
 const { hasExecutiveAccess } = require('../executive-access');
 const { AKI, matchesActiveIdentity, hasDelegatedAkiReadAccess } = require('../aki-read-access');
+const { confirmedOfferOrders } = require('../offers/confirmed-orders');
 const { H } = require('../offers/storage');
 const { canViewAllOffers } = require('../offers/read-access');
 const { pilotFeaturesForIdentity } = require('../pilot-features');
@@ -117,7 +118,7 @@ async function loadOfferCustomerStatuses(companyId, positionId) {
       DECLARE @withOffer bit = CASE WHEN COL_LENGTH(N'BMSApp.OptionOfferMailOutbox', N'TempOfferId') IS NOT NULL
         AND COL_LENGTH(N'${H}', N'tag_status') IS NOT NULL THEN 1 ELSE 0 END;
       DECLARE @sql nvarchar(max) = N'SELECT m.CustomerNumber, m.Status'
-        + CASE WHEN @withOffer=1 THEN N', h.tag_status AS OfferStatus, h.tag_id AS OfferId, h.tag_created_by AS OfferOwner' ELSE N'' END
+        + CASE WHEN @withOffer=1 THEN N', h.tag_status AS OfferStatus, h.tag_id AS OfferId, h.tag_created_by AS OfferOwner, (SELECT r.Kind FROM BMSApp.OfferCustomerReply r WHERE r.Id=h.tag_customer_reply_id AND r.TempOfferId=h.tag_id) AS CustomerReply' ELSE N'' END
         + N' FROM BMSApp.OptionOfferMailOutbox m'
         + CASE WHEN @withOffer=1 THEN N' LEFT JOIN ${H} h ON h.tag_id=m.TempOfferId AND h.tag_company_id=m.CompanyId' ELSE N'' END
         + N' WHERE m.CompanyId=@company AND ${source}';
@@ -210,6 +211,7 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
   const offersEnabled = pilotFeaturesForIdentity(userIdentity, { mandant: database }).offers;
   const viewAll = offersEnabled && canViewAllOffers({ userIdentity, database });
   const shortCode = text(userIdentity?.shortCode).toUpperCase();
+  const confirmed = await confirmedOfferOrders(database, [...statuses.values()].filter(r => Number(r.OfferStatus) === 4).map(r => r.OfferId));
   const withStatus = customer => {
     const record = statuses.get(customer.id.toUpperCase());
     const status = text(record?.Status);
@@ -217,7 +219,8 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
     const offerId = Number(record?.OfferId);
     const canOpenOffer = offersEnabled && offerId > 0 && (viewAll || (shortCode && shortCode === text(record?.OfferOwner).toUpperCase()));
     return { ...customer, sent: status === 'sent', queued: Boolean(status && !['sent', 'failed'].includes(status)),
-      failed: status === 'failed', ...([4, 5].includes(offerStatus) ? { offerStatus } : {}),
+      failed: status === 'failed', ...(record?.CustomerReply === 'accepted' && offerStatus !== 5 && { customerAccepted: true }),
+      ...(confirmed.has(offerId) && { orderConfirmed: true }), ...([4, 5].includes(offerStatus) ? { offerStatus } : {}),
       ...(offerStatus === 2 ? { offerCreated: true } : {}),
       ...(canOpenOffer ? { offerId } : {}) };
   };

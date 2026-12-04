@@ -19,6 +19,8 @@ Alle Tabellen liegen im Schema `BMSApp` und werden durch
 | `OptionArticleNameRuleMandant` | Bestätigter Artikelindex je Namensregel und Mandant. |
 | `OptionOfferDocument` | Angebotsdaten und BMS-Originalausgabe für den persönlichen Versand. |
 | `OfferErpRollback` | Wiederholungsschlüssel, Ergebnis und Bereinigungsstand eines MAJA-Angebotsrückbaus. Der Beleg bleibt nach dem Entfernen des Temp-Angebots erhalten. |
+| `OfferCustomerReply` | Erkannte Kundenantworten und Gegenangebotswerte je Angebot. |
+| `OfferReplyNotification` | Zustellung der Push- und Mailhinweise an den absendenden AD. |
 | `OfferErpSubmission` | Gespeicherter MAJA-Aufruf, Wiederholungsschlüssel, Anlageantwort und Stand des PDF-Abrufs je Temp-Angebot. |
 | `OptionOfferMailOutbox` | Versandstatus je Mandant, Optionsposition und Kunde für persönliche Optionsangebote. |
 | `OrderReminderState` | Erinnerungszustände für noch nicht übergebene App-Aufträge. |

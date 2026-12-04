@@ -98,7 +98,7 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
       if (name in dependencies) return dependencies[name];
       if (name.startsWith('@mui/') || name.includes('/components/') || name.endsWith('.jsx')) return new Proxy({}, { get: (_target, key) => String(key) });
       throw new Error(`Unexpected dependency: ${name}`);
-    }, module, { getItem: () => null, setItem() {} }, { addEventListener() {}, removeEventListener() {} });
+    }, module, { getItem: () => null, setItem() {} }, { addEventListener() {}, removeEventListener() {}, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {} });
     return module.exports;
   }
   if (relativePath.endsWith('/OptionOfferCustomers.jsx') || relativePath.endsWith('/TempOffersList.jsx')) {
@@ -712,7 +712,7 @@ test('the detail offers local deletion for a rejected generated offer', async ()
 
 test('recorded offers sort with article buyers and remain visible under the sales filter', async () => {
   const view = await mount('../src/components/OptionOfferCustomers.jsx', {
-    customers: [{ id: 'Z', name: 'Zeta', salesCode: 'ADM' }, { id: 'B', name: 'Beta', offerId: 11, offerStatus: 4, salesCode: 'TPR' },
+    customers: [{ id: 'Z', name: 'Zeta', salesCode: 'ADM' }, { id: 'B', name: 'Beta', offerId: 11, offerStatus: 4, orderConfirmed: true, salesCode: 'TPR' },
       { id: 'A', name: 'Alpha', salesCode: 'ADM' }], salesFilter: { enabled: true },
   }, async () => assert.fail('Unexpected request'));
   await view.flush();

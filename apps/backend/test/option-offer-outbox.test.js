@@ -72,6 +72,21 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
   assert.equal(calls[1].transaction, false);
 });
 
+test('new customer dispatch addresses all reply drafts to the sales mailbox with the sending AD in CC', async () => {
+  const draft = { ...row, createdBy: 'OTHER', status: 'sending', offerJson: JSON.stringify({ ...offer, replyAddress: 'angebot@frupack.de', companyId: 3 }) };
+  let submitted;
+  await deliverOffer({ submitMail: async request => { submitted = request; return { id: 'm', status: 'Pending' }; } }, draft);
+  assert.deepEqual(submitted.to, [{ address: offer.recipientEmail }]);
+  assert.equal(submitted.clientMessageId, 'bms-app:customer-offer:42-key');
+  const drafts = [...submitted.body.matchAll(/href="(mailto:[^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
+  assert.equal(drafts.length, 3);
+  for (const link of drafts) {
+    assert.equal(link.pathname, 'angebot@frupack.de');
+    assert.equal(link.searchParams.get('cc'), offer.senderEmail);
+    assert.match(link.searchParams.get('subject'), /AN-42/);
+  }
+});
+
 test('when another user releases a draft, only the original creator receives the mail', async () => {
   const draft = { ...row, sellerId: 'FRU', sellerName: 'Frupack Plastic GmbH', status: 'sending', createdBy: 'eri ', offerJson: JSON.stringify({ ...offer, kind: 'app', companyId: 3 }) };
   await deliverOffer({ submitMail: async request => {

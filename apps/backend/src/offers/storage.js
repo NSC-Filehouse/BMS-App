@@ -61,6 +61,10 @@ function select(fields, alias = '') {
     .join(', ');
 }
 const headerSelect = `${select(headerFields, 'h.')},h.tag_id AS id,h.tag_status AS status,h.tag_created_by AS createdBy,h.tag_created_at AS createdAt,
+ (SELECT m.SenderCode FROM BMSApp.OptionOfferMailOutbox m JOIN BMSApp.OptionOfferDocument d ON d.OptionOfferMailId=m.Id
+  WHERE m.TempOfferId=h.tag_id AND m.CompanyId=h.tag_company_id AND m.Status='sent'
+  AND JSON_VALUE(d.OfferJson,'$.replyAddress') IS NOT NULL) AS replySender,
+ (SELECT r.Kind FROM BMSApp.OfferCustomerReply r WHERE r.Id=h.tag_customer_reply_id AND r.TempOfferId=h.tag_id) AS customerReply,
  h.tag_modified_at AS modifiedAt,${bmsOfferNumberSql} AS bmsOfferNumber,h.tag_copy_source_id AS copySourceId,h.tag_return_comment AS returnComment,
  sys.fn_varbintohexstr(h.tag_version) AS version`;
 const positionSelect = `${select(positionFields)},tagp_id AS id,sys.fn_varbintohexstr(tagp_reservation_version) AS reservationVersion`;

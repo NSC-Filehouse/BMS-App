@@ -1445,6 +1445,53 @@ BEGIN TRY
   EXEC(N'ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;');
  END;
 
+IF OBJECT_ID(N'BMSApp.tbl_Temp_Angebot', N'U') IS NULL
+    THROW 51000, N'Das zentrale BMSApp-Angebotsschema fehlt.', 1;
+
+IF OBJECT_ID(N'BMSApp.OfferCustomerReply', N'U') IS NULL
+BEGIN
+    CREATE TABLE [BMSApp].[OfferCustomerReply] (
+        Id bigint IDENTITY PRIMARY KEY,
+        CompanyId int NOT NULL,
+        TempOfferId int NULL REFERENCES BMSApp.tbl_Temp_Angebot(tag_id) ON DELETE SET NULL,
+        MailJobId bigint NOT NULL,
+        MessageKey char(64) NOT NULL,
+        InternetMessageId nvarchar(998) NULL,
+        ReceivedAt datetime2(3) NOT NULL,
+        SenderEmail nvarchar(320) NOT NULL,
+        Recipients nvarchar(max) NOT NULL CHECK (ISJSON(Recipients)=1),
+        ReplyText nvarchar(max) NOT NULL,
+        Kind varchar(12) NOT NULL CHECK (Kind IN ('accepted','counter','declined')),
+        PricePerTonne decimal(19,4) NULL,
+        QuantityKg decimal(19,3) NULL,
+        Comment nvarchar(4000) NULL,
+        Recognition varchar(12) NOT NULL,
+        Applied bit NOT NULL,
+        CONSTRAINT UQ_OfferCustomerReply_Message UNIQUE (CompanyId, MessageKey)
+    );
+END;
+
+IF COL_LENGTH('BMSApp.tbl_Temp_Angebot','tag_customer_reply_id') IS NULL
+    ALTER TABLE [BMSApp].[tbl_Temp_Angebot] ADD [tag_customer_reply_id] bigint NULL;
+
+IF OBJECT_ID(N'BMSApp.OfferReplyNotification', N'U') IS NULL
+BEGIN
+    CREATE TABLE [BMSApp].[OfferReplyNotification] (
+        ReplyId bigint NOT NULL REFERENCES BMSApp.OfferCustomerReply(Id),
+        Channel varchar(4) NOT NULL CHECK (Channel IN ('push','mail')),
+        Recipient nvarchar(320) NOT NULL,
+        AvailableAt datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+        Lease uniqueidentifier NULL,
+        Attempts int NOT NULL DEFAULT 0,
+        ServiceId nvarchar(100) NULL,
+        CompletedAt datetime2 NULL,
+        LastError nvarchar(500) NULL,
+        PRIMARY KEY (ReplyId, Channel)
+    );
+    CREATE INDEX IX_OfferReplyNotification_Due ON BMSApp.OfferReplyNotification(AvailableAt)
+        WHERE CompletedAt IS NULL;
+END;
+
  -- Fail before adding constraints/indexes to incompatible existing tables.
  IF OBJECT_ID(N'BMSApp.OptionArticleNameRule', N'U') IS NULL
    CREATE TABLE [BMSApp].[OptionArticleNameRule] (
@@ -2386,7 +2433,33 @@ BEGIN TRY
 {"table":"OfferErpSubmission","column":"AttemptCount","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"OfferErpSubmission","column":"RetryAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"OfferErpSubmission","column":"LeaseId","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"OfferErpSubmission","column":"LastError","type":"nvarchar","length":3000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"}
+{"table":"OfferErpSubmission","column":"LastError","type":"nvarchar","length":3000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"Id","type":"bigint","length":8,"precision":19,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"CompanyId","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"TempOfferId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"MailJobId","type":"bigint","length":8,"precision":19,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"MessageKey","type":"char","length":64,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"InternetMessageId","type":"nvarchar","length":1996,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"ReceivedAt","type":"datetime2","length":7,"precision":23,"scale":3,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"SenderEmail","type":"nvarchar","length":640,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"Recipients","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"ReplyText","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"Kind","type":"varchar","length":12,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"PricePerTonne","type":"decimal","length":9,"precision":19,"scale":4,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"QuantityKg","type":"decimal","length":9,"precision":19,"scale":3,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferCustomerReply","column":"Comment","type":"nvarchar","length":8000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"Recognition","type":"varchar","length":12,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferCustomerReply","column":"Applied","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"ReplyId","type":"bigint","length":8,"precision":19,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"Channel","type":"varchar","length":4,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferReplyNotification","column":"Recipient","type":"nvarchar","length":640,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferReplyNotification","column":"AvailableAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"Lease","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"Attempts","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"ServiceId","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"OfferReplyNotification","column":"CompletedAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"OfferReplyNotification","column":"LastError","type":"nvarchar","length":1000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Angebot","column":"tag_customer_reply_id","type":"bigint","length":8,"precision":19,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null}
 ]';
  IF EXISTS (
   SELECT e.tableName,e.columnName,e.typeName,e.maxLength,e.precisionValue,e.scaleValue,e.nullableValue,e.identityValue,e.computedValue,e.collationName
@@ -2687,8 +2760,9 @@ BEGIN TRY
  IF NOT EXISTS(SELECT 1 FROM sys.foreign_keys WHERE parent_object_id=OBJECT_ID(N'BMSApp.OptionOfferMailOutbox') AND name=N'FK_OptionOfferMailOutbox_TempOffer')
   EXEC(N'ALTER TABLE [BMSApp].[OptionOfferMailOutbox] WITH CHECK ADD CONSTRAINT [FK_OptionOfferMailOutbox_TempOffer] FOREIGN KEY ([TempOfferId]) REFERENCES [BMSApp].[tbl_Temp_Angebot] ([tag_id]);');
 
+
  COMMIT TRANSACTION;
- SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,48 AS expectedTables,N'installed' AS result;
+ SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,51 AS expectedTables,N'installed' AS result;
 END TRY
 BEGIN CATCH
  IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;

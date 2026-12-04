@@ -4,7 +4,7 @@ const { productAvailabilitySource } = require('../db/product-availability');
 const { buildTempPlanningKey, getTempOrderPlanningEntry, loadTempOrderPlanning } = require('../db/temp-order-planning');
 const { parseMandantIdFromBeNumber } = require('../mandant-prefix');
 const { pilotFeaturesForIdentity } = require('../pilot-features');
-const { hasExecutiveAccess } = require('../executive-access');
+const { canEditAllOffers } = require('./read-access');
 const { createHttpError } = require('../utils');
 const { H, P, bmsOfferNumberSql, read } = require('./storage');
 const { apiPendingStatus } = require('./erp-submission');
@@ -28,7 +28,17 @@ async function linkedOfferPositions(query, offerId) {
   return new Set(result.rows.map((row) => Number(row.id)));
 }
 
+function canConvertSentOffer(req, offer) {
+  const code = text(req.userIdentity?.shortCode).toUpperCase();
+  return Boolean(!req.database?.readOnly && code && code === text(offer.replySender).toUpperCase()
+    && pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers);
+}
+
 async function readOfferForOrder(query, req, offerId, owner, locked = false) {
+  const pilot = pilotFeaturesForIdentity(req.userIdentity).offerToOrder;
+  if (!pilot && (req.database.readOnly || Number(req.database.firmaId) === 0 || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers)) {
+    throw createHttpError(403, 'Angebotsübernahme nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
+  }
   if (!await hasOfferOrderSchema(query)) {
     throw createHttpError(503, 'Die Datenbank muss für die Angebotsübernahme aktualisiert werden.', {
       code: 'OFFER_ORDER_SCHEMA_MISSING',
@@ -37,6 +47,9 @@ async function readOfferForOrder(query, req, offerId, owner, locked = false) {
   const offer = await read(query, offerId, req.database.firmaId, owner, locked);
   if (!offer) {
     throw createHttpError(404, 'Angebot nicht gefunden.', { code: 'OFFER_NOT_FOUND' });
+  }
+  if (!pilot && !canConvertSentOffer(req, offer)) {
+    throw createHttpError(403, 'Angebotsübernahme nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
   }
   if ([1, apiPendingStatus].includes(offer.status)) {
     throw createHttpError(409, 'Bitte zuerst die BMS-Übernahme des Angebots abwarten.', {
@@ -98,7 +111,7 @@ function orderConversionInput(req, body, positions) {
   const offerId = text(body.offerSourceId);
   const ids = positions.map((position) => text(position?.offerPositionId));
   if (!offerId && !ids.some(Boolean)) return null;
-  if (!pilotFeaturesForIdentity(req.userIdentity).offerToOrder) {
+  if (!req.userIdentity || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers) {
     throw createHttpError(403, 'Die Angebotsübernahme ist nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
   }
   const isId = (value) => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647;
@@ -132,7 +145,7 @@ async function resolveOfferSuppliers(database, sources) {
 }
 
 async function assertOrderConversion(query, req, conversion, customerId, positions) {
-  const owner = hasExecutiveAccess(req.userIdentity) ? null : req.userIdentity.shortCode;
+  const owner = canEditAllOffers(req) ? null : req.userIdentity.shortCode;
   const offer = await readOfferForOrder(query, req, conversion.offerId, owner, true);
   if (text(offer.version).toLowerCase() !== conversion.version.toLowerCase()) {
     throw createHttpError(409, 'Das Angebot wurde inzwischen geändert. Bitte neu laden.', { code: 'OFFER_VERSION_CONFLICT' });
@@ -306,6 +319,6 @@ async function prepareOfferOrder(req, offer) {
 }
 
 module.exports = {
-  readOfferForOrder, assertOfferPositionsEditable, orderConversionInput, assertOrderConversion,
+  canConvertSentOffer, readOfferForOrder, assertOfferPositionsEditable, orderConversionInput, assertOrderConversion,
   linkOfferPosition, markOfferConverted, unlinkOfferPositions, prepareOfferOrder, loadOfferOrderIds, hasOfferOrderSchema,
 };

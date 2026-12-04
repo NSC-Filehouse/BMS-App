@@ -217,7 +217,7 @@ export function OptionPositionDetails({ offer, position, supplierField, purchase
   }, [requestKey, offerScope, audienceEndpoint, query, audienceRevision, t]);
 
   React.useEffect(() => {
-    if (!audience?.customers?.some(customer => customer.queued)) return undefined;
+    if (!audience?.customers?.some(customer => customer.queued || customer.sent)) return undefined;
     const timer = window.setTimeout(() => setAudienceRevision(value => value + 1), 15000);
     return () => window.clearTimeout(timer);
   }, [audience]);

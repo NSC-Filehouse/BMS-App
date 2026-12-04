@@ -20,7 +20,7 @@ export default function ProductOfferCustomers({ item, query, readOnly }) {
   }, [endpoint, query, revision, t]);
 
   React.useEffect(() => {
-    if (!audience?.customers?.some(customer => customer.queued)) return undefined;
+    if (!audience?.customers?.some(customer => customer.queued || customer.sent)) return undefined;
     const timer = window.setTimeout(() => setRevision(value => value + 1), 15000);
     return () => window.clearTimeout(timer);
   }, [audience]);

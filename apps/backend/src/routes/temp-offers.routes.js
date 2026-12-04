@@ -42,7 +42,8 @@ const { offerRollbackControl, rollbackOffer } = require('../offers/erp-rollback'
 const { synchronizeReservations } = require('../offers/reservations');
 const { pilotFeaturesForIdentity, canReadProcurement } = require('../pilot-features');
 const { procurementSchemaReady, loadOrderProcurement } = require('../db/linked-procurement');
-const { readOfferForOrder, prepareOfferOrder, assertOfferPositionsEditable, loadOfferOrderIds, hasOfferOrderSchema } = require('../offers/order-conversion');
+const { includeOrderConfirmation } = require('../offers/confirmed-orders');
+const { canConvertSentOffer, readOfferForOrder, prepareOfferOrder, assertOfferPositionsEditable, loadOfferOrderIds, hasOfferOrderSchema } = require('../offers/order-conversion');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
@@ -287,7 +288,12 @@ router.get(
       params.push(year, year + 1);
     }
     const namedStatus = { draft: 0, rework: 3 };
-    if (req.query.status === 'sent') clauses.push(`h.tag_status IN (1,2,${apiPendingStatus})`);
+    const replies = { accepted: 'accepted', counter: 'counter', declined: 'declined' };
+    if (req.query.status === 'declined') clauses.push('h.tag_status=5');
+    else if (Object.hasOwn(replies, req.query.status)) {
+      clauses.push('h.tag_status<>5 AND EXISTS (SELECT 1 FROM BMSApp.OfferCustomerReply r WHERE r.Id=h.tag_customer_reply_id AND r.Kind=?)');
+      params.push(replies[req.query.status]);
+    } else if (req.query.status === 'sent') clauses.push(`h.tag_status IN (1,2,${apiPendingStatus})`);
     else if (Object.hasOwn(namedStatus, req.query.status)) {
       clauses.push('h.tag_status=?');
       params.push(namedStatus[req.query.status]);
@@ -307,7 +313,7 @@ router.get(
     if (search) {
       const like = `%${search.replace(/[\[\]%_]/g, (c) => `[${c}]`)}%`;
       clauses.push(
-        `(CONCAT(h.tag_customer_name,N' ',h.tag_customer_reference,N' ',h.tag_internal_note,N' ',${bmsOfferNumberSql},N' AN-',h.tag_id) LIKE ? OR EXISTS(SELECT 1 FROM ${P} p WHERE p.tagp_offer_id=h.tag_id AND CONCAT(p.tagp_article,N' ',p.tagp_article_index) LIKE ?))`,
+        `(CONCAT(h.tag_customer_name,N' ',h.tag_customer_reference,N' ',h.tag_internal_note,N' ',CASE WHEN h.tag_status=5 THEN N'Kunde hat kein Interesse Customer is not interested' ELSE (SELECT CASE r.Kind WHEN 'accepted' THEN N'Angebot angenommen Offer accepted' WHEN 'counter' THEN N'Gegenangebot erhalten Counteroffer received' END FROM BMSApp.OfferCustomerReply r WHERE r.Id=h.tag_customer_reply_id) END,N' ',${bmsOfferNumberSql},N' AN-',h.tag_id) LIKE ? OR EXISTS(SELECT 1 FROM ${P} p WHERE p.tagp_offer_id=h.tag_id AND CONCAT(p.tagp_article,N' ',p.tagp_article_index) LIKE ?))`,
       );
       params.push(like, like);
     }
@@ -317,11 +323,14 @@ router.get(
     ).rows[0].total;
     const rows = (
       await query(
-        `SELECT ${headerSelect} FROM ${H} h WHERE ${where} ORDER BY h.tag_created_at DESC,h.tag_id DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+        `SELECT ${headerSelect} FROM ${H} h WHERE ${where}
+          ORDER BY CASE WHEN h.tag_customer_reply_id IS NOT NULL OR h.tag_status=5 THEN COALESCE(h.tag_modified_at,h.tag_created_at) ELSE h.tag_created_at END DESC,
+                   h.tag_id DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
         [...params, (page - 1) * pageSize, pageSize],
       )
     ).rows;
     if (rows.length) {
+      await includeOrderConfirmation(req.database, rows);
       const awaitingPdf = rows.filter((row) => row.status === apiPendingStatus && row.bmsOfferNumber);
       if (awaitingPdf.length && await offerErpSchemaReady(query)) {
         const states = (await query(
@@ -350,14 +359,15 @@ router.get(
 router.get(
   '/temp-offers/:id/order-draft',
   ...gate,
-  requirePilotFeature('offerToOrder'),
   asyncHandler(async (req, res) => {
     const offer = await readOfferForOrder(query, req, offerId(req), offerOwnerFilter(req));
     await customer(req, offer.customerId);
     const draft = await prepareOfferOrder(req, offer);
-    if (req.query?.preparePurchases === '1' && draft.positions.some((position) => position.requiresPurchase)
-      && !await procurementSchemaReady()) {
-      throw createHttpError(503, 'Die Datenbank muss für die Auftragsbeschaffung aktualisiert werden.', { code: 'PROCUREMENT_SCHEMA_MISSING' });
+    if (req.query?.preparePurchases === '1' && draft.positions.some((position) => position.requiresPurchase)) {
+      if (!pilotFeaturesForIdentity(req.userIdentity).linkedProcurement) {
+        throw createHttpError(403, 'Für diesen Auftrag fehlt Bestand. Bitte die Beschaffung durch einen berechtigten Mitarbeiter veranlassen.', { code: 'PROCUREMENT_REQUIRED' });
+      }
+      if (!await procurementSchemaReady()) throw createHttpError(503, 'Die Datenbank muss für die Auftragsbeschaffung aktualisiert werden.', { code: 'PROCUREMENT_SCHEMA_MISSING' });
     }
     sendEnvelope(res, { data: draft });
   }),
@@ -432,7 +442,14 @@ router.get(
         return { id, procurementStatus: procurement?.status ?? null };
       }));
     }
-    row.canMarkNotInterested = !row.readOnly && ownOffer && !row.orders?.length && notInterestedSourceStatuses.includes(row.status);
+    await includeOrderConfirmation(req.database, [row]);
+    if (row.customerReply === 'counter' && row.status !== 5) {
+      [row.counterOffer] = (await query(`SELECT r.PricePerTonne AS price, r.QuantityKg AS quantity, r.Comment AS comment
+        FROM BMSApp.OfferCustomerReply r JOIN ${H} h ON h.tag_customer_reply_id=r.Id AND h.tag_id=r.TempOfferId
+        WHERE h.tag_id=? AND h.tag_company_id=?`, [row.id, req.database.firmaId])).rows;
+    }
+    row.canConvertSentOffer = !row.readOnly && canConvertSentOffer(req, row);
+    row.canMarkNotInterested = !row.readOnly && (ownOffer || row.canConvertSentOffer) && !row.orders?.length && notInterestedSourceStatuses.includes(row.status);
     row.canDeleteRejectedOffer = !row.readOnly && row.generated === true && failedBeforeMail
       && !row.orders?.length && isOwnRejectedOffer(req, row) && row.erpSubmission?.rejectedBeforeCreation === true;
     row.erpRollback = await offerRollbackControl(query, req, row);
@@ -448,8 +465,8 @@ router.post(
     const companyId = req.database.firmaId;
     const createdBy = owner(req);
     const row = await withSqlTransaction(config.sql.database, async ({ query: tx }) => {
-      const current = await read(tx, id, companyId, createdBy, true);
-      if (!current) notFound();
+      const current = await read(tx, id, companyId, offerOwnerFilter(req), true);
+      if (!current || (text(current.createdBy).toUpperCase() !== createdBy.toUpperCase() && !canConvertSentOffer(req, current))) notFound();
       requireVersion(current, req.body?.version);
       await assertOfferPositionsEditable(tx, id);
       if (!notInterestedSourceStatuses.includes(current.status)) {
@@ -458,7 +475,7 @@ router.post(
         });
       }
       const [updated] = (await tx(`
-        UPDATE ${H} SET tag_status=5,tag_modified_at=SYSUTCDATETIME(),tag_modified_by=?
+        UPDATE ${H} SET tag_status=5,tag_customer_reply_id=NULL,tag_modified_at=SYSUTCDATETIME(),tag_modified_by=?
         OUTPUT inserted.tag_status AS status, CONVERT(varchar(18),inserted.tag_version,1) AS version
         WHERE tag_id=? AND tag_company_id=?
       `, [createdBy, id, companyId])).rows;

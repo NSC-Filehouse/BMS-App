@@ -127,10 +127,15 @@ Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
-Beim Versand in der Testphase erhält ausschließlich der ursprüngliche
-Angebotsersteller die unveränderte ERP-PDF und die Angebots-XML. Der
-Mail-Worker benötigt den MailService. `BMS_OPTION_OFFER_MAIL_ENABLED=false`
-schaltet den Mail-Worker ab.
+Neue Versandaufträge der eingerichteten Mandanten gehen an den ausgewählten Kundenkontakt. Die drei Antwortbuttons adressieren das Angebots­postfach des Mandanten und setzen den absendenden AD in CC. Der Freitexthinweis nennt die Angebotsadresse und die BMS-Angebotsnummer. Bereits eingereihte Vorschauen, MAJA-Testvorgänge und Mandanten ohne eingerichtete Angebotsadresse verwenden den Vorschaumodus. Der Versandauftrag speichert die Zuordnung zum Zeitpunkt der Freigabe. Der Mail-Worker benötigt den MailService. `BMS_OPTION_OFFER_MAIL_ENABLED=false` schaltet den Mail-Worker ab.
+
+## Kundenantworten
+
+Der eigenständige [Angebotsreader](https://github.com/NSC-Filehouse/Angebotsreader) liest die Buchhaltungsordner alle fünf Minuten. Die Migration `apps/backend/sql/upgrades/offer-customer-replies.sql` gehört in die zentrale BMS-Datenbank. Sie legt die Antwort- und Benachrichtigungstabellen im Schema BMSApp an. Eigene Installationen können `BMS_OFFER_REPLY_ADDRESSES` in App und Reader setzen. Die Vorgabe enthält die zehn Angebotsadressen der Mandanten 2 bis 9, 15 und 16. `BMS_OFFER_APP_URL` steuert den Angebotslink in der AD-Mail.
+
+Die Übersicht zeigt die Kundenentscheidung in der vorhandenen Statuszeile. Eine neue Antwort rückt das Angebot im gewählten Filter nach oben. Die Suche findet auch „Angebot angenommen“, „Gegenangebot erhalten“ und „Kunde hat kein Interesse“. Bei einem Gegenangebot stehen die ausgefüllten Konditionen unten im Detail. In der VL- und Optionskundenliste bleibt die Sanduhr bis zur Annahme oder bestätigten Auftragsübernahme stehen. Eine Absage ergibt ein rotes X. Der bestätigte Auftragsweg setzt für alle verknüpften Positionen einen Temp-Auftrag mit Status 2 und einen zugehörigen ERP-Auftragsindex im Mandanten voraus.
+
+Jede wirksame Antwort erhält einen Push-Auftrag für den absendenden AD. Eine zusätzliche App-Mail wird eingereiht, wenn seine Adresse in den ursprünglichen An- und CC-Empfängern fehlt. Beide Zustellungen haben einen eigenen Verarbeitungsstand. Fehlende Push-Abos und Zustellfehler sind in `BMSApp.OfferReplyNotification.LastError` sichtbar.
 
 ### API-Versand einschalten
 

@@ -1,3 +1,4 @@
+import OpenOfferReply from './pages/OpenOfferReply.jsx';
 import React from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 
@@ -56,6 +57,7 @@ function AppRoutes() {
       <Routes location={backgroundLocation || location}>
         <Route element={<Layout />}>
           <Route path="/" element={<Start />} />
+          <Route path="/offer-replies/:company/:id" element={<OpenOfferReply />} />
           <Route path="/mandants/select" element={<Start selectionMode />} />
           <Route path="/database-unavailable" element={<DatabaseUnavailable />} />
 
@@ -204,7 +206,7 @@ function AppRoutes() {
         <Route path="/temp-offers/new" element={<MandantGuard><FeatureGuard feature="offers"><TempOfferEditor /></FeatureGuard></MandantGuard>} />
         <Route path="/temp-offers/:id" element={<MandantGuard><FeatureGuard feature="offers"><TempOfferDetail /></FeatureGuard></MandantGuard>} />
         <Route path="/temp-offers/:id/edit" element={<MandantGuard><FeatureGuard feature="offers"><TempOfferEditor /></FeatureGuard></MandantGuard>} />
-        <Route path="/temp-offers/:offerSourceId/order/new" element={<MandantGuard><FeatureGuard feature="offerToOrder"><OfferOrderStart /></FeatureGuard></MandantGuard>} />
+        <Route path="/temp-offers/:offerSourceId/order/new" element={<MandantGuard><FeatureGuard feature="offers"><OfferOrderStart /></FeatureGuard></MandantGuard>} />
         <Route path="/temp-offers/:offerSourceId/order-purchase" element={<MandantGuard><FeatureGuard feature="linkedProcurement"><OfferOrderPurchase /></FeatureGuard></MandantGuard>} />
         <Route
           path="/temp-orders"

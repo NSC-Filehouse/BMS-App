@@ -72,13 +72,13 @@ export default function TempOfferDetail() {
     let active = true;
     const refresh = () => apiRequest(`/temp-offers/${id}`)
       .then((r) => {
-        if (active) setOffer(r.data);
+        if (active) { setOffer(r.data); setError(''); }
       })
       .catch((e) => {
         if (active) setError(e.message);
       });
     void refresh();
-    const timer = waiting ? window.setInterval(refresh, 10000) : null;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, waiting ? 10000 : 30000);
     return () => {
       active = false;
       if (timer !== null) window.clearInterval(timer);
@@ -212,7 +212,7 @@ export default function TempOfferDetail() {
             />
             <InfoRow
               label={t('temp_order_status')}
-              value={offerStatus(offer.status, t, { bmsOfferNumber: offer.bmsOfferNumber, erpState: erp?.state })}
+              value={offerStatus(offer.status, t, { ...offer, erpState: erp?.state })}
             />
             {erp?.state === 'document' && <Alert severity="info" sx={{ my: 1 }}>{t('offer_erp_pdf_pending')}</Alert>}
             {(erp?.state === 'rollback' || rollback?.error) && rollback?.error !== error && (
@@ -383,7 +383,7 @@ export default function TempOfferDetail() {
                   {t('offer_not_interested')}
                 </Button>
               )}
-              {features.offerToOrder && !offer.readOnly && ![4, 5].includes(offer.status) && (
+              {(features.offerToOrder || offer.canConvertSentOffer) && !offer.readOnly && ![4, 5].includes(offer.status) && (
                 <Button
                   variant="contained"
                   color="primary"
@@ -403,6 +403,11 @@ export default function TempOfferDetail() {
                 </Button>
                 {order.procurementStatus && <Typography variant="caption">{t('procurement_status_' + order.procurementStatus)}</Typography>}
               </Box>)}
+            </Box>}
+            {offer.customerReply === 'counter' && offer.status !== 5 && offer.counterOffer && <Box sx={{ mt: 1 }}>
+              {offer.counterOffer.price != null && <Typography variant="body2">{en ? 'Requested price' : 'Wunschpreis'}: {Number(offer.counterOffer.price).toLocaleString(lang, { maximumFractionDigits: 4 })} EUR/t</Typography>}
+              {offer.counterOffer.quantity != null && <Typography variant="body2">{en ? 'Quantity' : 'Menge'}: {Number(offer.counterOffer.quantity).toLocaleString(lang)} kg</Typography>}
+              {offer.counterOffer.comment && <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{en ? 'Comment' : 'Bemerkung'}: {offer.counterOffer.comment}</Typography>}
             </Box>}
           </CardContent>
         </Card>

@@ -11,8 +11,11 @@ const offerStatusLabelKeys = {
   [OFFER_API_PENDING_STATUS]: TEMP_ORDER_STATUS_LABEL_KEYS[1],
 };
 
-export const offerStatus = (status, t, { bmsOfferNumber, erpState } = {}) => {
+export const offerStatus = (status, t, { bmsOfferNumber, erpState, customerReply, orderConfirmed } = {}) => {
   const statusNumber = Number(status);
+  if (statusNumber === 4 && orderConfirmed === false) return t(customerReply === 'accepted' ? 'offer_reply_accepted' : 'offer_order_in_progress');
+  if (statusNumber !== 5 && customerReply === 'accepted' && statusNumber !== 4) return t('offer_reply_accepted');
+  if (statusNumber !== 5 && customerReply === 'counter' && statusNumber !== 4) return t('offer_reply_counter');
   if (statusNumber === OFFER_API_PENDING_STATUS && bmsOfferNumber) {
     if (erpState === 'rollback') return t('offer_erp_rollback_pending');
     return t(erpState === 'blocked' ? 'offer_erp_pdf_blocked_status' : 'offer_erp_pdf_pending_status');

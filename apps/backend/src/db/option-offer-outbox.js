@@ -7,6 +7,7 @@ const { readTempOfferDocument, assembleOfferMail, singleEmail } = require('../op
 const { loadGeneratedOfferHeaders, createGeneratedTempOffer } = require('../offers/erp-mail');
 const { H, P, bmsOfferNumberSql, dbIdentifier } = require('../offers/storage');
 const { getUserIdentityByShortCode } = require('./users');
+const { parseMandantAddressMap } = require('../mail/order-mail');
 const { createHttpError } = require('../utils');
 const { apiPendingStatus, offerErpSendEnabled } = require('../offers/erp-submission');
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
@@ -69,7 +70,10 @@ async function writeOfferMail(query, offer, tempOfferId, existing) {
     OUTPUT inserted.Id AS id
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
-  await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify(offer)]);
+  const isTestSubmission = offer.erpApi && config.offerApi.environment === 'test';
+  const configuredAddress = parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(Number(offer.companyId));
+  const replyAddress = isTestSubmission ? null : singleEmail(configuredAddress) || null;
+  await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress })]);
 }
 
 function assertOfferMailReplaceable(existing, offer) {
@@ -252,18 +256,20 @@ async function deliverOffer(client, row) {
       };
       let recipient;
       const creatorCode = String(row.createdBy ?? '').trim().toUpperCase();
-      if (creatorCode) {
+      if (offer.replyAddress) recipient = singleEmail(offer.recipientEmail);
+      else if (creatorCode) {
         const senderCode = String(offer.senderCode ?? '').trim().toUpperCase();
         recipient = creatorCode === senderCode
           ? singleEmail(offer.senderEmail)
           : singleEmail((await getUserIdentityByShortCode(creatorCode, offer.companyId))?.email);
       }
       if (!recipient) {
-        await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', 'Für den Angebotsersteller fehlt eine gültige Mailadresse.');
+        await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', offer.replyAddress
+          ? 'Für den Kunden fehlt eine gültige Mailadresse.' : 'Für den Angebotsersteller fehlt eine gültige Mailadresse.');
         return;
       }
       request = await assembleOfferMail({ ...offer, header: row, seller, positions }, document, {
-        clientMessageId: `bms-app:offer-preview:${offer.messageKey}`,
+        clientMessageId: `bms-app:${offer.replyAddress ? 'customer-offer' : 'offer-preview'}:${offer.messageKey}`,
         to: [{ address: recipient }],
       });
     }
