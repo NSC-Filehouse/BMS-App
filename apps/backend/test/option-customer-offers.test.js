@@ -22,7 +22,9 @@ require.cache[require.resolve('../src/db/access')] = { exports: {
     calls.push({ database, sql, params });
     if (sql.includes('dbo.tblRechnung')) {
       assert.match(sql, /COALESCE\(k\.kd_InterCompany, 0\) = 0/);
-      return (database.databaseName === 'BMS.POL' ? foreignInvoices : invoices).filter(row => !row.interCompany);
+      const rows = database.databaseName === 'BMS.POL' ? foreignInvoices : invoices;
+      const salesCode = sql.includes('AND UPPER(LTRIM(RTRIM(k.kd_Aussendienst))) = ?') ? params.at(-1) : null;
+      return rows.filter(row => !row.interCompany && (!salesCode || row.salesCode === salesCode));
     }
     if (sql.includes('dbo.tblKun_Ansprech')) return [{ customerId: 'B', id: 71, name: 'Musterkontakt', email: 'b@example.invalid', language: 'de' }];
     if (sql.includes('dbo.tblLieferbedingungen')) return [{ id: 29, text: 'FCA / Frei Frachtführer' }];
@@ -88,23 +90,26 @@ test('a global name rule resolves the catalog ID of the active mandant even befo
   assert.equal(await resolveOfferArticle(foreignDatabase, owner, { ...unresolved, mfi: 50 }), null);
 });
 
-test('group buyers require a selected identity, merge matching buyers and keep foreign accounts read-only', async () => {
+test('ordinary users see merged group buyers and can select only permitted local accounts', async () => {
   mandants = [{ firmaId: 3, shortName: 'FRU' }, { firmaId: 5, shortName: 'POL' }];
   invoices[0].vat = 'DE123456789';
+  invoices.push({ id: 'D', name: 'Kunde D', salesCode: 'AD2' });
   foreignInvoices = [{ id: 'B', name: 'Kunde A GmbH', vat: 'DE123456789', salesCode: 'TPR' },
     { id: 'A', name: 'Kunde C', salesCode: 'HZI' },
     { id: 'B', name: 'Kunde B', name2: 'Wareneingang', salesCode: 'HZI' }];
-  const identity = { active: true, personNumber: 130, shortCode: 'MFR', userId: 'm.frank' };
+  accepted = [];
+  const identity = { active: true, mainCompanyId: 3, shortCode: 'ADM' };
   const result = await loadCustomerOfferAudience(sameDatabase, identity, catalogArticle, 41, { group: true });
-  assert.deepEqual(result.customers.map(({ id }) => id), ['A', 'B', 'POL:A']);
+  assert.deepEqual(result.customers.map(({ id, readOnly }) => [id, readOnly]), [
+    ['A', false], ['B', false], ['POL:A', true], ['D', true],
+  ]);
+  assert.equal(result.salesFilter.enabled, true);
   assert.deepEqual(result.customers[0].assignments, [{ salesCode: 'ADM', mandant: 'FRU' }, { salesCode: 'TPR', mandant: 'POL' }]);
-  assert.equal(result.customers[0].readOnly, false);
   assert.deepEqual(result.customers[1].assignments, [{ salesCode: 'ADM', mandant: 'FRU' }, { salesCode: 'HZI', mandant: 'POL' }]);
-  assert.equal(result.customers[2].readOnly, true);
   assert.deepEqual(calls.find(call => call.database.databaseName === 'BMS.POL').params, [catalogArticle.articleName]);
   calls.length = 0;
-  const restricted = await loadCustomerOfferAudience(sameDatabase, { ...identity, personNumber: 1 }, catalogArticle, 41, { group: true });
-  assert.equal(restricted.customers.length, 2);
+  const actionAudience = await loadCustomerOfferAudience(sameDatabase, identity, catalogArticle, 41);
+  assert.deepEqual(actionAudience.customers.map(({ id }) => id), ['A', 'B']);
   assert.equal(calls.some(call => call.database.databaseName === 'BMS.POL'), false);
 });
 

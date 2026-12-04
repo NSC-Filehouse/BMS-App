@@ -189,12 +189,12 @@ Mit `BMS_STOCK_OFFER_MAIL_ENABLED=false` lässt sie sich abschalten.
 
 ## Kundenangebote aus einer Option
 
-Die Kundenkarte nutzt Käufer aus der Verkaufshistorie des im aktiven Mandanten
-zugeordneten Artikels. Normale Benutzer sehen ihre Kunden anhand
-`kd_Aussendienst`. Explizite mandantenbezogene AD-Vollrechte oder die
-bestehende App-Vollzugriffsregel schalten den Filter für weitere sichtbare AD
-frei. Die Vorauswahl ist das Kürzel des angemeldeten Benutzers.
-Diese Einschränkung gilt für die Käuferkarten in Optionsdetails und VL-Artikeldetails.
+Die Kundenkarten in Optionsdetails und VL-Artikeldetails zeigen allen Benutzern
+mit Zugriff auf die jeweilige Ansicht die Käufer des Artikels mandantenübergreifend an.
+Die Suche verwendet den Index des zugeordneten Artikels und gleicht weitere
+Mandanten über den Artikelnamen ab. Für ein Angebot sind nur Kunden im aktiven
+Mandanten auswählbar, für die der Benutzer die passende Kundenberechtigung hat.
+Bei sichtbaren Käufern außerhalb dieser Berechtigung ist die Checkbox deaktiviert.
 
 Im Angebotsdialog ist CFR anhand des Kürzels vorausgewählt. Der angezeigte
 Text stammt aus den BMS-Lieferbedingungen. Bei FCA ist der benannte Abholort

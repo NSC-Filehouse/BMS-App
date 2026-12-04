@@ -9,8 +9,7 @@ const { articleHash } = require('./matching-contract');
 const { resolveArticleNameRule } = require('./article-name-rules');
 const { checkMaterial } = require('./material-facts');
 const { checkMfi } = require('./mfi-compatibility');
-const { hasExecutiveAccess } = require('../executive-access');
-const { AKI, matchesActiveIdentity, hasDelegatedAkiReadAccess } = require('../aki-read-access');
+const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { confirmedOfferOrders } = require('../offers/confirmed-orders');
 const { H } = require('../offers/storage');
 const { canViewAllOffers } = require('../offers/read-access');
@@ -19,17 +18,6 @@ const { pilotFeaturesForIdentity } = require('../pilot-features');
 const text = value => String(value ?? '').trim();
 const nameKey = value => text(value).normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const hasRecordedOffer = customer => customer.offerId || customer.offerStatus || customer.sent || customer.queued || customer.failed;
-
-const GROUP_BUYER_ACCOUNTS = [
-  AKI,
-  { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder' },
-  { shortCode: 'MFR', personNumber: 130, userId: 'm.frank' },
-];
-
-function canSeeGroupBuyers(identity) {
-  return hasExecutiveAccess(identity) || hasDelegatedAkiReadAccess(identity)
-    || GROUP_BUYER_ACCOUNTS.some(account => matchesActiveIdentity(identity, account));
-}
 
 async function resolveOfferArticle(database, offer, position) {
   const local = Number(database.firmaId) === Number(offer.sourceMandantId);
@@ -239,7 +227,7 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
   }));
   const known = new Set(customers.map(customer => customer.id.toUpperCase()));
   const missing = typeof sourceId === 'number' ? [...statuses.keys()].filter(id => !known.has(id)) : [];
-  const groupBuyers = Boolean(matchedArticle && group && canSeeGroupBuyers(userIdentity));
+  const groupBuyers = Boolean(matchedArticle && group);
   const history = missing.length ? await loadArticleCustomers(database, userIdentity, '', null, missing, groupBuyers, readOnly) : null;
   const recorded = (history?.customers || []).map(customer => ({ ...withStatus(customer), readOnly: true }));
   if (!matchedArticle) {
