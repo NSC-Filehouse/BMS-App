@@ -127,7 +127,14 @@ Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
-Neue Versandaufträge der eingerichteten Mandanten gehen an den ausgewählten Kundenkontakt. Die drei Antwortbuttons adressieren das Angebots­postfach des Mandanten und setzen den absendenden AD in CC. Der Freitexthinweis nennt die Angebotsadresse und die BMS-Angebotsnummer. Bereits eingereihte Vorschauen, MAJA-Testvorgänge und Mandanten ohne eingerichtete Angebotsadresse verwenden den Vorschaumodus. Der Versandauftrag speichert die Zuordnung zum Zeitpunkt der Freigabe. Der Mail-Worker benötigt den MailService. `BMS_OPTION_OFFER_MAIL_ENABLED=false` schaltet den Mail-Worker ab.
+Angebotsmails gehen standardmäßig als Vorschau an den Angebotsersteller.
+Bei `BMS_OFFER_CUSTOMER_MAIL_ENABLED=true` verwenden neu eingereihte Angebote
+eines Mandanten mit Angebotsadresse den ausgewählten Kundenkontakt als Empfänger.
+MAJA-Testvorgänge verwenden den Vorschaumodus. Die zwei Antwortbuttons in der
+Kundenmail adressieren das Angebotspostfach des Mandanten und setzen den
+absendenden AD im Antwortentwurf in CC. Der Mail-Worker prüft die Freigabe für
+Kundenmails auch beim Versand. `BMS_OPTION_OFFER_MAIL_ENABLED=false` schaltet den
+Mail-Worker ab.
 
 ## Kundenantworten
 

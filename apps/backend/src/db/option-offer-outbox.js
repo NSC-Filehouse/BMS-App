@@ -22,6 +22,10 @@ function optionOfferMailEnabled() {
   return Boolean(config.optionOfferMail.enabled && config.mailService.enabled && config.mailService.baseAddress && config.mailService.apiKey);
 }
 
+function offerCustomerDeliveryEnabled(offer) {
+  return config.optionOfferMail.customerDeliveryEnabled && !(offer.erpApi && config.offerApi.environment === 'test');
+}
+
 const readySql = `
   SELECT CASE WHEN COL_LENGTH(N'BMSApp.OptionOfferMailOutbox', N'TempOfferId') IS NOT NULL
     AND COL_LENGTH(N'BMSApp.OptionOfferMailOutbox', N'StockPositionKey') IS NOT NULL
@@ -70,9 +74,9 @@ async function writeOfferMail(query, offer, tempOfferId, existing) {
     OUTPUT inserted.Id AS id
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
-  const isTestSubmission = offer.erpApi && config.offerApi.environment === 'test';
-  const configuredAddress = parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(Number(offer.companyId));
-  const replyAddress = isTestSubmission ? null : singleEmail(configuredAddress) || null;
+  const replyAddress = offerCustomerDeliveryEnabled(offer)
+    ? singleEmail(parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(Number(offer.companyId))) || null
+    : null;
   await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress })]);
 }
 
@@ -240,6 +244,11 @@ async function deliverOffer(client, row) {
       return;
     }
     if (row.status !== 'submitted') {
+      if (offer.replyAddress && !offerCustomerDeliveryEnabled(offer)) {
+        // An older queued customer mail may already have reached the provider under its original key.
+        await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', 'Der Kundenversand für Angebote ist deaktiviert.');
+        return;
+      }
       const document = readTempOfferDocument(row, offer);
       const positions = await run(`
         SELECT p.tagp_line_no AS [lineNo], p.tagp_article_index AS articleIndex, p.tagp_article AS article,

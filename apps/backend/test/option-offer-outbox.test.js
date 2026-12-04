@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const config = require('../src/config');
 
 const calls = [];
 let existingOffer;
@@ -51,7 +52,11 @@ const bmsDocument = {
 const pdf = Buffer.from('%PDF-1.7\nExact ERP bytes');
 const row = { id: 42, tempOfferId: 81, attempt: 1, erpStatus: 2, createdBy: 'AD', offerNumber: 'AN-42', pdf, issueDate: '2026-11-23', sellerId: 'POL', sellerName: 'Musterverkäufer',
   customerAddress: 'Musterweg 1\n20095 Hamburg\nD', offerJson: JSON.stringify(offer), documentJson: JSON.stringify(bmsDocument) };
-test.beforeEach(() => { calls.length = 0; existingOffer = null; });
+test.beforeEach(() => {
+  calls.length = 0;
+  existingOffer = null;
+  config.optionOfferMail.customerDeliveryEnabled = false;
+});
 
 test('accepted mail keeps its MailService ID and creates no ERP activity yet', async () => {
   await deliverOffer({
@@ -73,6 +78,7 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
 });
 
 test('new customer dispatch addresses all reply drafts to the sales mailbox with the sending AD in CC', async () => {
+  config.optionOfferMail.customerDeliveryEnabled = true;
   const draft = { ...row, createdBy: 'OTHER', status: 'sending', offerJson: JSON.stringify({ ...offer, replyAddress: 'angebot@frupack.de', companyId: 3 }) };
   let submitted;
   await deliverOffer({ submitMail: async request => { submitted = request; return { id: 'm', status: 'Pending' }; } }, draft);
@@ -85,6 +91,17 @@ test('new customer dispatch addresses all reply drafts to the sales mailbox with
     assert.equal(link.searchParams.get('cc'), offer.senderEmail);
     assert.match(link.searchParams.get('subject'), /AN-42/);
   }
+});
+
+test('disabling customer delivery prevents submission of previously queued customer mails', async () => {
+  const draft = { ...row, status: 'sending', offerJson: JSON.stringify({ ...offer, replyAddress: 'angebot@frupack.de', companyId: 3 }) };
+  let submissions = 0;
+  const client = { submitMail: async () => { submissions++; } };
+  await deliverOffer(client, draft);
+  await deliverOffer(client, { ...draft, attempt: 2 });
+  assert.equal(submissions, 0);
+  assert.deepEqual(calls.map(call => call.params[0]), ['failed', 'unknown']);
+  assert.ok(calls.every(call => /Kundenversand.*deaktiviert/.test(call.params[2])));
 });
 
 test('when another user releases a draft, only the original creator receives the mail', async () => {
@@ -158,6 +175,7 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.deepEqual(inserts[2].params.slice(0, 5), [3, source.positionId ?? null, source.stockPositionKey ?? null, 81, '100']);
     assert.match(inserts[3].sql, /OptionOfferDocument/);
     assert.equal(JSON.parse(inserts[3].params[1]).customerCountry, 'D');
+    assert.equal(JSON.parse(inserts[3].params[1]).replyAddress, null);
   }
 });
 
