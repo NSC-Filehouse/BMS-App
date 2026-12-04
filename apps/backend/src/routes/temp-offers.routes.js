@@ -679,7 +679,7 @@ router.post(
         requireVersion(current, req.body?.version);
         editable(current);
         requireFcaLoadingLocation(current);
-        await customer(req, current.customerId);
+        const recipientCustomer = await customer(req, current.customerId);
         const indexes = [
           ...new Set(current.positions.map((p) => p.articleIndex)),
         ];
@@ -695,6 +695,7 @@ router.post(
             { code: 'OFFER_ARTICLE_INACTIVE' },
           );
         const mail = await manualOfferMail(req, current, language(req));
+        mail.customerCountry = text(recipientCustomer.kd_LK);
         mail.erpApi = usesBmsOfferApi(req.database.shortName);
         setOfferAmounts(current, current.positions);
         await queueErpSubmission(tx, req.database, current.id, mail, current, current.positions);

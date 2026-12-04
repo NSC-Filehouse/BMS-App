@@ -6,7 +6,7 @@ let existingOffer;
 require.cache[require.resolve('../src/db/access')] = { exports: {
   runSQLQueryAccess: async (_database, sql) => {
     assert.match(sql, /SELECT.*[\s\S]*(dbo.tblKunden|dbo.tblBest_Position)/);
-    return sql.includes('dbo.tblKunden') ? [{ id: '100', street: 'Werkstraße', paymentId: 8 }] : [{ packaging: 'Sackware' }];
+    return sql.includes('dbo.tblKunden') ? [{ id: '100', street: 'Werkstraße', country: 'D', paymentId: 8 }] : [{ packaging: 'Sackware' }];
   },
   runSQLQuerySqlServer: async (database, sql, params) => {
     calls.push({ sql, params, transaction: false });
@@ -49,8 +49,8 @@ const bmsDocument = {
   body: 'BMS-Originaltext', isBodyHtml: false, pdfBase64: Buffer.from('%PDF-1.6\nTest-only').toString('base64'),
 };
 const pdf = Buffer.from('%PDF-1.7\nExact ERP bytes');
-const row = { id: 42, tempOfferId: 81, attempt: 1, erpStatus: 2, createdBy: 'AD', offerNumber: 'AN-42', pdf, issueDate: '2026-11-23', sellerName: 'Musterverkäufer',
-  offerJson: JSON.stringify(offer), documentJson: JSON.stringify(bmsDocument) };
+const row = { id: 42, tempOfferId: 81, attempt: 1, erpStatus: 2, createdBy: 'AD', offerNumber: 'AN-42', pdf, issueDate: '2026-11-23', sellerId: 'POL', sellerName: 'Musterverkäufer',
+  customerAddress: 'Musterweg 1\n20095 Hamburg\nD', offerJson: JSON.stringify(offer), documentJson: JSON.stringify(bmsDocument) };
 test.beforeEach(() => { calls.length = 0; existingOffer = null; });
 
 test('accepted mail keeps its MailService ID and creates no ERP activity yet', async () => {
@@ -60,7 +60,8 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
       assert.deepEqual(request.to, [{ address: offer.senderEmail }]);
       assert.deepEqual(request.attachments[0].content, pdf);
       assert.equal(request.attachments[1].contentType, 'application/xml');
-      assert.equal(request.attachments.length, 2);
+      assert.equal(request.attachments.length, 3);
+      assert.match(request.attachments[2].fileName, /^AGB Deutsch /);
       assert.match(request.body, /freibleibendes Angebot AN-42/);
       assert.doesNotMatch(request.body, /BMS-Originaltext/);
       return { id: 'mail-123', status: 'Pending' };
@@ -72,10 +73,12 @@ test('accepted mail keeps its MailService ID and creates no ERP activity yet', a
 });
 
 test('when another user releases a draft, only the original creator receives the mail', async () => {
-  const draft = { ...row, status: 'sending', createdBy: 'eri ', offerJson: JSON.stringify({ ...offer, kind: 'app', companyId: 3 }) };
+  const draft = { ...row, sellerId: 'FRU', sellerName: 'Frupack Plastic GmbH', status: 'sending', createdBy: 'eri ', offerJson: JSON.stringify({ ...offer, kind: 'app', companyId: 3 }) };
   await deliverOffer({ submitMail: async request => {
     assert.deepEqual(request.to, [{ address: 'eris@example.invalid' }]);
     assert.equal(request.fromAddress, offer.senderEmail);
+    assert.equal(request.attachments.length, 3);
+    assert.match(request.attachments[2].fileName, /^AGB Deutsch /);
     return { id: 'mail-123', status: 'Pending' };
   } }, draft);
   assert.equal(calls.at(-1).params[0], 'submitted');
@@ -101,15 +104,16 @@ test('the worker never submits a customer mail without the linked status-2 offer
   assert.doesNotMatch(calls.at(-1).sql, /BmsDocumentJson IS NOT NULL/);
 });
 
-test('a manual offer preview includes the ERP PDF and XML for every linked position', async () => {
+test('a manual offer preview includes the ERP PDF, XML and the customer’s AGB PDF', async () => {
   await deliverOffer({ submitMail: async request => {
     assert.equal(request.subject, 'Ihr Angebot AN-42');
-    assert.equal(request.attachments.length, 2);
+    assert.equal(request.attachments.length, 3);
+    assert.match(request.attachments[2].fileName, /^AGB English /);
     assert.deepEqual(request.attachments[0].content, pdf);
     assert.match(request.attachments[1].content.toString(), /A &amp; B[\s\S]*<cbc:Quantity unitCode="C62">2\.000<\/cbc:Quantity>[\s\S]*<cbc:PriceAmount currencyID="EUR">20\.0000<\/cbc:PriceAmount>[\s\S]*<cbc:ID>B<\/cbc:ID>/);
     return { id: 'mail-123', status: 'Pending' };
-  } }, { ...row, status: 'sending', documentJson: null, offerJson: JSON.stringify({ ...offer, kind: 'app', companyId: 3 }) });
-  assert.deepEqual(calls[0].params, [81, 3]);
+  } }, { ...row, status: 'sending', documentJson: null, offerJson: JSON.stringify({ ...offer, kind: 'app', companyId: 5, customerCountry: 'A' }) });
+  assert.deepEqual(calls[0].params, [81, 5]);
   assert.equal(calls[1].params[0], 'submitted');
 });
 
@@ -138,6 +142,7 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.equal(inserts[1].params[positionColumns.indexOf('[tagp_option_position_id]')], source.positionId ?? null);
     assert.deepEqual(inserts[2].params.slice(0, 5), [3, source.positionId ?? null, source.stockPositionKey ?? null, 81, '100']);
     assert.match(inserts[3].sql, /OptionOfferDocument/);
+    assert.equal(JSON.parse(inserts[3].params[1]).customerCountry, 'D');
   }
 });
 

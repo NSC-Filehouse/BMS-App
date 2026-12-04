@@ -88,6 +88,7 @@ async function loadGeneratedOfferHeaders(database, offers) {
     return [offer.customerId, {
       customerId: offer.customerId,
       customerName: text(offer.customerName).slice(0, 255),
+      customerCountry: text(customer.country),
       customerAddress: [customer.street, [customer.postalCode, customer.city].map(text).filter(Boolean).join(' '), customer.country]
         .map(text).filter(Boolean).join('\n'),
       contactId: offer.contactId, contact: boundedText(offer.contactName, 50),

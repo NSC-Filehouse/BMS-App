@@ -145,8 +145,9 @@ async function queueOptionOffers(database, offers) {
         });
       }
       assertOfferMailReplaceable(existing, offer);
-      const submission = { ...offer, erpApi: usesBmsOfferApi(database.shortName) };
-      const id = await createGeneratedTempOffer(query, submission, headers.get(offer.customerId), database);
+      const header = headers.get(offer.customerId);
+      const submission = { ...offer, customerCountry: header.customerCountry, erpApi: usesBmsOfferApi(database.shortName) };
+      const id = await createGeneratedTempOffer(query, submission, header, database);
       await writeOfferMail(query, submission, id, existing);
     }
   });
@@ -261,7 +262,7 @@ async function deliverOffer(client, row) {
         await updateOffer(row, row.attempt === 1 ? 'failed' : 'unknown', 'Für den Angebotsersteller fehlt eine gültige Mailadresse.');
         return;
       }
-      request = assembleOfferMail({ ...offer, header: row, seller, positions }, document, {
+      request = await assembleOfferMail({ ...offer, header: row, seller, positions }, document, {
         clientMessageId: `bms-app:offer-preview:${offer.messageKey}`,
         to: [{ address: recipient }],
       });

@@ -1,11 +1,40 @@
 const { PDFDocument, StandardFonts } = require('pdf-lib');
 const { randomUUID } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { normalizeCountryCode } = require('../delivery-calendar');
 const { offerXml } = require('../offers/quotation-xml');
 
 const escapeMarkup = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
 const fileLabel = value => String(value).replace(/[^a-z0-9_.-]/gi, '_').slice(0, 100);
+
+// Positions of the reserved seller name line in the matching PDF templates, in PDF points.
+const termsTemplates = Object.fromEntries(Object.entries({
+  de: { fileName: 'AGB Deutsch Rechtsstand 09-07-2026.pdf', x: 73.704, y: 676.18 },
+  en: { fileName: 'AGB English Rechtsstand 09-07-2026.pdf', x: 72.024, y: 691.78 },
+}).map(([language, { fileName, x, y }]) => [language, {
+  fileName,
+  x, y,
+  bytes: readFileSync(join(__dirname, '../../assets/offer-terms', fileName)),
+}]));
+
+async function offerTermsAttachment(offer) {
+  // Offers queued before the country was included store the ERP country on the final address line.
+  const country = offer.customerCountry ?? String(offer.header?.customerAddress ?? '').trim().split(/\r\n|\n|\r/).at(-1);
+  const { fileName, bytes, x, y } = termsTemplates[normalizeCountryCode(country) === 'DE' ? 'de' : 'en'];
+  const sellerName = String(offer.seller?.name ?? '').trim();
+  if (!sellerName) throw new Error('Der Firmenname für die AGB fehlt.');
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  const [page] = pdf.getPages();
+  const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const maxSize = 11.04;
+  const width = page.getWidth() - 2 * x;
+  const size = Math.min(maxSize, maxSize * width / font.widthOfTextAtSize(sellerName, maxSize));
+  page.drawText(sellerName, { x, y, font, size });
+  return { fileName, contentType: 'application/pdf', content: Buffer.from(await pdf.save()) };
+}
 
 function singleEmail(value) {
   const email = String(value || '').trim();
@@ -78,7 +107,7 @@ function defaultOfferBody(offer, number, now) {
   ].join('\n\n');
 }
 
-function assembleOfferMail(offer, document, delivery, now = new Date()) {
+async function assembleOfferMail(offer, document, delivery, now = new Date()) {
   const fromAddress = singleEmail(offer.senderEmail);
   const recipient = singleEmail(offer.recipientEmail);
   if (!fromAddress || !recipient) throw new Error('Ungültiger Absender oder Empfänger.');
@@ -118,6 +147,7 @@ function assembleOfferMail(offer, document, delivery, now = new Date()) {
     attachments: [
       { fileName: `Angebot-${fileLabel(document.number)}.pdf`, contentType: 'application/pdf', content: document.pdf },
       { fileName: `Angebot-${fileLabel(document.number)}.xml`, contentType: 'application/xml', content: Buffer.from(offerXml(offer, document.number)) },
+      await offerTermsAttachment(offer),
       ...(document.attachments || []),
     ],
   };
@@ -196,7 +226,7 @@ async function sampleOfferEml(offer) {
       quantity: offer.quantityKg, price: offer.salePrice, priceBasis: 1000,
     }],
   };
-  const mail = assembleOfferMail(sample, {
+  const mail = await assembleOfferMail(sample, {
     number: 'MUSTER-001', subject: 'Muster - Ihr Angebot',
     isBodyHtml: false, pdf: await createSampleOfferPdf(sample),
   });

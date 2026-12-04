@@ -630,7 +630,7 @@ async function fixture(t) {
         getCustomerAccessScope: async () => ({ isFullAccess: true }),
         loadVisibleCustomer: async (_db, id) =>
           id === '100'
-            ? { kd_KdNR: '100', kd_Name1: 'Testkunde', kd_Strasse: 'Straße 1', kd_Zahltext: 8 }
+            ? { kd_KdNR: '100', kd_Name1: 'Testkunde', kd_Strasse: 'Straße 1', kd_LK: 'D', kd_Zahltext: 8 }
             : null,
       },
     },
@@ -736,6 +736,7 @@ test('manual release enqueues a verified recipient and the detail serves only th
   assert.equal(released.json.data.status, 1);
   assert.equal(released.json.data.mailStatus, 'pending');
   assert.equal(state.drafts[0].recipientEmail, state.recipientEmail);
+  assert.equal(state.drafts[0].customerCountry, 'D');
   assert.equal(state.drafts[0].contactId, 71);
   assert.equal(state.drafts[0].incotermId, 2);
   const pdf = Buffer.from('%PDF-1.7\nERP');
