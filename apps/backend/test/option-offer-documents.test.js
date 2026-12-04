@@ -27,7 +27,7 @@ const original = {
   body: '<html><body>Originaltext aus BMS.</body></html>', isBodyHtml: true, pdfBase64: pdf.toString('base64'),
 };
 
-test('ERP wording gets a non-binding notice and three separate reply drafts', async () => {
+test('ERP wording gets a non-binding notice and separate drafts to accept or decline', async () => {
   const request = await assembleOfferMail(offer, readBmsOfferDocument(JSON.stringify(original), offer.messageKey));
   assert.equal(request.fromAddress, 'ad@example.invalid');
   assert.deepEqual(request.to, [{ address: 'einkauf@example.invalid', displayName: 'Einkauf' }]);
@@ -38,14 +38,13 @@ test('ERP wording gets a non-binding notice and three separate reply drafts', as
   assert.match(request.body, /Dieses Angebot ist freibleibend\./);
   assert.match(request.body, /Dieses Angebot ist 5 Werktage gültig\./);
   const actions = [...request.body.matchAll(/<a href="(mailto:[^"]+)"[^>]*><span[^>]*>([^<]+)<\/span><\/a>/g)];
-  assert.deepEqual(actions.map(action => action[2]), ['Angebot annehmen', 'Gegenangebot machen', 'Angebot nicht interessant']);
+  assert.deepEqual(actions.map(action => action[2]), ['Angebot annehmen', 'Angebot nicht interessant']);
   const drafts = actions.map(action => new URL(action[1].replaceAll('&amp;', '&')));
   assert.ok(drafts.every(draft => draft.pathname === 'ad@example.invalid' && draft.searchParams.get('subject').startsWith('AN-123')));
   assert.match(drafts[0].searchParams.get('body'), /Wir nehmen das Angebot an\./);
-  assert.match(drafts[1].searchParams.get('body'), /Wunschpreis/);
-  assert.match(drafts[2].searchParams.get('body'), /nicht interessant/);
-  assert.equal((request.body.match(/<tr aria-hidden="true"><td height="12"/g) || []).length, 2);
-  assert.equal((request.body.match(/<td align="center" bgcolor=/g) || []).length, 3);
+  assert.match(drafts[1].searchParams.get('body'), /nicht interessant/);
+  assert.equal((request.body.match(/<tr aria-hidden="true"><td height="12"/g) || []).length, 1);
+  assert.equal((request.body.match(/<td align="center" bgcolor=/g) || []).length, 2);
   assert.match(request.body, /bgcolor="#245078"[^>]*><a[^>]*><span[^>]*mso-style-textfill-fill-color:#FFFFFF">Angebot annehmen<\/span>/);
   assert.match(request.body, /antworten Sie bitte direkt auf diese E-Mail und nennen Sie AN-123/);
   assert.match(request.body, /kurzfristige Rückantwort/);
@@ -65,6 +64,8 @@ test('standard offer mail uses the template and existing non-binding wording is 
   assert.match(en, /Dear Sir or Madam,[\s\S]*offer AN-123 attached\. This offer is made without engagement\.[\s\S]*This offer is valid for 5 working days\.[\s\S]*Kind regards/);
   assert.equal((en.match(/without engagement/g) ?? []).length, 1);
   assert.equal((en.match(/valid for 5 working days/g) ?? []).length, 1);
+  assert.match(en, />Accept offer<.*>Offer not of interest</s);
+  assert.doesNotMatch(en, /counteroffer/i);
   const { body: erp } = await assembleOfferMail(offer, { ...document, isBodyHtml: true, body: '<body>Unser <b>freibleibendes</b> Angebot.</body>' });
   assert.doesNotMatch(erp, /Dieses Angebot ist freibleibend/);
 });

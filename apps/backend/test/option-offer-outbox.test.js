@@ -79,7 +79,7 @@ test('new customer dispatch addresses all reply drafts to the sales mailbox with
   assert.deepEqual(submitted.to, [{ address: offer.recipientEmail }]);
   assert.equal(submitted.clientMessageId, 'bms-app:customer-offer:42-key');
   const drafts = [...submitted.body.matchAll(/href="(mailto:[^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
-  assert.equal(drafts.length, 3);
+  assert.equal(drafts.length, 2);
   for (const link of drafts) {
     assert.equal(link.pathname, 'angebot@frupack.de');
     assert.equal(link.searchParams.get('cc'), offer.senderEmail);
