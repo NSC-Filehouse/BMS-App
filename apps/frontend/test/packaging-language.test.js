@@ -780,14 +780,14 @@ test('new-customer searches build a removable recipient list for the shared offe
     await view.flush();
     view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Nord auswählen').props.onChange({ target: { checked: true } });
     await view.flush();
-    aria('Weiteren Neukunden suchen').props.onClick();
-    await view.flush();
     assert.equal(search().value, '');
+    assert.equal(view.calls.length, 1);
     assert.match(view.text(), /Werk Nord aus der Empfängerliste entfernen/);
     search().onChange({ target: { value: 'Sü' } });
     await view.flush();
     view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Süd auswählen').props.onChange({ target: { checked: true } });
     await view.flush();
+    assert.equal(search().value, '');
     aria('Angebotsdialog für ausgewählte Kunden öffnen').props.onClick();
     await view.flush();
     const dialog = () => view.find(node => typeof node.type === 'function' && node.props.onQueued).props;

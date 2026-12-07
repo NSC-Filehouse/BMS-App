@@ -336,16 +336,15 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
     if (value.trim() !== searchTerm) setSearchResult(null);
   }
 
-  function startNextSearch() {
-    changeNewCustomerInput('');
-    newCustomerField.current?.focus();
-  }
-
   function toggleNewRecipient(customer, checked) {
     setNewRecipients(previous => {
       if (!checked) return previous.filter(row => row.id !== customer.id);
       return previous.some(row => row.id === customer.id) ? previous : [...previous, customer];
     });
+    if (checked) {
+      changeNewCustomerInput('');
+      newCustomerField.current?.focus();
+    }
   }
 
   function offersQueued(ids) {
@@ -374,18 +373,11 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
       </Tabs>}
       <Box id={showTabs ? `${titleId}-panel` : undefined} role={showTabs ? 'tabpanel' : undefined}
         aria-labelledby={showTabs ? `${titleId}-${tab}` : undefined}>
-      {searching && <Stack direction="row" spacing={0.5} alignItems="flex-start" sx={{ mb: 1 }}>
-        <TextField size="small" fullWidth inputRef={newCustomerField} label={t('customers_search')} value={newCustomerInput}
-          helperText={searchTerm.length < SEARCH_MIN ? t('option_offer_new_search_minimum') : undefined}
-          inputProps={{ maxLength: 160 }}
-          InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ opacity: 0.6 }} /></InputAdornment> }}
-          onChange={event => changeNewCustomerInput(event.target.value)} />
-        <Tooltip title={t('option_offer_new_search_next')}>
-          <IconButton color="primary" aria-label={t('option_offer_new_search_next')} onClick={startNextSearch}>
-            <AddCircleOutlineIcon />
-          </IconButton>
-        </Tooltip>
-      </Stack>}
+      {searching && <TextField size="small" fullWidth inputRef={newCustomerField} label={t('customers_search')} value={newCustomerInput}
+        helperText={searchTerm.length < SEARCH_MIN ? t('option_offer_new_search_minimum') : undefined}
+        inputProps={{ maxLength: 160 }}
+        InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ opacity: 0.6 }} /></InputAdornment> }}
+        onChange={event => changeNewCustomerInput(event.target.value)} sx={{ mb: 1 }} />}
       {!searching && salesFilter?.enabled && <TextField select size="small" label={t('option_offer_sales_filter')} value={filter}
         InputLabelProps={{ shrink: true }}
         SelectProps={{ displayEmpty: true }}
