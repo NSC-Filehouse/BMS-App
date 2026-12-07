@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Alert, Box, Button, Card, CardContent, Checkbox, CircularProgress, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, IconButton, InputAdornment,
-  MenuItem, Stack, TextField, Tooltip, Typography,
+  MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material';
 import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -10,8 +10,10 @@ import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
+import SearchIcon from '@mui/icons-material/Search';
 import { Link } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
+import { SEARCH_MIN } from '../config.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { findDefaultIncoterm, findOptionOfferIncoterm, isFcaIncoterm } from '../utils/incoterm.js';
 import { loadingLocationParts } from '../utils/loadingLocationDisplay.js';
@@ -271,32 +273,120 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
   </Dialog>;
 }
 
-export default function OptionOfferCustomers({ customers, salesFilter, position, loadingLocation, loading, error, endpoint, query = '', stock = false, readOnly = false, returnTo, sendEnabled, onQueued }) {
+export default function OptionOfferCustomers({ customers, salesFilter, position, loadingLocation, loading, error, endpoint, query = '', stock = false, readOnly = false, newCustomersEnabled = false, returnTo, sendEnabled, onQueued }) {
   const { t, lang } = useI18n();
   const titleId = React.useId();
+  const [tab, setTab] = React.useState('buyers');
   const [selection, setSelection] = React.useState([]);
   const [salesCode, setSalesCode] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [newCustomerInput, setNewCustomerInput] = React.useState('');
+  const [newRecipients, setNewRecipients] = React.useState([]);
+  const newCustomerField = React.useRef(null);
+  const [searchResult, setSearchResult] = React.useState(null);
+  const [searchRevision, setSearchRevision] = React.useState(0);
   const { openOffer, error: offerOpenError, dialog: offerPreview } = useTempOfferPreview(returnTo);
+
+  const showTabs = newCustomersEnabled && !readOnly;
+  const searching = showTabs && tab === 'new';
+  const searchTerm = newCustomerInput.trim();
+  const searchParams = new URLSearchParams(query);
+  searchParams.set('q', searchTerm);
+  const searchPath = searching && searchTerm.length >= SEARCH_MIN ? `${endpoint}/new-customers?${searchParams}` : null;
+  const currentSearch = searchPath && searchResult?.path === searchPath ? searchResult : null;
+  const searchLoading = Boolean(searchPath && !currentSearch);
+  const isLoading = searching ? searchLoading : loading;
+  const currentError = searching ? currentSearch?.error : error;
+  const dialogParams = new URLSearchParams(query);
+  dialogParams.set('newCustomers', '1');
+
+  React.useEffect(() => {
+    if (!searchPath) return undefined;
+    const controller = new AbortController();
+    apiRequest(searchPath, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setSearchResult({ path: searchPath, customers: data });
+      })
+      .catch(cause => {
+        if (!controller.signal.aborted) setSearchResult({ path: searchPath, error: cause.message || t('loading_error') });
+      });
+    return () => controller.abort();
+  }, [searchPath, searchRevision, t]);
+
+  React.useEffect(() => {
+    if (!currentSearch?.customers?.some(customer => customer.queued || customer.sent)) return undefined;
+    const timer = window.setTimeout(() => setSearchRevision(value => value + 1), 15000);
+    return () => window.clearTimeout(timer);
+  }, [currentSearch]);
 
   const customerSalesCodes = customer => customer.assignments?.map(assignment => assignment.salesCode) ?? [customer.salesCode];
   const salesCodes = [...new Set(customers.flatMap(customerSalesCodes).filter(Boolean))].sort();
   const filter = salesFilter?.enabled && salesCodes.includes(salesCode) ? salesCode : '';
-  const visible = customers.filter(customer => (!loading && !error || !stock && hasRecordedOffer(customer))
+  const visible = searching ? currentSearch?.customers ?? [] : customers.filter(customer =>
+    (!loading && !error || !stock && hasRecordedOffer(customer))
     && (!filter || customerSalesCodes(customer).includes(filter) || !stock && hasRecordedOffer(customer)));
-  if (!stock) visible.sort((a, b) => a.name.localeCompare(b.name, lang));
-  const canSelect = customer => !loading && !error && !customer.readOnly && !customer.sent && !customer.queued && !customer.offerStatus && !customer.offerCreated;
-  const chosen = visible.filter(customer => canSelect(customer) && selection.includes(customer.id));
+  if (!searching && !stock) visible.sort((a, b) => a.name.localeCompare(b.name, lang));
+  const isOfferable = customer => !customer.readOnly && !customer.sent && !customer.queued && !customer.offerStatus && !customer.offerCreated;
+  const canSelect = customer => !isLoading && !currentError && isOfferable(customer);
+  const recipientIds = new Set(newRecipients.map(customer => customer.id));
+  const chosen = searching ? newRecipients : visible.filter(customer => canSelect(customer) && selection.includes(customer.id));
+
+  function changeNewCustomerInput(value) {
+    setNewCustomerInput(value);
+    if (value.trim() !== searchTerm) setSearchResult(null);
+  }
+
+  function startNextSearch() {
+    changeNewCustomerInput('');
+    newCustomerField.current?.focus();
+  }
+
+  function toggleNewRecipient(customer, checked) {
+    setNewRecipients(previous => {
+      if (!checked) return previous.filter(row => row.id !== customer.id);
+      return previous.some(row => row.id === customer.id) ? previous : [...previous, customer];
+    });
+  }
+
+  function offersQueued(ids) {
+    if (searching) {
+      setSearchResult(previous => previous?.path === searchPath && previous.customers ? {
+        ...previous, customers: previous.customers.map(customer => ids.includes(customer.id)
+          ? { ...customer, queued: true, failed: false } : customer),
+      } : previous);
+      setNewRecipients(previous => previous.filter(customer => !ids.includes(customer.id)));
+    }
+    onQueued(ids);
+  }
 
   return <Card component="section" aria-labelledby={titleId} sx={{ mb: 1.5 }}>
     <CardContent sx={{ '&:last-child': { pb: 1.5 } }}>
       <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
-        <Typography id={titleId} variant="subtitle1" component="h2">{t('option_offer_customers')}</Typography>
+        <Typography id={titleId} variant="subtitle1" component="h2">{t(searching ? 'option_offer_new_customers' : 'option_offer_customers')}</Typography>
         {!readOnly && <IconButton color="primary" aria-label={t('option_offer_open')} disabled={!chosen.length} onClick={() => setDialogOpen(true)}>
           <MailOutlineIcon sx={{ fontSize: 26 }} />
         </IconButton>}
       </Stack>
-      {salesFilter?.enabled && <TextField select size="small" label={t('option_offer_sales_filter')} value={filter}
+      {showTabs && <Tabs value={tab} variant="fullWidth" sx={{ mb: 1.5 }} aria-label={t('option_offer_recipient_tabs')}
+        onChange={(_, value) => { setTab(value); setDialogOpen(false); }}>
+        <Tab value="buyers" id={`${titleId}-buyers`} aria-controls={`${titleId}-panel`} label={t('option_offer_existing_customers')} sx={{ textTransform: 'none' }} />
+        <Tab value="new" id={`${titleId}-new`} aria-controls={`${titleId}-panel`} label={t('option_offer_new_customers')} sx={{ textTransform: 'none' }} />
+      </Tabs>}
+      <Box id={showTabs ? `${titleId}-panel` : undefined} role={showTabs ? 'tabpanel' : undefined}
+        aria-labelledby={showTabs ? `${titleId}-${tab}` : undefined}>
+      {searching && <Stack direction="row" spacing={0.5} alignItems="flex-start" sx={{ mb: 1 }}>
+        <TextField size="small" fullWidth inputRef={newCustomerField} label={t('customers_search')} value={newCustomerInput}
+          helperText={searchTerm.length < SEARCH_MIN ? t('option_offer_new_search_minimum') : undefined}
+          inputProps={{ maxLength: 160 }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ opacity: 0.6 }} /></InputAdornment> }}
+          onChange={event => changeNewCustomerInput(event.target.value)} />
+        <Tooltip title={t('option_offer_new_search_next')}>
+          <IconButton color="primary" aria-label={t('option_offer_new_search_next')} onClick={startNextSearch}>
+            <AddCircleOutlineIcon />
+          </IconButton>
+        </Tooltip>
+      </Stack>}
+      {!searching && salesFilter?.enabled && <TextField select size="small" label={t('option_offer_sales_filter')} value={filter}
         InputLabelProps={{ shrink: true }}
         SelectProps={{ displayEmpty: true }}
         onChange={event => { setSalesCode(event.target.value); setSelection([]); }}
@@ -304,8 +394,8 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
         <MenuItem value="">{t('option_offer_all_sales')}</MenuItem>
         {salesCodes.map(code => <MenuItem key={code} value={code}>{code}</MenuItem>)}
       </TextField>}
-      {loading && <CircularProgress size={20} />}
-      {error && <Alert severity="error">{error}</Alert>}
+      {isLoading && <CircularProgress size={20} />}
+      {currentError && <Alert severity="error">{currentError}</Alert>}
       {offerOpenError && <Alert severity="error">{offerOpenError}</Alert>}
       {visible.length ? (
         <Stack component="ul" divider={<Divider component="li" />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
@@ -324,15 +414,17 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 40 }}>
                 {!stock && statusIcon}
                 {!readOnly && (stock || !status) && <Checkbox size="small" disabled={!canSelect(customer)}
-                  checked={canSelect(customer) && selection.includes(customer.id)}
+                  checked={searching ? recipientIds.has(customer.id) : canSelect(customer) && selection.includes(customer.id)}
                   inputProps={{ 'aria-label': t('option_offer_select_customer', { name: customer.name }) }}
                   onChange={event => {
                     const checked = event.target.checked;
-                    setSelection(previous => checked ? [...previous, customer.id] : previous.filter(id => id !== customer.id));
+                    if (searching) toggleNewRecipient(customer, checked);
+                    else setSelection(previous => checked ? [...previous, customer.id] : previous.filter(id => id !== customer.id));
                   }}
                 />}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
+                  {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}
                   {((!stock && customer.offerId) || customer.assignments?.length || customer.salesCode) ? (
                     <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 0.75 }}>
                       {!stock && customer.offerId && <Typography component={Link} variant="caption" color="primary.main"
@@ -352,10 +444,30 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
             </Box>;
           })}
         </Stack>
-      ) : !loading && !error && <Typography variant="body2" color="text.secondary">{t('option_offer_no_customers')}</Typography>}
+      ) : !isLoading && !currentError && (!searching || currentSearch) && <Typography variant="body2" color="text.secondary">
+        {t(searching ? 'customers_search_empty' : 'option_offer_no_customers')}
+      </Typography>}
+      {searching && newRecipients.length > 0 && <Box sx={{ mt: 1.5 }}>
+        <Typography variant="subtitle2" component="h3" id={`${titleId}-recipients`}>{t('option_offer_recipients')}</Typography>
+        <Stack component="ul" aria-labelledby={`${titleId}-recipients`} divider={<Divider component="li" />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {newRecipients.map(customer => <Stack key={customer.id} component="li" direction="row" alignItems="center"
+            justifyContent="space-between" spacing={1} sx={{ minHeight: 40 }}>
+            <Box sx={{ minWidth: 0, py: 0.5 }}>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
+              {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}
+            </Box>
+            <IconButton size="small" aria-label={t('option_offer_remove_recipient', { name: customer.name })}
+              onClick={() => toggleNewRecipient(customer, false)}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Stack>)}
+        </Stack>
+      </Box>}
+      </Box>
       {!readOnly && dialogOpen && chosen.length > 0 && <OptionOfferDialog
-        customers={chosen} position={position} loadingLocation={loadingLocation} endpoint={endpoint} query={query} stock={stock}
-        sendEnabled={sendEnabled} onQueued={onQueued} onClose={() => setDialogOpen(false)}
+        customers={chosen} position={position} loadingLocation={loadingLocation} endpoint={endpoint}
+        query={searching ? `?${dialogParams}` : query} stock={stock}
+        sendEnabled={sendEnabled} onQueued={offersQueued} onClose={() => setDialogOpen(false)}
       />}
       {offerPreview}
     </CardContent>

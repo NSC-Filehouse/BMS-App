@@ -25,7 +25,7 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     const stockPositionKey = item.beNumber
       ? createHash('sha256').update(JSON.stringify([item.beNumber.toUpperCase(), item.storageId.toUpperCase()])).digest('hex')
       : undefined;
-    const loadAudience = () => loadCustomerOfferAudience(database, req.userIdentity, item, stockPositionKey, { group: !action });
+    const loadAudience = options => loadCustomerOfferAudience(database, req.userIdentity, item, stockPositionKey, { group: !action, ...options });
     res.set('Cache-Control', 'private, no-store');
     return { database, item, readOnly: readOnly || Boolean(req.database.readOnly) || !stockPositionKey, stockPositionKey, loadAudience };
   }
@@ -43,9 +43,18 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     } });
   }));
 
+  router.get(`${path}/new-customers`, ...gate, asyncHandler(async (req, res) => {
+    const { readOnly, loadAudience } = await context(req, res, true);
+    if (readOnly) throw createHttpError(403, 'Diese Funktion ist nur mit Schreibzugriff verfügbar.');
+    const { customers } = await loadAudience({ newCustomerSearch: req.query.q ?? '' });
+    sendEnvelope(res, { data: customers });
+  }));
+
   router.get(`${path}/contacts/:customerId`, ...gate, asyncHandler(async (req, res) => {
-    const { loadAudience } = await context(req, res, true);
-    const { customers } = await loadAudience();
+    const { readOnly, loadAudience } = await context(req, res, true);
+    const newCustomers = req.query.newCustomers === '1';
+    if (newCustomers && readOnly) throw createHttpError(403, 'Diese Funktion ist nur mit Schreibzugriff verfügbar.');
+    const { customers } = await loadAudience(newCustomers ? { newCustomerIds: [req.params.customerId] } : undefined);
     const customer = customers.find(row => row.id === req.params.customerId);
     if (!customer) throw createHttpError(404, 'Kunde nicht gefunden.', { code: 'OPTION_OFFER_CUSTOMER_UNAVAILABLE' });
     const contacts = await loadOfferContacts(req.database, [customer.id]);

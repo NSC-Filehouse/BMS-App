@@ -38,5 +38,6 @@ export default function ProductOfferCustomers({ item, query, readOnly }) {
       remainingKg: audience?.remainingKg, pricePerTonne: audience?.pricePerTonne, positionPackaging: audience?.packaging,
     }}
     loadingLocation={item.warehouse} readOnly={readOnly || audience?.readOnly} sendEnabled={audience?.sendEnabled}
+    newCustomersEnabled={Boolean(audience?.article)}
     loading={!audience} error={audience?.error} onQueued={offersQueued} />;
 }

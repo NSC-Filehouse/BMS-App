@@ -916,6 +916,7 @@ export default function VlList({ redesigned = false }) {
         backgroundLocation: location,
         fromVl: true,
         vlMandantId: getProductSourceMandantId(item, vlMandantId),
+        stockStorageId: item.storageId,
         vlReadOnly: isItemReadOnly(item),
         vlScope: isGroupVl ? FRUPACK_GROUP_SCOPE : '',
         vlReturnState: getVlReturnState(),

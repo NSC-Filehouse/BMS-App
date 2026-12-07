@@ -15,18 +15,32 @@ let mandants;
 let foreignInvoices;
 let nameRule;
 let recordedAccounts;
+let customerDirectory;
 
 require.cache[require.resolve('../src/db/access')] = { exports: {
   withSqlTransaction: async () => assert.fail('Customer offer lookup must be read-only'),
   runSQLQueryAccess: async (database, sql, params) => {
     calls.push({ database, sql, params });
+    if (sql.includes('AND NOT EXISTS') && sql.includes('dbo.tblRechnung')) {
+      assert.match(sql, /COALESCE\(k\.kd_InterCompany, 0\) = 0/);
+      assert.match(sql, /p\.reP_Artikelindex = \?/);
+      assert.match(sql, /p\.reP_Anzahl > 0/);
+      const last = params.at(-1);
+      const matches = sql.includes('OPENJSON') ? row => JSON.parse(last).includes(row.id)
+        : row => `${row.name} ${row.matchcode || ''}`.toLowerCase().includes(last.slice(1, -1).toLowerCase());
+      return customerDirectory.filter(row => !row.interCompany && !invoices.some(invoice => invoice.id === row.id)
+        && (!customerScope.customerAccess?.whereSql || row.salesCode === params[1]) && matches(row));
+    }
     if (sql.includes('dbo.tblRechnung')) {
       assert.match(sql, /COALESCE\(k\.kd_InterCompany, 0\) = 0/);
       const rows = database.databaseName === 'BMS.POL' ? foreignInvoices : invoices;
       const salesCode = sql.includes('AND UPPER(LTRIM(RTRIM(k.kd_Aussendienst))) = ?') ? params.at(-1) : null;
       return rows.filter(row => !row.interCompany && (!salesCode || row.salesCode === salesCode));
     }
-    if (sql.includes('dbo.tblKun_Ansprech')) return [{ customerId: 'B', id: 71, name: 'Musterkontakt', email: 'b@example.invalid', language: 'de' }];
+    if (sql.includes('dbo.tblKun_Ansprech')) return [
+      { customerId: 'B', id: 71, name: 'Musterkontakt', email: 'b@example.invalid', language: 'de' },
+      { customerId: 'C', id: 72, name: 'Zweiter Kontakt', email: 'c@example.invalid', language: 'de' },
+    ];
     if (sql.includes('dbo.tblLieferbedingungen')) return [{ id: 29, text: 'FCA / Frei Frachtführer' }];
     if (sql.includes('j.[value]=k.kd_KdNR')) return [...invoices, ...recordedAccounts].filter(row => JSON.parse(params[0]).includes(row.id));
     if (sql.includes('OPENJSON')) return candidates;
@@ -47,7 +61,7 @@ require.cache[require.resolve('../src/db/access')] = { exports: {
 } };
 require.cache[require.resolve('../src/db/customer-access')] = { exports: {
   getCustomerAccessScope: async () => customerScope,
-  buildCustomerScopeFilter: () => ({ whereSql: '', params: [] }),
+  buildCustomerScopeFilter: scope => scope.customerAccess ?? { whereSql: '', params: [] },
 } };
 const { resolveOfferArticle, loadOptionOfferCustomers, loadCustomerOfferAudience } = require('../src/options/customer-offers');
 const { buildOfferSubmissions, buildCustomerOfferSubmissions } = require('../src/options/offer-submission');
@@ -72,6 +86,7 @@ test.beforeEach(() => {
   mandants = [];
   foreignInvoices = [];
   recordedAccounts = [];
+  customerDirectory = [];
 });
 
 test('a global name rule resolves the catalog ID of the active mandant even before its snapshot', async () => {
@@ -331,4 +346,52 @@ test('offer submission rechecks buyers and uses the selected article in the offe
   assert.equal(offer.senderCompanyId, 3);
   assert.deepEqual(calls.find(call => call.sql.includes('dbo.tblRechnung')).params, ['B-PP', 'ADM']);
   await assert.rejects(() => buildOfferSubmissions({ ...req, body: { customers: [{ ...draft, customerId: 'A' }] } }, owner, position), /nicht verfügbar/);
+});
+
+test('new-customer search uses the customer scope, ignores prior buyers and includes offer status', async () => {
+  customerScope.customerAccess = { whereSql: 'k.kd_Innendienst = ?', params: ['ADM'] };
+  customerDirectory = [
+    { id: 'B', name: 'Werk Nord', salesCode: 'ADM' },
+    { id: 'C', name: 'Werk Ost', matchcode: 'Nord', salesCode: 'ADM', postalCode: '12345', city: 'Musterstadt' },
+    { id: 'D', name: 'Nord GmbH', salesCode: 'OTHER' },
+    { id: 'E', name: 'Nord Intern', interCompany: true, salesCode: 'ADM' },
+    { id: 'F', name: 'Nord Eigen', salesCode: 'ADM' },
+  ];
+  mandants = [{ legalName: 'Nord Eigen' }];
+  accepted = [{ CustomerNumber: 'C', Status: 'sent' }];
+  const short = await loadCustomerOfferAudience(sameDatabase, {}, catalogArticle, 'stock', { newCustomerSearch: ' N ' });
+  assert.deepEqual(short.customers, []);
+  assert.equal(calls.some(call => call.sql.includes('dbo.tblKunden')), false);
+  const result = await loadCustomerOfferAudience(sameDatabase, {}, catalogArticle, 'stock', { newCustomerSearch: ' Nord ' });
+  assert.deepEqual(result.customers.map(({ id, location, sent }) => ({ id, location, sent })),
+    [{ id: 'C', location: '12345 Musterstadt', sent: true }]);
+  const search = calls.find(call => call.sql.includes('k.kd_Kurz'));
+  assert.match(search.sql, /k\.kd_Innendienst = \?/);
+  assert.deepEqual(search.params, ['A-PP', 'ADM', '%Nord%', '%Nord%']);
+});
+
+test('both offer sources accept several new recipients and recheck all of them before queuing', async () => {
+  accepted = [];
+  invoices = [invoices[0]];
+  customerDirectory = [{ id: 'B', name: 'Werk Nord' }, { id: 'C', name: 'Werk Süd' }];
+  const draft = { customerId: 'B', contactId: 71, incotermId: 29, quantityKg: 500, salePrice: 1320, pickup: 'Hamburg' };
+  const req = { database: sameDatabase, userIdentity: { email: 'ad@example.invalid', fullName: 'Vertrieb', shortCode: 'ADM' },
+    query: { newCustomers: '1' }, get: () => 'de', body: { customers: [draft, { ...draft, customerId: 'C', contactId: 72 }] } };
+  const submitOption = () => buildOfferSubmissions(req, owner, position);
+  const submitStock = () => buildCustomerOfferSubmissions(req, { stockPositionKey: 'stock', remainingKg: 1000 },
+    options => loadCustomerOfferAudience(sameDatabase, req.userIdentity, catalogArticle, 'stock', options));
+  for (const submit of [submitOption, submitStock]) {
+    const offers = await submit();
+    assert.deepEqual(offers.map(({ customerId, recipientEmail, articleIndex }) => [customerId, recipientEmail, articleIndex]), [
+      ['B', 'b@example.invalid', 'A-PP'],
+      ['C', 'c@example.invalid', 'A-PP'],
+    ]);
+  }
+  await assert.rejects(() => buildOfferSubmissions({ ...req, body: { customers: [draft, draft] } }, owner, position), /mehrfach ausgewählt/);
+  await assert.rejects(() => buildOfferSubmissions({ ...req, query: {} }, owner, position), /nicht verfügbar/);
+  accepted = [{ CustomerNumber: 'B', Status: 'sent' }];
+  await assert.rejects(submitStock, /bereits ein Versandvorgang/);
+  invoices.push(customerDirectory[0]);
+  await assert.rejects(submitOption, /nicht verfügbar/);
+  await assert.rejects(submitStock, /nicht verfügbar/);
 });

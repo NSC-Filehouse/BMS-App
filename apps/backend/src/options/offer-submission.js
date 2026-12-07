@@ -20,7 +20,7 @@ function decimal(value, places) {
 function buildOfferSubmissions(req, option, position) {
   return buildCustomerOfferSubmissions(req, {
     ...position, validUntil: position.validUntil || option.validUntil,
-  }, () => loadOptionOfferCustomers(req.database, req.userIdentity, option, position, req.query?.articleIndex));
+  }, options => loadOptionOfferCustomers(req.database, req.userIdentity, option, position, req.query?.articleIndex, options));
 }
 
 async function buildCustomerOfferSubmissions(req, position, loadAudience) {
@@ -31,6 +31,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
   }
   const customerIds = rows.map(row => customerKey(row.customerId));
   if (new Set(customerIds).size !== rows.length) throw invalid('Ein Kunde ist mehrfach ausgewählt.');
+  const newCustomers = req.query?.newCustomers === '1';
   const sender = req.userIdentity;
   const senderEmail = singleEmail(sender?.email);
   const senderName = text(sender?.fullName);
@@ -38,15 +39,15 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
   if (!senderEmail || !senderName || senderName.length > 200 || !senderCode || senderCode.length > 3) {
     throw invalid('Für Ihren Außendienst-Zugang fehlen gültige Absenderdaten.');
   }
-  const eligible = await loadAudience();
-  const buyers = new Map(eligible.customers.filter(customer => !customer.readOnly).map(customer => [customerKey(customer.id), customer]));
-  if (!eligible.article || customerIds.some(id => !buyers.has(id))) {
+  const eligible = await loadAudience(newCustomers ? { newCustomerIds: customerIds } : undefined);
+  const recipients = new Map(eligible.customers.filter(customer => !customer.readOnly).map(customer => [customerKey(customer.id), customer]));
+  if (!eligible.article || customerIds.some(id => !recipients.has(id))) {
     throw invalid('Mindestens ein Kunde ist für dieses Angebot nicht verfügbar.', 'OPTION_OFFER_CUSTOMER_UNAVAILABLE');
   }
   const termIds = rows.map(row => Number(row.incotermId));
   if (termIds.some(id => !Number.isInteger(id) || id < 1 || id > 2147483647)) throw invalid('Bitte einen Incoterm auswählen.');
   const [contacts, terms] = await Promise.all([
-    loadOfferContacts(req.database, customerIds.map(id => buyers.get(id).id)),
+    loadOfferContacts(req.database, customerIds.map(id => recipients.get(id).id)),
     runSQLQueryAccess(req.database, `
       SELECT lib_ID AS id, lib_Lieferbedingung AS text FROM dbo.tblLieferbedingungen
       WHERE lib_ID IN (SELECT id FROM OPENJSON(?) WITH (id INT '$'))
@@ -56,7 +57,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
   const termsById = new Map(terms.map(term => [Number(term.id), text(term.text)]));
   const availableQuantityKg = position.stockPositionKey ? position.remainingKg : undefined;
   return rows.map((row, index) => {
-    const customer = buyers.get(customerIds[index]);
+    const customer = recipients.get(customerIds[index]);
     const incotermId = termIds[index];
     const incotermText = termsById.get(incotermId);
     const code = incotermCode(incotermText);

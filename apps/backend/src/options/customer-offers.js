@@ -19,6 +19,27 @@ const text = value => String(value ?? '').trim();
 const nameKey = value => text(value).normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const hasRecordedOffer = customer => customer.offerId || customer.offerStatus || customer.sent || customer.queued || customer.failed;
 
+function articlePurchaseExists(articleMatch) {
+  return `EXISTS (
+      SELECT 1 FROM dbo.tblRechnung r
+      JOIN dbo.tblRech_Position p ON p.reP_RGnummer = r.re_RgNummer
+      WHERE r.re_KdNr = k.kd_KdNR AND r.re_Auftragsstatus = N'Rechnung'
+        AND COALESCE(r.re_Preisgutschrift, 0) = 0 AND ${articleMatch}
+        AND p.reP_Anzahl > 0 AND COALESCE(p.reP_Preisgutschrift, 0) = 0
+    )`;
+}
+
+function externalCustomerRows(rows, mandants) {
+  const legalNames = new Set(mandants.map(row => nameKey(row.legalName)).filter(Boolean));
+  const displayNames = new Set(mandants.map(row => nameKey(row.name)).filter(Boolean));
+  return rows.flatMap(row => {
+    const name = [text(row.name), text(row.name2)].filter(Boolean).join(' ');
+    const fullNameKey = nameKey(name);
+    if (legalNames.has(nameKey(row.name)) || legalNames.has(fullNameKey) || displayNames.has(fullNameKey)) return [];
+    return [{ row, name, fullNameKey }];
+  });
+}
+
 async function resolveOfferArticle(database, offer, position) {
   const local = Number(database.firmaId) === Number(offer.sourceMandantId);
   const assignedIndex = local ? text(position.articleIndex) : '';
@@ -65,33 +86,46 @@ async function loadArticleCustomers(database, userIdentity, articleIndex, group,
     FROM dbo.tblKunden k
     WHERE COALESCE(k.kd_InterCompany, 0) = 0 AND ${customerIds ? `EXISTS (
       SELECT 1 FROM OPENJSON(?) j WHERE j.[value]=k.kd_KdNR
-    )` : `EXISTS (
-      SELECT 1 FROM dbo.tblRechnung r
-      JOIN dbo.tblRech_Position p ON p.reP_RGnummer = r.re_RgNummer
-      WHERE r.re_KdNr = k.kd_KdNR AND r.re_Auftragsstatus = N'Rechnung'
-        AND COALESCE(r.re_Preisgutschrift, 0) = 0 AND ${group?.articleName ? `p.reP_Artikelindex IN (
+    )` : articlePurchaseExists(group?.articleName ? `p.reP_Artikelindex IN (
           SELECT a.agA_Artikelindex FROM dbo.tblArt_Artikel a WHERE LTRIM(RTRIM(a.agA_Artikelname)) = ?
-        )` : 'p.reP_Artikelindex = ?'}
-        AND p.reP_Anzahl > 0 AND COALESCE(p.reP_Preisgutschrift, 0) = 0
-    )`}
+        )` : 'p.reP_Artikelindex = ?')}
     ${whereSql ? `AND (${whereSql})` : ''}
     ${canFilterSales ? '' : "AND UPPER(LTRIM(RTRIM(k.kd_Aussendienst))) = ?"}
     ORDER BY k.kd_Name1, k.kd_Name2, k.kd_KdNR
   `, [customerIds ? JSON.stringify(customerIds) : group?.articleName || articleIndex, ...params, ...(canFilterSales ? [] : [salesCode])]), group?.mandants || loadOwnMandantNames()]);
-  const legalNames = new Set(mandants.map(row => nameKey(row.legalName)).filter(Boolean));
-  const displayNames = new Set(mandants.map(row => nameKey(row.name)).filter(Boolean));
-  const customers = [];
-  for (const row of rows) {
-    const name = [text(row.name), text(row.name2)].filter(Boolean).join(' ');
-    const fullNameKey = nameKey(name);
-    if (legalNames.has(nameKey(row.name)) || legalNames.has(fullNameKey) || displayNames.has(fullNameKey)) continue;
+  const customers = externalCustomerRows(rows, mandants).map(({ row, name, fullNameKey }) => {
     const id = text(row.id);
     const vat = withIdentity ? nameKey(row.vat) : '';
-    customers.push({ id, name: name || id, salesCode: text(row.salesCode).toUpperCase(),
+    return { id, name: name || id, salesCode: text(row.salesCode).toUpperCase(),
       ...(withIdentity && { vat: /^[A-Z]{2}(?=[A-Z0-9]*\d)[A-Z0-9]{6,15}$/.test(vat) ? vat : '',
-        companyName: fullNameKey, companyName1: nameKey(row.name) }) });
-  }
+        companyName: fullNameKey, companyName1: nameKey(row.name) }) };
+  });
   return { customers, salesFilter };
+}
+
+async function loadNewArticleCustomers(database, userIdentity, articleIndex, { newCustomerSearch, newCustomerIds }) {
+  const query = typeof newCustomerSearch === 'string' ? newCustomerSearch.trim() : '';
+  if (!articleIndex || (!newCustomerIds && (query.length < 2 || query.length > 160))) return [];
+  const scope = await getCustomerAccessScope(userIdentity, database);
+  const { whereSql, params } = buildCustomerScopeFilter(scope, 'k');
+  const like = `%${query.replace(/[~%_\[]/g, '~$&')}%`;
+  const [rows, mandants] = await Promise.all([runSQLQueryAccess(database, `
+    SELECT ${newCustomerIds ? '' : 'TOP (30)'} k.kd_KdNR AS id, k.kd_Name1 AS name, k.kd_Name2 AS name2,
+      k.kd_PLZ AS postalCode, k.kd_Ort AS city
+    FROM dbo.tblKunden k
+    WHERE COALESCE(k.kd_InterCompany, 0) = 0
+      AND NOT ${articlePurchaseExists('p.reP_Artikelindex = ?')}
+      ${whereSql ? `AND (${whereSql})` : ''}
+      AND ${newCustomerIds ? `EXISTS (
+        SELECT 1 FROM OPENJSON(?) j WHERE j.[value]=k.kd_KdNR
+      )` : `(k.kd_Kurz LIKE ? ESCAPE N'~'
+        OR CONCAT(LTRIM(RTRIM(k.kd_Name1)), N' ', LTRIM(RTRIM(k.kd_Name2))) LIKE ? ESCAPE N'~')`}
+    ORDER BY k.kd_Name1, k.kd_Name2, k.kd_KdNR
+  `, [articleIndex, ...params, ...(newCustomerIds ? [JSON.stringify(newCustomerIds)] : [like, like])]), loadOwnMandantNames()]);
+  return externalCustomerRows(rows, mandants).map(({ row, name }) => ({
+    id: text(row.id), name: name || text(row.id),
+    location: [text(row.postalCode), text(row.city)].filter(Boolean).join(' '),
+  }));
 }
 
 async function loadOfferCustomerStatuses(companyId, positionId) {
@@ -188,14 +222,17 @@ async function loadGroupBuyers(database, userIdentity, article, localCustomers, 
   return combined.sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
-async function loadCustomerOfferAudience(database, userIdentity, article, sourceId, { group = false, readOnly = group } = {}) {
+async function loadCustomerOfferAudience(database, userIdentity, article, sourceId, options = {}) {
+  const { group = false, readOnly = group, newCustomerSearch, newCustomerIds } = options;
+  const newCustomers = newCustomerSearch !== undefined || newCustomerIds !== undefined;
   const articleIndex = text(article?.articleIndex);
   const delegated = readOnly && hasDelegatedAkiReadAccess(userIdentity);
+  const matchedArticle = articleIndex ? { index: articleIndex, name: text(article.articleName) } : null;
   const [{ customers, salesFilter }, statuses] = await Promise.all([
-    articleIndex ? loadArticleCustomers(database, userIdentity, articleIndex, null, null, false, readOnly) : { customers: [] },
+    newCustomers ? loadNewArticleCustomers(database, userIdentity, articleIndex, options).then(customers => ({ customers }))
+      : articleIndex ? loadArticleCustomers(database, userIdentity, articleIndex, null, null, false, readOnly) : { customers: [] },
     loadOfferCustomerStatuses(Number(database.firmaId), sourceId),
   ]);
-  const matchedArticle = articleIndex ? { index: articleIndex, name: text(article.articleName) } : null;
   const offersEnabled = pilotFeaturesForIdentity(userIdentity, { mandant: database }).offers;
   const viewAll = offersEnabled && canViewAllOffers({ userIdentity, database });
   const shortCode = text(userIdentity?.shortCode).toUpperCase();
@@ -212,6 +249,7 @@ async function loadCustomerOfferAudience(database, userIdentity, article, source
       ...(offerStatus === 2 ? { offerCreated: true } : {}),
       ...(canOpenOffer ? { offerId } : {}) };
   };
+  if (newCustomers) return { article: matchedArticle, customers: customers.map(withStatus) };
   let actionableIds;
   if (delegated && articleIndex) {
     if (database.readOnly) {

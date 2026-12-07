@@ -754,6 +754,57 @@ test('the customer suggestions start with all sales representatives and still su
   assert.match(view.text(), /Kunde Zwei/);
 });
 
+test('new-customer searches build a removable recipient list for the shared offer dialog', async () => {
+  for (const [stock, endpoint, query] of [
+    [false, '/options/1/positions/10/offer-customers', '?articleIndex=A-PP'],
+    [true, '/products/1/offer-customers', '?vlMandantId=3&stockStorageId=H1'],
+  ]) {
+    const view = await mount('../src/components/OptionOfferCustomers.jsx', {
+      stock, endpoint, query, newCustomersEnabled: true, customers: [{ id: 'A', name: 'Bisheriger Käufer' }],
+      position: {}, onQueued: () => {},
+    }, async path => {
+      const request = new URL(path, 'http://localhost');
+      assert.equal(request.pathname, endpoint + '/new-customers');
+      for (const [key, value] of new URLSearchParams(query)) assert.equal(request.searchParams.get(key), value);
+      return { data: request.searchParams.get('q') === 'No' ? [{ id: 'B', name: 'Werk Nord' }] : [{ id: 'C', name: 'Werk Süd' }] };
+    });
+    const aria = label => view.find(node => node.props?.['aria-label'] === label);
+    const search = () => view.field('Kunden durchsuchen').props;
+    await view.flush();
+    view.find(node => node.type === 'Tabs').props.onChange(null, 'new');
+    await view.flush();
+    search().onChange({ target: { value: 'N' } });
+    await view.flush();
+    assert.equal(view.calls.length, 0);
+    search().onChange({ target: { value: 'No' } });
+    await view.flush();
+    view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Nord auswählen').props.onChange({ target: { checked: true } });
+    await view.flush();
+    aria('Weiteren Neukunden suchen').props.onClick();
+    await view.flush();
+    assert.equal(search().value, '');
+    assert.match(view.text(), /Werk Nord aus der Empfängerliste entfernen/);
+    search().onChange({ target: { value: 'Sü' } });
+    await view.flush();
+    view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Süd auswählen').props.onChange({ target: { checked: true } });
+    await view.flush();
+    aria('Angebotsdialog für ausgewählte Kunden öffnen').props.onClick();
+    await view.flush();
+    const dialog = () => view.find(node => typeof node.type === 'function' && node.props.onQueued).props;
+    assert.deepEqual(dialog().customers.map(customer => customer.id), ['B', 'C']);
+    const offerParams = new URLSearchParams(dialog().query);
+    assert.equal(offerParams.get('newCustomers'), '1');
+    for (const [key, value] of new URLSearchParams(query)) assert.equal(offerParams.get(key), value);
+    dialog().onClose();
+    await view.flush();
+    aria('Werk Nord aus der Empfängerliste entfernen').props.onClick();
+    await view.flush();
+    aria('Angebotsdialog für ausgewählte Kunden öffnen').props.onClick();
+    await view.flush();
+    assert.deepEqual(dialog().customers.map(customer => customer.id), ['C']);
+  }
+});
+
 test('option purchase waits for the matching menu item before displaying the default packaging', async () => {
   let resolvePackaging;
   const packagingResponse = new Promise(resolve => { resolvePackaging = resolve; });

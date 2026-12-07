@@ -80,6 +80,14 @@ router.get(offerCustomerPath, ...offerCustomerGuard, asyncHandler(async (req, re
  const audience = await loadOptionOfferCustomers(req.database, req.userIdentity, offer, position, req.query.articleIndex, { group: true });
  sendEnvelope(res, { data: { ...audience, sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
 }));
+router.get(`${offerCustomerPath}/new-customers`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
+ if (optionActionsReadOnly(req)) throw createHttpError(403, 'Diese Funktion ist nur mit Schreibzugriff verfügbar.');
+ const { offer, position } = await loadOfferPositionForCustomers(req);
+ const { customers } = await loadOptionOfferCustomers(req.database, req.userIdentity, offer, position, req.query.articleIndex,
+   { newCustomerSearch: req.query.q ?? '' });
+ res.set('Cache-Control', 'private, no-store');
+ sendEnvelope(res, { data: customers });
+}));
 router.get(`${offerCustomerPath}/pickup-locations`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
  const position = await loadOptionPosition(positiveId(req.params.id), positiveId(req.params.positionId), null, { identity: req.userIdentity });
  const suppliers = await supplierCandidates(req.database, position);
