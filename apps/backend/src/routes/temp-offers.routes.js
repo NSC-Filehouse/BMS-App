@@ -716,7 +716,7 @@ router.post(
         mail.erpApi = usesBmsOfferApi(req.database.shortName);
         setOfferAmounts(current, current.positions);
         await queueErpSubmission(tx, req.database, current.id, mail, current, current.positions);
-        await queueManualOffer(tx, mail, current.id);
+        await queueManualOffer(tx, mail, current.id, current.createdBy);
         await tx(
           `UPDATE ${H} SET tag_status=${mail.erpApi ? apiPendingStatus : 1},tag_offer_pdf=NULL,[BMS_Angebotsnummer]=NULL,tag_bms_offer_number=NULL,tag_language=?,
             tag_contact_id=?,tag_contact=?,tag_department=?,tag_sales_rep=?,tag_currency=N'EUR',

@@ -24,7 +24,7 @@ function optionOfferMailEnabled() {
 
 function offerCustomerReplyAddress(offer) {
   const companyId = Number(offer.companyId);
-  if (!config.optionOfferMail.customerDeliveryEnabled
+  if (companyId === 0 || !config.optionOfferMail.customerDeliveryEnabled
     || !config.optionOfferMail.customerDeliveryMandantIds.includes(companyId)
     || Number(offer.senderCompanyId) !== companyId
     || offer.erpApi !== true
@@ -61,7 +61,7 @@ async function stockOfferMailEnabled(database) {
   return config.optionOfferMail.stockEnabled && await offerMailSendEnabled(database);
 }
 
-async function writeOfferMail(query, offer, tempOfferId, existing) {
+async function writeOfferMail(query, offer, tempOfferId, existing, testReplyAddress = null) {
   const fields = [offer.articleIndex || '', offer.contactId, offer.contactName, offer.recipientEmail,
     offer.senderCode, offer.senderName, offer.senderEmail, offer.salePrice ?? 0, offer.incotermId, offer.incotermText];
   if (existing) {
@@ -82,7 +82,7 @@ async function writeOfferMail(query, offer, tempOfferId, existing) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
   const replyAddress = offerCustomerReplyAddress(offer);
-  await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress })]);
+  await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress, testReplyAddress })]);
 }
 
 function assertOfferMailReplaceable(existing, offer) {
@@ -92,7 +92,7 @@ function assertOfferMailReplaceable(existing, offer) {
   }
 }
 
-async function queueManualOffer(query, offer, id) {
+async function queueManualOffer(query, offer, id, createdBy) {
   await requireOfferMailSchema(query);
   const existing = (await query(`
     SELECT Id AS id, Status AS status, AttemptCount AS attempt, OptionPositionId AS optionId, StockPositionKey AS stockKey
@@ -102,7 +102,10 @@ async function queueManualOffer(query, offer, id) {
     throw createHttpError(409, 'Bitte das Angebot erneut aus der Option oder der VL einreichen.', { code: 'OFFER_RETRY_AT_SOURCE' });
   }
   assertOfferMailReplaceable(existing, offer);
-  await writeOfferMail(query, offer, id, existing);
+  const sender = String(offer.senderCode ?? '').trim().toUpperCase();
+  const ownTestOffer = offer.companyId === 0 && sender && sender === String(createdBy ?? '').trim().toUpperCase();
+  const testReplyAddress = ownTestOffer && singleEmail(parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(3)) || null;
+  await writeOfferMail(query, offer, id, existing, testReplyAddress);
 }
 
 async function discardUnsentOfferMail(query, id, { allowRejectedSource = false } = {}) {
@@ -270,9 +273,12 @@ async function deliverOffer(client, row) {
       };
       let recipient;
       const creatorCode = String(row.createdBy ?? '').trim().toUpperCase();
+      const senderCode = String(offer.senderCode ?? '').trim().toUpperCase();
+      const testReplyAddress = offer.companyId === 0 && creatorCode && creatorCode === senderCode
+        && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(offer.messageKey)
+        ? singleEmail(offer.testReplyAddress) : '';
       if (offer.replyAddress) recipient = singleEmail(offer.recipientEmail);
       else if (creatorCode) {
-        const senderCode = String(offer.senderCode ?? '').trim().toUpperCase();
         recipient = creatorCode === senderCode
           ? singleEmail(offer.senderEmail)
           : singleEmail((await getUserIdentityByShortCode(creatorCode, offer.companyId))?.email);
@@ -282,7 +288,10 @@ async function deliverOffer(client, row) {
           ? 'Für den Kunden fehlt eine gültige Mailadresse.' : 'Für den Angebotsersteller fehlt eine gültige Mailadresse.');
         return;
       }
-      request = await assembleOfferMail({ ...offer, header: row, seller, positions }, document, {
+      request = await assembleOfferMail({
+        ...offer, header: row, seller, positions,
+        ...(testReplyAddress && { testReply: { address: testReplyAddress, marker: `[BMS-TES:${offer.messageKey}]` } }),
+      }, document, {
         clientMessageId: `bms-app:${offer.replyAddress ? 'customer-offer' : 'offer-preview'}:${offer.messageKey}`,
         to: [{ address: recipient }],
         ...(offer.replyAddress && { cc: [{ address: singleEmail(offer.senderEmail) }] }),

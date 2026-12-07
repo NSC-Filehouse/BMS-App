@@ -100,6 +100,36 @@ test('customer dispatch copies the sending AD and directs reply drafts to the sa
   }
 });
 
+test('own test-mandant previews stay internal and mark both reply buttons for the test mandant', async () => {
+  const messageKey = '6755b541-b7c1-4ad9-89f2-4cfd584491a0';
+  const input = { ...offer, messageKey, companyId: 0 };
+  await withSqlTransaction('mock', ({ query }) => queueManualOffer(query, input, 81, offer.senderCode));
+  const saved = JSON.parse(calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1]);
+  assert.equal(saved.replyAddress, null);
+  assert.equal(saved.testReplyAddress, 'angebot@frupack.de');
+  let submitted;
+  await deliverOffer({ submitMail: async request => { submitted = request; return { id: 'm', status: 'Pending' }; } },
+    { ...row, status: 'sending', offerJson: JSON.stringify(saved) });
+  assert.deepEqual(submitted.to, [{ address: offer.senderEmail }]);
+  assert.equal(submitted.cc, undefined);
+  assert.equal(submitted.clientMessageId, 'bms-app:offer-preview:' + messageKey);
+  const marker = '[BMS-TES:' + messageKey + ']';
+  assert.ok(submitted.subject.startsWith(marker));
+  const links = [...submitted.body.matchAll(/href="(mailto:[^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
+  assert.equal(links.length, 2);
+  for (const link of links) {
+    assert.equal(link.pathname, 'angebot@frupack.de');
+    assert.equal(link.searchParams.get('cc'), offer.senderEmail);
+    assert.ok(link.searchParams.get('subject').startsWith(marker + ' AN-42'));
+  }
+  for (const [companyId, createdBy] of [[0, 'OTHER'], [3, offer.senderCode]]) {
+    calls.length = 0;
+    await withSqlTransaction('mock', ({ query }) => queueManualOffer(query, { ...input, companyId }, 81, createdBy));
+    const data = JSON.parse(calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1]);
+    assert.equal(data.testReplyAddress, null);
+  }
+});
+
 test('new mail is queued for the customer only for a Frupack employee in FRU using productive MAJA', async () => {
   config.optionOfferMail.customerDeliveryEnabled = true;
   config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3,angebot@mlpolymer.de|5';

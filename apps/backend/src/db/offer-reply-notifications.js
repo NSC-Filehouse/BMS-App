@@ -35,7 +35,7 @@ async function finish(job, done, reason = null, serviceId = null, delay = 1) {
 async function deliver(job, client) {
   if (!job.offerId) return finish(job, true, 'Angebot zurückgebaut');
   const path = `offer-replies/${job.company}/${job.offerId}`;
-  const title = labels[job.kind];
+  const title = job.company === 0 ? `[TEST] ${labels[job.kind]}` : labels[job.kind];
   const subject = `${title} · ${job.number} · ${job.customer}`;
   const detail = job.kind === 'accepted' ? 'Sie können das Angebot in einen Auftrag umwandeln.' : '';
   if (job.channel === 'push') {

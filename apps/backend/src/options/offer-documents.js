@@ -43,15 +43,18 @@ function singleEmail(value) {
 
 function responseLinks(offer, number, sender) {
   const en = offer.language === 'en';
-  const replyAddress = singleEmail(offer.replyAddress);
+  const replyAddress = singleEmail(offer.testReply?.address || offer.replyAddress);
+  const marker = offer.testReply?.marker;
   const address = encodeURIComponent(replyAddress || sender).replace('%40', '@');
   const cc = replyAddress ? `cc=${encodeURIComponent(sender)}&` : '';
   const mailto = (subject, body) =>
-    `mailto:${address}?${cc}subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    `mailto:${address}?${cc}subject=${encodeURIComponent(marker ? `${marker} ${subject}` : subject)}&body=${encodeURIComponent(body)}`;
   const decline = en ? 'Offer not of interest' : 'Angebot nicht interessant';
   return {
     request: en ? 'We would appreciate a prompt reply.' : 'Wir bitten um kurzfristige Rückantwort.',
-    fallback: replyAddress ? (en
+    fallback: marker ? (en
+      ? `For a manual test reply, write to ${replyAddress} and keep ${marker} and ${number} in the subject.`
+      : `Für eine manuelle Testantwort schreiben Sie an ${replyAddress}. Lassen Sie ${marker} und ${number} im Betreff.`) : replyAddress ? (en
       ? `You can also write to ${replyAddress} and quote ${number}.`
       : `Sie können auch an ${replyAddress} schreiben. Bitte nennen Sie ${number}.`) : en
       ? `If an action does not open a draft, please reply to this email and quote ${number}.`
@@ -145,7 +148,7 @@ async function assembleOfferMail(offer, document, delivery, now = new Date()) {
     fromAddress, fromDisplayName: offer.senderName,
     to: delivery?.to ?? [{ address: recipient, displayName: offer.contactName }],
     ...(delivery?.cc?.length && { cc: delivery.cc }),
-    subject: document.subject, body, isBodyHtml: true,
+    subject: offer.testReply ? `${offer.testReply.marker} ${document.subject}` : document.subject, body, isBodyHtml: true,
     attachments: [
       { fileName: `Angebot-${fileLabel(document.number)}.pdf`, contentType: 'application/pdf', content: document.pdf },
       { fileName: `Angebot-${fileLabel(document.number)}.xml`, contentType: 'application/xml', content: Buffer.from(offerXml(offer, document.number)) },
