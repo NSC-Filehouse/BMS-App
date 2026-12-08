@@ -347,6 +347,16 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
     }
   }
 
+  function renderCustomerLabel(customer) {
+    return <>
+      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
+      {customer.hasPurchasedArticle && <Typography color="error.main" sx={{ fontSize: '0.65rem', lineHeight: 1.2 }}>
+        {t('option_offer_has_purchased_article')}
+      </Typography>}
+      {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}
+    </>;
+  }
+
   function offersQueued(ids) {
     if (searching) {
       setSearchResult(previous => previous?.path === searchPath && previous.customers ? {
@@ -415,8 +425,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
                   }}
                 />}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
-                  {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}
+                  {renderCustomerLabel(customer)}
                   {((!stock && customer.offerId) || customer.assignments?.length || customer.salesCode) ? (
                     <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 0.75 }}>
                       {!stock && customer.offerId && <Typography component={Link} variant="caption" color="primary.main"
@@ -444,8 +453,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
           {newRecipients.map(customer => <Stack key={customer.id} component="li" direction="row" alignItems="center"
             justifyContent="space-between" spacing={1} sx={{ minHeight: 40 }}>
             <Box sx={{ minWidth: 0, py: 0.5 }}>
-              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
-              {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}
+              {renderCustomerLabel(customer)}
             </Box>
             <IconButton size="small" aria-label={t('option_offer_remove_recipient', { name: customer.name })}
               onClick={() => toggleNewRecipient(customer, false)}>

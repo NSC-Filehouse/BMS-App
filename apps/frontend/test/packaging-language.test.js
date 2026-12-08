@@ -766,7 +766,9 @@ test('new-customer searches build a removable recipient list for the shared offe
       const request = new URL(path, 'http://localhost');
       assert.equal(request.pathname, endpoint + '/new-customers');
       for (const [key, value] of new URLSearchParams(query)) assert.equal(request.searchParams.get(key), value);
-      return { data: request.searchParams.get('q') === 'No' ? [{ id: 'B', name: 'Werk Nord' }] : [{ id: 'C', name: 'Werk Süd' }] };
+      return { data: request.searchParams.get('q') === 'No'
+        ? [{ id: 'B', name: 'Werk Nord', hasPurchasedArticle: true }, { id: 'D', name: 'Nord GmbH', hasPurchasedArticle: false }]
+        : [{ id: 'C', name: 'Werk Süd', hasPurchasedArticle: false }] };
     });
     const aria = label => view.find(node => node.props?.['aria-label'] === label);
     const search = () => view.field('Kunden durchsuchen').props;
@@ -778,11 +780,19 @@ test('new-customer searches build a removable recipient list for the shared offe
     assert.equal(view.calls.length, 0);
     search().onChange({ target: { value: 'No' } });
     await view.flush();
+    const purchaseNote = () => view.find(node => node.props?.children?.includes('hat bereits eingekauft'));
+    assert.equal(purchaseNote().props.color, 'error.main');
+    assert.equal(purchaseNote().props.sx.fontSize, '0.65rem');
+    for (const [id, hasNote] of [['B', true], ['D', false]]) {
+      const row = view.find(node => node.props?.component === 'li' && node.props.key === id);
+      assert.equal(JSON.stringify(row).includes('hat bereits eingekauft'), hasNote);
+    }
     view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Nord auswählen').props.onChange({ target: { checked: true } });
     await view.flush();
     assert.equal(search().value, '');
     assert.equal(view.calls.length, 1);
     assert.match(view.text(), /Werk Nord aus der Empfängerliste entfernen/);
+    assert.equal(purchaseNote().props.color, 'error.main');
     search().onChange({ target: { value: 'Sü' } });
     await view.flush();
     view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Süd auswählen').props.onChange({ target: { checked: true } });

@@ -111,10 +111,10 @@ async function loadNewArticleCustomers(database, userIdentity, articleIndex, { n
   const like = `%${query.replace(/[~%_\[]/g, '~$&')}%`;
   const [rows, mandants] = await Promise.all([runSQLQueryAccess(database, `
     SELECT ${newCustomerIds ? '' : 'TOP (30)'} k.kd_KdNR AS id, k.kd_Name1 AS name, k.kd_Name2 AS name2,
-      k.kd_PLZ AS postalCode, k.kd_Ort AS city
+      k.kd_PLZ AS postalCode, k.kd_Ort AS city,
+      CAST(CASE WHEN ${articlePurchaseExists('p.reP_Artikelindex = ?')} THEN 1 ELSE 0 END AS bit) AS hasPurchasedArticle
     FROM dbo.tblKunden k
     WHERE COALESCE(k.kd_InterCompany, 0) = 0
-      AND NOT ${articlePurchaseExists('p.reP_Artikelindex = ?')}
       ${whereSql ? `AND (${whereSql})` : ''}
       AND ${newCustomerIds ? `EXISTS (
         SELECT 1 FROM OPENJSON(?) j WHERE j.[value]=k.kd_KdNR
@@ -125,6 +125,7 @@ async function loadNewArticleCustomers(database, userIdentity, articleIndex, { n
   return externalCustomerRows(rows, mandants).map(({ row, name }) => ({
     id: text(row.id), name: name || text(row.id),
     location: [text(row.postalCode), text(row.city)].filter(Boolean).join(' '),
+    hasPurchasedArticle: Boolean(row.hasPurchasedArticle),
   }));
 }
 
