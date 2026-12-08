@@ -117,6 +117,12 @@ prüft er den Dokumentstatus und holt es mit einem eigenen Wiederholungsschlüss
 Unterbrechung führt „Fortsetzen“ denselben Vorgang mit denselben Schlüsseln
 weiter. Ein bestätigter Validierungsfehler öffnet das Angebot zur Nacharbeit.
 
+Im Mandanten **Test (TES)** erzeugt die App nach bestätigter BMS-Anlage ein
+lokales, als Muster gekennzeichnetes PDF aus dem Temp-Angebot. Die Bestätigung
+der BMS-Angebotsnummer bleibt Voraussetzung. Für ein bereits bestätigtes
+Testangebot mit blockiertem PDF-Schritt kann dieser über „Fortsetzen“ erneut
+gestartet werden.
+
 Die API akzeptiert höchstens 99 Positionen. Die Reihenfolge und einzelne
 Preisstaffeln bleiben erhalten. Die App rechnet den Verkaufspreis auf die
 BMS-Preisbasis um. Verpackung und Incoterm werden als Text aus den Stammdaten
@@ -140,7 +146,7 @@ Mail-Worker ab.
 
 ## Kundenantworten
 
-Für einen Ende-zu-Ende-Test im Mandanten **Test (TES)** ein eigenes Angebot neu freigeben oder aus der VL oder den Optionen versenden. Sobald BMS die Angebotsnummer und das PDF bereitgestellt hat, erhält der Ersteller die interne Vorschau. „Angebot annehmen“ und „Angebot nicht interessant“ öffnen eine Antwort an `angebot@frupack.de` mit dem Ersteller in CC und einer eindeutigen Testkennung im Betreff. Der Reader verarbeitet die Antwort im Testmandanten, wenn die Kennung zum bestätigten Versand passt und die Antwort vom Empfänger der Vorschau stammt. Angebotsnummer und Kennung im Betreff stehen lassen. Je ein frisches Angebot für Annahme und Absage verwenden. Die Zusatzmail an den AD lässt sich durch Entfernen des eigenen CC-Eintrags testen.
+Für einen Ende-zu-Ende-Test im Mandanten **Test (TES)** ein eigenes Angebot neu freigeben oder aus der VL oder den Optionen versenden. Nach bestätigter BMS-Anlage erhält der Ersteller die interne Vorschau mit dem lokal erzeugten Muster-PDF. „Angebot annehmen“ und „Angebot nicht interessant“ öffnen eine Antwort an `angebot@frupack.de` mit dem Ersteller in CC und einer eindeutigen Testkennung im Betreff. Der Reader verarbeitet die Antwort im Testmandanten, wenn die Kennung zum bestätigten Versand passt und die Antwort vom Empfänger der Vorschau stammt. Angebotsnummer und Kennung im Betreff stehen lassen. Je ein frisches Angebot für Annahme und Absage verwenden. Die Zusatzmail an den AD lässt sich durch Entfernen des eigenen CC-Eintrags testen.
 
 Der eigenständige [Angebotsreader](https://github.com/NSC-Filehouse/Angebotsreader) liest die Buchhaltungsordner alle fünf Minuten. Die Migration `apps/backend/sql/upgrades/offer-customer-replies.sql` gehört in die zentrale BMS-Datenbank. Sie legt die Antwort- und Benachrichtigungstabellen im Schema BMSApp an. Eigene Installationen können `BMS_OFFER_REPLY_ADDRESSES` in App und Reader setzen. Die Vorgabe enthält die zehn Angebotsadressen der Mandanten 2 bis 9, 15 und 16. `BMS_OFFER_APP_URL` steuert den Angebotslink in der AD-Mail.
 

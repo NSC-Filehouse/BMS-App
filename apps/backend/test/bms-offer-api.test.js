@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { PDFDocument } = require('pdf-lib');
 const { canSubmitBmsOffer, createBmsOfferClient, offerApiConfigured, offerRequest, usesBmsOfferApi } = require('../src/offers/bms-offer-api');
 const { processSubmission } = require('../src/offers/erp-submission');
 
@@ -246,6 +247,37 @@ test('an uncertain result keeps its frozen request while confirmed validation se
   assert.match(invalid.calls[1].sql, /tag_status=3/);
   assert.match(invalid.calls[1].params[0], /Ungültige Menge/);
   assert.match(invalid.calls[2].sql, /OptionOfferMailOutbox SET Status=N'failed'/);
+});
+
+test('a confirmed TEST offer stores a locally generated sample and does not request an ERP PDF', async () => {
+  const db = fakeDatabase();
+  const line = { article: 'HDPE BB58-030', quantity: 2000, unit: 'KG', price: 1380, priceBasis: 1000 };
+  const header = { id: job.id, status: 6, bmsOfferNumber: created.nummer, customerName: 'Testkunde', currency: 'EUR' };
+  const update = db.run;
+  db.run = async (sql, params) => {
+    if (sql.includes('h.tag_company_id=?')) {
+      assert.deepEqual(params, [job.id, 0]);
+      return { rows: [{ ...header }] };
+    }
+    if (sql.includes('ORDER BY tagp_line_no')) return { rows: Array.from({ length: 10 }, () => line) };
+    return update(sql, params);
+  };
+  const pdf = () => assert.fail('TEST must not call the BMS PDF endpoint');
+  const confirmedJob = { ...job, companyId: 0, state: 'document', response: JSON.stringify(created) };
+  await processSubmission(confirmedJob, { pdf }, db);
+  assert.match(db.calls[0].sql, /State=N'done'/);
+  assert.match(db.calls[1].sql, /tag_status=2,tag_offer_pdf/);
+  const [buffer, id] = db.calls[1].params;
+  const document = await PDFDocument.load(buffer);
+  assert.equal(id, job.id);
+  assert.equal(document.getTitle(), `MUSTER - TESTANGEBOT ${created.nummer}`);
+  assert.equal(document.getPageCount(), 2);
+
+  db.calls.length = 0;
+  header.bmsOfferNumber = '0-01-26-12345';
+  await processSubmission(confirmedJob, { pdf }, db);
+  assert.equal(db.calls.length, 1);
+  assert.deepEqual(db.calls[0].params.slice(0, 2), ['blocked', 'Die bestätigte BMS-Nummer passt nicht zum Testangebot.']);
 });
 
 test('a worker that has lost its lease cannot change the offer or trigger mail', async () => {

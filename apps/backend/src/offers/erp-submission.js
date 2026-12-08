@@ -3,8 +3,10 @@ const config = require('../config');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('../db/access');
 const { createHttpError } = require('../utils');
-const { H, P, bmsOfferNumberSql, dbIdentifier } = require('./storage');
+const { H, P, bmsOfferNumberSql, dbIdentifier, read } = require('./storage');
 const { incotermCode } = require('../incoterm');
+const { TEST_MANDANT_ID, TEST_MANDANT_CODE } = require('../executive-access');
+const { createSampleOfferPdf } = require('../options/offer-documents');
 const {
   assertBmsOfferAvailable, canSubmitBmsOffer, usesBmsOfferApi, offerApiConfigured, createBmsOfferClient, offerRequest,
 } = require('./bms-offer-api');
@@ -103,7 +105,7 @@ async function claimSubmission() {
   const { baseAddress, environment, mandants } = config.offerApi;
   const [row] = (await run(`
     ;WITH candidate AS (
-      SELECT TOP (1) s.TempOfferId
+      SELECT TOP (1) s.TempOfferId,h.tag_company_id AS companyId
       FROM ${submissions} s WITH (UPDLOCK,READPAST,READCOMMITTEDLOCK)
       JOIN ${H} h ON h.tag_id=s.TempOfferId
       WHERE s.State IN (N'pending',N'document') AND s.RetryAt<=SYSUTCDATETIME()
@@ -112,7 +114,7 @@ async function claimSubmission() {
       ORDER BY s.RetryAt,s.TempOfferId
     )
     UPDATE s SET LeaseId=?,AttemptCount=AttemptCount+1,RetryAt=DATEADD(MINUTE,12,SYSUTCDATETIME())
-    OUTPUT inserted.TempOfferId AS id,inserted.Mandant AS mandant,inserted.State AS state,
+    OUTPUT inserted.TempOfferId AS id,inserted.Mandant AS mandant,inserted.State AS state,c.companyId,
       inserted.LeaseId AS lease,inserted.CreateKey AS createKey,inserted.DocumentKey AS documentKey,
       inserted.RequestBody AS request,inserted.ResponseBody AS response,inserted.AttemptCount AS attempt
     FROM ${submissions} s JOIN candidate c ON c.TempOfferId=s.TempOfferId
@@ -214,6 +216,14 @@ const validPdf = response => response.status === 200 && /^application\/pdf(?:;|$
 async function retrieveDocument(job, client, database) {
   let result = JSON.parse(job.response);
   const number = result.nummer;
+  if (job.companyId === TEST_MANDANT_ID && job.mandant === TEST_MANDANT_CODE) {
+    const offer = await read(database.run, job.id, TEST_MANDANT_ID, null);
+    if (result.mandant !== TEST_MANDANT_CODE || !/^0-01-\d{2}-\d{5}$/.test(number)
+      || offer?.status !== apiPendingStatus || offer.bmsOfferNumber !== number || !offer.positions.length) {
+      return updateFailure(job, 'Die bestätigte BMS-Nummer passt nicht zum Testangebot.', false, null, database);
+    }
+    return completeDocument(job, result, await createSampleOfferPdf(offer), database);
+  }
   let pdf = await client.pdf(job.mandant, number);
   if (pdf.status === 404 && pdf.data?.code === 'DOKUMENT.NICHT_VORHANDEN') {
     const status = await client.documentStatus(job.mandant, number);
@@ -270,7 +280,7 @@ async function recoverErpPdf(database, id, ownerFilter) {
     UPDATE s SET State=N'document', LeaseId=?,
       AttemptCount=CASE WHEN s.State=N'blocked' THEN 1 ELSE s.AttemptCount+1 END,
       RetryAt=DATEADD(MINUTE,12,SYSUTCDATETIME())
-    OUTPUT inserted.TempOfferId AS id,inserted.Mandant AS mandant,inserted.State AS state,
+    OUTPUT inserted.TempOfferId AS id,inserted.Mandant AS mandant,inserted.State AS state,h.tag_company_id AS companyId,
       inserted.LeaseId AS lease,inserted.DocumentKey AS documentKey,
       inserted.ResponseBody AS response,inserted.AttemptCount AS attempt
     FROM ${submissions} s JOIN ${H} h ON h.tag_id=s.TempOfferId

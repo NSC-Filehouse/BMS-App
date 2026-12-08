@@ -191,33 +191,49 @@ function readTempOfferDocument(row, offer) {
 
 async function createSampleOfferPdf(offer) {
   const document = await PDFDocument.create();
-  const page = document.addPage([595, 842]);
+  const title = offer.bmsOfferNumber ? 'MUSTER - TESTANGEBOT' : 'MUSTER - Kundenangebot';
+  document.setTitle([title, offer.bmsOfferNumber].filter(Boolean).join(' '));
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
-  const prices = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+  const prices = new Intl.NumberFormat('de-DE', { style: 'currency', currency: offer.currency || 'EUR', maximumFractionDigits: 4 });
   const amounts = new Intl.NumberFormat('de-DE');
-  function draw(value, y, size = 11, font = regular) {
-    const safe = [...String(value)].map(char => {
+  function draw(page, value, y, size = 11, font = regular) {
+    const safe = [...String(value ?? '').replace(/\s+/g, ' ')].map(char => {
       try { font.encodeText(char); return char; } catch { return '?'; }
     }).join('');
-    const fitted = safe.length > 82 ? safe.slice(0, 79) + '...' : safe;
+    let fitted = safe;
+    while (font.widthOfTextAtSize(fitted, size) > 495) fitted = fitted.slice(0, -1);
+    if (fitted !== safe) fitted = fitted.slice(0, -3) + '...';
     page.drawText(fitted, { x: 50, y, size, font });
   }
-  draw('MUSTER - Kundenangebot', 766, 22, bold);
-  draw(offer.customerName, 724, 12, bold);
-  draw(offer.contactName, 706);
-  draw('wir senden Ihnen unser freibleibendes Angebot zu unseren beigefügten', 656);
-  draw('allgemeinen Geschäfts- und Lieferbedingungen wie folgt zu:', 639);
-  draw(offer.article, 594, 12, bold);
-  if (offer.batch) draw(`Charge ${offer.batch}`, 575);
-  draw(`${amounts.format(offer.quantityKg)} kg zu ${prices.format(offer.salePrice)} je Tonne`, 539);
-  draw(`Angebotssumme netto ${prices.format(offer.quantityKg * offer.salePrice / 1000)}`, 514, 12, bold);
-  draw(offer.incotermText, 476);
-  offer.pickup.split(/\r?\n/).slice(0, 7).forEach((part, index) => draw(part, 454 - index * 16));
-  if (offer.batch && offer.availableQuantityKg > offer.quantityKg) {
-    draw(`Verfügbare Menge dieser Charge bis zu ${amounts.format(offer.availableQuantityKg)} kg`, 316);
+  const linesPerPage = 9;
+  for (let first = 0; first < offer.positions.length; first += linesPerPage) {
+    const page = document.addPage([595, 842]);
+    draw(page, title, 766, 22, bold);
+    if (offer.bmsOfferNumber) draw(page, offer.bmsOfferNumber, 736, 14, bold);
+    draw(page, offer.customerName, 706, 12, bold);
+    draw(page, offer.contact ?? offer.contactName, 686);
+    draw(page, offer.deliveryTerms ?? offer.incotermText, 655);
+    const lines = offer.positions.slice(first, first + linesPerPage);
+    lines.forEach((line, index) => {
+      const y = 618 - index * 43;
+      draw(page, `${first + index + 1}. ${line.article}`, y, 12, bold);
+      draw(page, `${amounts.format(line.quantity)} ${line.unit} zu ${prices.format(line.price)} je ${amounts.format(line.priceBasis)} ${line.unit}`, y - 17);
+    });
+    if (first + linesPerPage >= offer.positions.length) {
+      const y = 618 - lines.length * 43;
+      const net = offer.subtotal ?? offer.netAmount
+        ?? offer.positions.reduce((sum, line) => sum + line.quantity * line.price / line.priceBasis, 0);
+      draw(page, `Angebotssumme netto ${prices.format(net)}`, y, 12, bold);
+      const notes = [
+        offer.batch && `Charge ${offer.batch}`,
+        offer.batch && offer.availableQuantityKg > offer.quantityKg && `Verfügbare Menge dieser Charge bis zu ${amounts.format(offer.availableQuantityKg)} kg`,
+        ...String(offer.deliveryAddress ?? offer.pickup ?? '').split(/\r?\n/),
+      ].filter(Boolean);
+      notes.slice(0, 7).forEach((note, index) => draw(page, note, y - 22 - index * 16));
+    }
+    draw(page, offer.bmsOfferNumber ? 'Musterbeleg für den Mandanten TEST' : 'Musterbeleg zum Abgleich mit der Originalvorlage', 71, 9);
   }
-  draw('Musterbeleg zum Abgleich mit der Originalvorlage', 71, 9);
   return Buffer.from(await document.save());
 }
 
@@ -247,4 +263,4 @@ async function sampleOfferEml(offer) {
   return parts.concat(`--${boundary}--`, '').join('\r\n');
 }
 
-module.exports = { assembleOfferMail, offerXml, readBmsOfferDocument, readTempOfferDocument, sampleOfferEml, singleEmail };
+module.exports = { assembleOfferMail, offerXml, readBmsOfferDocument, readTempOfferDocument, createSampleOfferPdf, sampleOfferEml, singleEmail };
