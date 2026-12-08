@@ -350,7 +350,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
   function renderCustomerLabel(customer) {
     return <>
       <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{customer.name}</Typography>
-      {customer.hasPurchasedArticle && <Typography color="error.main" sx={{ fontSize: '0.65rem', lineHeight: 1.2 }}>
+      {customer.hasPurchasedArticle && <Typography color="text.secondary" sx={{ fontSize: '0.65rem', lineHeight: 1.2 }}>
         {t('option_offer_has_purchased_article')}
       </Typography>}
       {customer.location && <Typography variant="caption" color="text.secondary">{customer.location}</Typography>}

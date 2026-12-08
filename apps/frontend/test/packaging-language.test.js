@@ -781,7 +781,7 @@ test('new-customer searches build a removable recipient list for the shared offe
     search().onChange({ target: { value: 'No' } });
     await view.flush();
     const purchaseNote = () => view.find(node => node.props?.children?.includes('hat bereits eingekauft'));
-    assert.equal(purchaseNote().props.color, 'error.main');
+    assert.equal(purchaseNote().props.color, 'text.secondary');
     assert.equal(purchaseNote().props.sx.fontSize, '0.65rem');
     for (const [id, hasNote] of [['B', true], ['D', false]]) {
       const row = view.find(node => node.props?.component === 'li' && node.props.key === id);
@@ -792,7 +792,7 @@ test('new-customer searches build a removable recipient list for the shared offe
     assert.equal(search().value, '');
     assert.equal(view.calls.length, 1);
     assert.match(view.text(), /Werk Nord aus der Empfängerliste entfernen/);
-    assert.equal(purchaseNote().props.color, 'error.main');
+    assert.equal(purchaseNote().props.color, 'text.secondary');
     search().onChange({ target: { value: 'Sü' } });
     await view.flush();
     view.find(node => node.props?.inputProps?.['aria-label'] === 'Werk Süd auswählen').props.onChange({ target: { checked: true } });
