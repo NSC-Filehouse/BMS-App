@@ -12,6 +12,7 @@ const { createHttpError } = require('../utils');
 const { apiPendingStatus, offerErpSendEnabled } = require('../offers/erp-submission');
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 
+const FRUPACK_GERMANY_COMPANY_ID = 3;
 const outbox = 'BMSApp.OptionOfferMailOutbox';
 const documents = 'BMSApp.OptionOfferDocument';
 const mandant = dbIdentifier(config.sql.tables.mandant);
@@ -24,7 +25,7 @@ function optionOfferMailEnabled() {
 
 function offerCustomerReplyAddress(offer) {
   const companyId = Number(offer.companyId);
-  if (companyId === 0 || !config.optionOfferMail.customerDeliveryEnabled
+  if (companyId !== FRUPACK_GERMANY_COMPANY_ID || !config.optionOfferMail.customerDeliveryEnabled
     || !config.optionOfferMail.customerDeliveryMandantIds.includes(companyId)
     || Number(offer.senderCompanyId) !== companyId
     || offer.erpApi !== true
@@ -61,7 +62,7 @@ async function stockOfferMailEnabled(database) {
   return config.optionOfferMail.stockEnabled && await offerMailSendEnabled(database);
 }
 
-async function writeOfferMail(query, offer, tempOfferId, existing, testReplyAddress = null) {
+async function writeOfferMail(query, offer, tempOfferId, existing, createdBy) {
   const fields = [offer.articleIndex || '', offer.contactId, offer.contactName, offer.recipientEmail,
     offer.senderCode, offer.senderName, offer.senderEmail, offer.salePrice ?? 0, offer.incotermId, offer.incotermText];
   if (existing) {
@@ -82,6 +83,11 @@ async function writeOfferMail(query, offer, tempOfferId, existing, testReplyAddr
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
   const replyAddress = offerCustomerReplyAddress(offer);
+  const sender = String(offer.senderCode ?? '').trim().toUpperCase();
+  const ownTestOffer = offer.companyId === 0 && sender && sender === String(createdBy ?? '').trim().toUpperCase();
+  const testReplyAddress = ownTestOffer
+    ? singleEmail(parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(FRUPACK_GERMANY_COMPANY_ID)) || null
+    : null;
   await query(`INSERT INTO ${documents} (OptionOfferMailId, OfferJson) VALUES (?, ?)`, [id, JSON.stringify({ ...offer, replyAddress, testReplyAddress })]);
 }
 
@@ -102,10 +108,7 @@ async function queueManualOffer(query, offer, id, createdBy) {
     throw createHttpError(409, 'Bitte das Angebot erneut aus der Option oder der VL einreichen.', { code: 'OFFER_RETRY_AT_SOURCE' });
   }
   assertOfferMailReplaceable(existing, offer);
-  const sender = String(offer.senderCode ?? '').trim().toUpperCase();
-  const ownTestOffer = offer.companyId === 0 && sender && sender === String(createdBy ?? '').trim().toUpperCase();
-  const testReplyAddress = ownTestOffer && singleEmail(parseMandantAddressMap(config.optionOfferMail.replyAddresses).get(3)) || null;
-  await writeOfferMail(query, offer, id, existing, testReplyAddress);
+  await writeOfferMail(query, offer, id, existing, createdBy);
 }
 
 async function discardUnsentOfferMail(query, id, { allowRejectedSource = false } = {}) {
@@ -164,7 +167,7 @@ async function queueOptionOffers(database, offers) {
       const header = headers.get(offer.customerId);
       const submission = { ...offer, customerCountry: header.customerCountry, erpApi: usesBmsOfferApi(database.shortName) };
       const id = await createGeneratedTempOffer(query, submission, header, database);
-      await writeOfferMail(query, submission, id, existing);
+      await writeOfferMail(query, submission, id, existing, submission.senderCode);
     }
   });
 }

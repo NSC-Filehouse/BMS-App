@@ -132,6 +132,7 @@ test('own test-mandant previews stay internal and mark both reply buttons for th
 
 test('new mail is queued for the customer only for a Frupack employee in FRU using productive MAJA', async () => {
   config.optionOfferMail.customerDeliveryEnabled = true;
+  config.optionOfferMail.customerDeliveryMandantIds = [3, 5];
   config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3,angebot@mlpolymer.de|5';
   for (const [changes, environment, replyAddress] of [
     [{}, 'produktiv', 'angebot@frupack.de'],
@@ -243,6 +244,20 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.match(inserts[3].sql, /OptionOfferDocument/);
     assert.equal(JSON.parse(inserts[3].params[1]).customerCountry, 'D');
     assert.equal(JSON.parse(inserts[3].params[1]).replyAddress, null);
+  }
+});
+
+test('new test previews from options and the VL use the same test reply channel as manual offers', async () => {
+  for (const source of [{ positionId: 17, packagingId: 34 }, { stockPositionKey: 'stock-key', stockOrderPosition: 'BE-2' }]) {
+    calls.length = 0;
+    await queueOptionOffers({ firmaId: 0, shortName: 'TES' }, [{
+      ...offer, ...source, companyId: 0, messageKey: '6755b541-b7c1-4ad9-89f2-4cfd584491a0',
+      customerId: '100', customerName: 'Test GmbH', contactId: 11,
+      incotermId: 7, incotermText: 'CFR', articleIndex: 'A',
+    }]);
+    const data = JSON.parse(calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1]);
+    assert.equal(data.replyAddress, null);
+    assert.equal(data.testReplyAddress, 'angebot@frupack.de');
   }
 });
 

@@ -127,11 +127,11 @@ Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
-Der Kundenversand über die produktive MAJA-API ist standardmäßig für Frupack
-Deutschland (Mandanten-ID `3`) aktiv. Mitarbeiter mit FRU als Hauptfirma senden
+Der Kundenversand über die produktive MAJA-API ist auf Frupack
+Deutschland (Mandanten-ID `3`) beschränkt. Mitarbeiter mit FRU als Hauptfirma senden
 im Mandanten FRU an den ausgewählten Kundenkontakt und erhalten selbst eine
-Kopie im CC der Angebotsmail. `BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS` steuert die
-freigegebenen Mandanten. `BMS_OFFER_CUSTOMER_MAIL_ENABLED=false` schaltet den
+Kopie im CC der Angebotsmail. `BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS` muss dafür die
+Mandanten-ID `3` enthalten. `BMS_OFFER_CUSTOMER_MAIL_ENABLED=false` schaltet den
 Kundenversand aus. In den übrigen Fällen erhält der Angebotsersteller die Vorschau.
 Die zwei Antwortbuttons in der Kundenmail adressieren das Angebotspostfach des Mandanten und setzen den
 absendenden AD im Antwortentwurf in CC. Der Mail-Worker prüft die Freigabe für
@@ -140,7 +140,7 @@ Mail-Worker ab.
 
 ## Kundenantworten
 
-Für einen Ende-zu-Ende-Test ein eigenes Angebot im Mandanten **Test (TES)** neu erstellen und freigeben. Sobald BMS die Angebotsnummer und das PDF bereitgestellt hat, erhält der Ersteller die interne Vorschau. „Angebot annehmen“ und „Angebot nicht interessant“ öffnen eine Antwort an `angebot@frupack.de` mit dem Ersteller in CC und einer eindeutigen Testkennung im Betreff. Der Reader verarbeitet die Antwort im Testmandanten, wenn die Kennung zum bestätigten Versand passt und die Antwort vom Empfänger der Vorschau stammt. Angebotsnummer und Kennung im Betreff stehen lassen. Je ein frisches Angebot für Annahme und Absage verwenden. Die Zusatzmail an den AD lässt sich durch Entfernen des eigenen CC-Eintrags testen.
+Für einen Ende-zu-Ende-Test im Mandanten **Test (TES)** ein eigenes Angebot neu freigeben oder aus der VL oder den Optionen versenden. Sobald BMS die Angebotsnummer und das PDF bereitgestellt hat, erhält der Ersteller die interne Vorschau. „Angebot annehmen“ und „Angebot nicht interessant“ öffnen eine Antwort an `angebot@frupack.de` mit dem Ersteller in CC und einer eindeutigen Testkennung im Betreff. Der Reader verarbeitet die Antwort im Testmandanten, wenn die Kennung zum bestätigten Versand passt und die Antwort vom Empfänger der Vorschau stammt. Angebotsnummer und Kennung im Betreff stehen lassen. Je ein frisches Angebot für Annahme und Absage verwenden. Die Zusatzmail an den AD lässt sich durch Entfernen des eigenen CC-Eintrags testen.
 
 Der eigenständige [Angebotsreader](https://github.com/NSC-Filehouse/Angebotsreader) liest die Buchhaltungsordner alle fünf Minuten. Die Migration `apps/backend/sql/upgrades/offer-customer-replies.sql` gehört in die zentrale BMS-Datenbank. Sie legt die Antwort- und Benachrichtigungstabellen im Schema BMSApp an. Eigene Installationen können `BMS_OFFER_REPLY_ADDRESSES` in App und Reader setzen. Die Vorgabe enthält die zehn Angebotsadressen der Mandanten 2 bis 9, 15 und 16. `BMS_OFFER_APP_URL` steuert den Angebotslink in der AD-Mail.
 
