@@ -404,8 +404,8 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
             </Tooltip>;
             return <Box component="li" key={customer.id}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 40 }}>
-                {!stock && statusIcon}
-                {!readOnly && (stock || !status) && <Checkbox size="small" disabled={!canSelect(customer)}
+                {statusIcon}
+                {!readOnly && !status && <Checkbox size="small" disabled={!canSelect(customer)}
                   checked={searching ? recipientIds.has(customer.id) : canSelect(customer) && selection.includes(customer.id)}
                   inputProps={{ 'aria-label': t('option_offer_select_customer', { name: customer.name }) }}
                   onChange={event => {
@@ -430,7 +430,6 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
                   ) : null}
                   {!stock && !status && customer.failed && <Typography variant="caption" color="error.main">{t('option_offer_failed')}</Typography>}
                 </Box>
-                {stock && statusIcon}
                 {stock && !status && customer.failed && <Typography variant="caption" color="error.main">{t('option_offer_failed')}</Typography>}
               </Box>
             </Box>;
