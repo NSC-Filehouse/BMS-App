@@ -122,7 +122,7 @@ async function supplierCandidates(database, position, { q = '', preferredSupplie
     FROM dbo.tblKunden k WHERE (EXISTS(SELECT 1 FROM dbo.tblKun_Lieferanten l WHERE l.kdLi_Lieferanten_Nr=k.kd_KdNR)
       OR EXISTS(SELECT 1 FROM dbo.tblBestellung b WHERE b.be_KdNr=k.kd_KdNR)
       OR k.kd_KdNR IN(SELECT [value] FROM OPENJSON(?)))
-    AND CONCAT(COALESCE(k.kd_Name1,N''),N' ',COALESCE(k.kd_Name2,N'')) NOT LIKE N'%gelöscht%'
+    AND k.kd_geloescht = 0
     ORDER BY k.kd_Name1,k.kd_KdNR`, [JSON.stringify(accounts.map(a => a.supplierId))]);
   const key = supplierKey(position.supplierName, position.supplierReplyTo || position.supplierKey);
   const search = text(q).toLocaleLowerCase('de-DE');

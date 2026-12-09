@@ -60,6 +60,7 @@ async function loadGeneratedOfferHeaders(database, offers) {
       SELECT kd_KdNR AS id, kd_Strasse AS street, kd_PLZ AS postalCode,
         kd_Ort AS city, kd_LK AS country, kd_Zahltext AS paymentId
       FROM dbo.tblKunden WHERE kd_KdNR IN (SELECT [value] FROM OPENJSON(?))
+        AND kd_geloescht = 0
     `, [JSON.stringify(offers.map(offer => offer.customerId))]),
     loadPackagingTypes(),
     stockOrderPosition && requestedPackagingId == null ? loadStockOfferPackaging(database, stockOrderPosition) : '',

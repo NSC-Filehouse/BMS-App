@@ -84,7 +84,7 @@ async function loadArticleCustomers(database, userIdentity, articleIndex, group,
     SELECT k.kd_KdNR AS id, k.kd_Name1 AS name, k.kd_Name2 AS name2, k.kd_Aussendienst AS salesCode
       ${withIdentity ? ', k.kd_UST_Ident_Nr AS vat' : ''}
     FROM dbo.tblKunden k
-    WHERE COALESCE(k.kd_InterCompany, 0) = 0 AND ${customerIds ? `EXISTS (
+    WHERE k.kd_geloescht = 0 AND COALESCE(k.kd_InterCompany, 0) = 0 AND ${customerIds ? `EXISTS (
       SELECT 1 FROM OPENJSON(?) j WHERE j.[value]=k.kd_KdNR
     )` : articlePurchaseExists(group?.articleName ? `p.reP_Artikelindex IN (
           SELECT a.agA_Artikelindex FROM dbo.tblArt_Artikel a WHERE LTRIM(RTRIM(a.agA_Artikelname)) = ?
@@ -114,7 +114,7 @@ async function loadNewArticleCustomers(database, userIdentity, articleIndex, { n
       k.kd_PLZ AS postalCode, k.kd_Ort AS city,
       CAST(CASE WHEN ${articlePurchaseExists('p.reP_Artikelindex = ?')} THEN 1 ELSE 0 END AS bit) AS hasPurchasedArticle
     FROM dbo.tblKunden k
-    WHERE COALESCE(k.kd_InterCompany, 0) = 0
+    WHERE k.kd_geloescht = 0 AND COALESCE(k.kd_InterCompany, 0) = 0
       ${whereSql ? `AND (${whereSql})` : ''}
       AND ${newCustomerIds ? `EXISTS (
         SELECT 1 FROM OPENJSON(?) j WHERE j.[value]=k.kd_KdNR

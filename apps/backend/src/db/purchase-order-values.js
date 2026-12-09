@@ -78,8 +78,8 @@ async function loadPurchaseWarehouses(database, supplierId, warehouseId = '') {
       w.kdLa_KdNR AS customerId, w.kdLa_KdNR2 AS alternateCustomerId,
       k.kd_Name1 AS customerName, k2.kd_Name1 AS alternateCustomerName
     FROM dbo.tblKun_Lager w
-    LEFT JOIN dbo.tblKunden k ON k.kd_KdNR=w.kdLa_KdNR
-    LEFT JOIN dbo.tblKunden k2 ON k2.kd_KdNR=w.kdLa_KdNR2
+    LEFT JOIN dbo.tblKunden k ON k.kd_KdNR=w.kdLa_KdNR AND k.kd_geloescht=0
+    LEFT JOIN dbo.tblKunden k2 ON k2.kd_KdNR=w.kdLa_KdNR2 AND k2.kd_geloescht=0
     WHERE (w.kdLa_Strecke=1 OR w.kdLa_KdNR=? OR w.kdLa_KdNR2=? OR EXISTS (
       SELECT 1 FROM dbo.tblBestellung b
       JOIN dbo.tblBest_Position p ON p.beP_Bestellindex=b.be_Bestellindex

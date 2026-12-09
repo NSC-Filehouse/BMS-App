@@ -31,7 +31,7 @@ async function loadCustomerOrderRequirements(database, customerId) {
   const id = String(customerId || '').trim();
   if (!id) return { available: true, customerFound: false, missingFields: [] };
   const rows = await runSQLQueryAccess(database, `SELECT TOP (1) [kd_KdNR],[kd_Name1],[kd_LK],[kd_RG_Email],[kd_UST_Ident_Nr]
-    FROM [dbo].[tblKunden] WHERE [kd_KdNR]=?`, [id]);
+    FROM [dbo].[tblKunden] WHERE [kd_KdNR]=? AND [kd_geloescht]=0`, [id]);
   return rows[0] ? resolveCustomerOrderRequirements(database, rows[0]) : { available: true, customerFound: false, missingFields: [] };
 }
 module.exports = { loadCustomerOrderRequirements, resolveCustomerOrderRequirements };

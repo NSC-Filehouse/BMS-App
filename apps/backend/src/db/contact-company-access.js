@@ -18,7 +18,7 @@ async function requireContactCompany(req,id,requireVisibleCustomerOrSupplier){
   const aliases=await runSQLQuerySqlServer(config.sql.database,`SELECT TOP(1) olk_LieferantenNummer
    FROM BMSApp.tblOptionenLieferantenKonto WHERE olk_MandantID=? AND olk_LieferantenNummer=? AND olk_Aktiv=1`,[req.database.firmaId,id]);
   if(!aliases.length)throw error;
-  const rows=await runSQLQueryAccess(req.database,'SELECT TOP(1) k.* FROM dbo.tblKunden k WHERE k.kd_KdNR=?',[id]);
+  const rows=await runSQLQueryAccess(req.database,'SELECT TOP(1) k.* FROM dbo.tblKunden k WHERE k.kd_KdNR=? AND k.kd_geloescht=0',[id]);
   if(!rows.length)throw error;
   return rows[0];
  }

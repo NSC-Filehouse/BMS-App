@@ -230,7 +230,7 @@ async function loadVisibleCustomer(database, customerId, scope) {
   const rows = await runSQLQueryAccess(database, `
     SELECT TOP 1 [k].*
     FROM [dbo].[tblKunden] [k]
-    WHERE [k].[kd_KdNR] = ?${scopeSql}
+    WHERE [k].[kd_KdNR] = ? AND [k].[kd_geloescht] = 0${scopeSql}
   `, [id, ...filter.params]);
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
@@ -243,6 +243,7 @@ async function loadVisibleSupplierCustomer(database, customerId) {
     SELECT TOP 1 [k].*
     FROM [dbo].[tblKunden] [k]
     WHERE LTRIM(RTRIM(COALESCE([k].[kd_KdNR], ''))) = ?
+      AND [k].[kd_geloescht] = 0
       AND (EXISTS (
         SELECT 1
         FROM [dbo].[tblKun_Lieferanten] [supplier_mapping]

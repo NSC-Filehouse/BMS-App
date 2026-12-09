@@ -167,10 +167,10 @@ function pickReminderStageValue(reminderTextId, reminderTextIdNew) {
 
 function buildWhereClause(q, searchField, options = {}) {
   const text = String(q || '').trim();
-  const clauses = [];
   const params = [];
   const customerAlias = toText(options.customerAlias);
   const col = (name) => customerAlias ? `[${customerAlias}].${name}` : name;
+  const clauses = [`${col('[kd_geloescht]')} = 0`];
 
   // The supplier-only list is a tenant-wide supplier directory. Personal
   // customer assignment rules still apply to the normal customer list.
@@ -203,7 +203,7 @@ function buildWhereClause(q, searchField, options = {}) {
 
   if (!text) {
     return {
-      whereSql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '',
+      whereSql: `WHERE ${clauses.join(' AND ')}`,
       params,
     };
   }
@@ -797,7 +797,7 @@ router.get('/customers/:id/list-row', requireMandant, asyncHandler(async (req, r
       (SELECT COUNT(*) FROM dbo.tblRechnung r WHERE r.re_KdNr=k.kd_KdNR AND r.re_Bezahlt=0
         AND (r.re_MahnTextID>0 OR r.re_MahnTextIDneu>0)) AS reminderInvoicesCount
     FROM dbo.tblKunden k
-    ${whereSql} ${whereSql ? 'AND' : 'WHERE'} k.kd_KdNR=?
+    ${whereSql} AND k.kd_KdNR=?
   `, [...params, toText(req.params.id)]);
   sendEnvelope(res, { data: rows[0] || null });
 }));

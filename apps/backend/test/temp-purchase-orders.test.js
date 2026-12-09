@@ -148,8 +148,11 @@ function fixture(options = {}) {
     '../db/purchase-order-access': require('../src/db/purchase-order-access'),
     '../db/customer-contact-ranking': { rememberFirstContact: async (...args) => { options.rememberContact?.(...args); } },
     '../db/access': {
-      runSQLQueryAccess: async (_database, sql) => sql.includes('tblArt_Artikel')
-        ? (options.inactiveArticle ? [] : [{ article: 'Stammartikel' }]) : [{ ok: 1 }],
+      runSQLQueryAccess: async (_database, sql) => {
+        if (sql.includes('tblArt_Artikel')) return options.inactiveArticle ? [] : [{ article: 'Stammartikel' }];
+        if (sql.includes('[kd_geloescht] = 0') && options.supplierDeleted) return [];
+        return [{ ok: 1 }];
+      },
       runSQLQuerySqlServer: async (_database, sql, params) => (await query(sql, params)).rows,
       withSqlTransaction: async (_db, work) => {
         const arrays = [headers, lines, mails, csMails, attachments, reservations];
@@ -569,6 +572,20 @@ test('finalize locks the saved order and publishes current purchase identity, ne
   await f.request({}, 'post', '/temp-purchase-orders/:id/finalize');
   assert.equal(f.timeline.length, 1);
   await assert.rejects(f.request(body(), 'put', '/temp-purchase-orders/:id'), /nicht mehr bearbeitbar/);
+});
+
+test('finalization blocks a supplier marked deleted after the purchase draft was saved', async () => {
+  const mailAttempts = [];
+  const options = { queueCsMail: async (item) => { mailAttempts.push(item); } };
+  const f = fixture(options);
+  await f.request(body());
+
+  options.supplierDeleted = true;
+  await assert.rejects(f.request({}, 'post', '/temp-purchase-orders/:id/finalize'), (error) =>
+    error.status === 404 && error.details.code === 'SUPPLIER_NOT_FOUND');
+  assert.equal(f.headers[0].tb_status, 0);
+  assert.equal(mailAttempts.length, 0);
+  assert.equal(f.timeline.length, 0);
 });
 
 test('finalize retries missing mail for the same status-1 purchase without publishing twice', async () => {

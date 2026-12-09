@@ -206,7 +206,7 @@ async function loadCustomerCreditContext(database, customerId) {
       [kd_Kontoinhaber] AS accountHolder,
       [kd_BankInfo] AS bankInfo
     FROM [dbo].[tblKunden]
-    WHERE [kd_KdNR] = ?
+    WHERE [kd_KdNR] = ? AND [kd_geloescht] = 0
   `, [id]);
   const customer = mapCustomerIdentity(Array.isArray(customerRows) ? customerRows[0] : null);
   if (!customer) return null;

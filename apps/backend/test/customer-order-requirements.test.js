@@ -8,7 +8,8 @@ let customerRows = [];
 let privateMatch = false;
 const countries = { D: { iso: 'DE', euLand: true }, USA: { iso: 'US', euLand: false }, CH: { iso: 'CH', euLand: false }, BAD: { iso: '', euLand: false } };
 require.cache[accessPath] = { exports: {
-  runSQLQueryAccess: async () => customerRows,
+  runSQLQueryAccess: async (_database, sql) => sql.includes('[kd_geloescht]=0')
+    ? customerRows.filter((row) => row.kd_geloescht !== true) : customerRows,
   runSQLQuerySqlServer: async (database, sql, params) => { sqlCalls.push({ database, params }); return countries[params[0]] ? [countries[params[0]]] : []; },
 } };
 require.cache[historyPath] = { exports: {
@@ -49,4 +50,9 @@ test('a supplied VAT ID skips classification queries, and missing customers rema
   assert.equal((await loadCustomerOrderRequirements(database, 'unknown')).customerFound, false);
   customerRows = [customer('USA')];
   assert.equal((await loadCustomerOrderRequirements(database, '12345')).vatIdRequired, false);
+});
+
+test('a deleted customer is unavailable for order hand-off even with complete master data', async () => {
+  customerRows = [{ ...customer(), kd_UST_Ident_Nr: 'DE123456789', kd_geloescht: true }];
+  assert.equal((await loadCustomerOrderRequirements(database, '12345')).customerFound, false);
 });

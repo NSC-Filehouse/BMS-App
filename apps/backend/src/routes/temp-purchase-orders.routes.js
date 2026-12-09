@@ -305,7 +305,7 @@ async function assertSupplier(database, supplierId, accessScope) {
   `, [supplierId]);
   const accounts = rows?.length ? [] : await runSQLQuerySqlServer(config.sql.database, `SELECT TOP 1 1 AS ok
     FROM BMSApp.tblOptionenLieferantenKonto WHERE olk_MandantID=? AND olk_LieferantenNummer=? AND olk_Aktiv=1`, [Number(database.firmaId),supplierId]);
-  if ((!rows?.length && !accounts.length) || /gelöscht/i.test(`${customer.kd_Name1 || ''} ${customer.kd_Name2 || ''}`))
+  if (!rows?.length && !accounts.length)
     throw createHttpError(400, 'Der ausgewählte Kunde ist kein verfügbarer Lieferant.', { code: 'CUSTOMER_NOT_SUPPLIER' });
   return customer;
 }
@@ -932,6 +932,13 @@ async function finalizePurchase(req, id, { draftOnly = false, linkedOnly = false
     if (linkedOnly && !linked.length) return { mapped: mapOrder(row, positions), alreadyFinalized: true };
     if ((draftOnly && normalizeStatus(row.status) !== STATUS.DRAFT)
       || [STATUS.APP_FINALIZED, STATUS.CS_ACCEPTED].includes(normalizeStatus(row.status))) return { mapped: await withPurchaseOrderAttachments(mapOrder(row, positions), query), alreadyFinalized: true };
+    const suppliers = await runSQLQueryAccess(req.database, `
+      SELECT TOP 1 1 AS available FROM [dbo].[tblKunden]
+      WHERE [kd_KdNR] = ? AND [kd_geloescht] = 0
+    `, [row.supplierId]);
+    if (!suppliers.length) {
+      throw createHttpError(404, `Lieferant nicht gefunden: ${row.supplierId}`, { code: 'SUPPLIER_NOT_FOUND' });
+    }
     const currency = purchaseCurrency(row.currency || positions[0]?.currency);
     const loading = await resolvePurchaseAddress(req, row, accessScope);
     if (row.supplierContactId) {

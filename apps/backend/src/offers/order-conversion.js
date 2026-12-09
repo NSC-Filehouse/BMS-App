@@ -134,7 +134,7 @@ async function resolveOfferSuppliers(database, sources) {
     JOIN dbo.tblBestellung b ON b.be_Bestellindex=p.beP_Bestellindex
       AND (src.sourceSupplierId IS NULL OR b.be_KdNr=src.sourceSupplierId)
     JOIN dbo.tblKunden k ON k.kd_KdNR=b.be_KdNr
-    WHERE CONCAT(k.kd_Name1,N' ',k.kd_Name2) NOT LIKE N'%gelöscht%'
+    WHERE k.kd_geloescht = 0
   `, [JSON.stringify(sources)]);
   const matches = new Map();
   for (const { positionId, id, name, city } of rows) {

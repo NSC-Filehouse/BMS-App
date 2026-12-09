@@ -1648,14 +1648,9 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       if (!storedCustomer?.id) return;
       const requestId = customerContextRequestRef.current;
       const response = await apiRequest(`/customers/${encodeURIComponent(storedCustomer.id)}?includeActivities=0`).catch(() => null);
-      if (!alive || requestId !== customerContextRequestRef.current) return;
+      if (!alive || requestId !== customerContextRequestRef.current || !response?.data) return;
       setCustomerQuery(storedCustomer.name || storedCustomer.id);
-      await onChooseCustomer(response?.data || {
-        kd_KdNR: storedCustomer.id,
-        kd_Name1: storedCustomer.name,
-        kd_Strasse: storedCustomer.address,
-        kd_Aussendienst: storedCustomer.representative,
-      }, { skipStore: true, detail: response?.data || null });
+      await onChooseCustomer(response.data, { skipStore: true, detail: response.data });
     })();
     return () => { alive = false; };
   }, [draftDecisionReady, form.clientReferenceId, isCopyCreate, isEdit, onChooseCustomer]);
