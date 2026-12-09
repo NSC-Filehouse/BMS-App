@@ -17,6 +17,7 @@ import EmployeeDetail from './pages/EmployeeDetail.jsx';
 
 import ProductsList from './pages/ProductsList.jsx';
 import VlList from './pages/VlList.jsx';
+import IntercompanyPilot from './pages/IntercompanyPilot.jsx';
 import Timeline from './pages/Timeline.jsx';
 import Settings from './pages/Settings.jsx';
 import ProductDetail from './pages/ProductDetail.jsx';
@@ -123,6 +124,7 @@ function AppRoutes() {
           }
         />
         <Route path="/vl/positions/:id" element={<MandantGuard><ProductDetail redesigned /></MandantGuard>} />
+        <Route path="/intercompany" element={<MandantGuard><FeatureGuard feature="intercompanyPilot"><IntercompanyPilot /></FeatureGuard></MandantGuard>} />
         <Route path="/vl/reserve" element={<MandantGuard><OrderCreate redesigned /></MandantGuard>} />
         <Route path="/vl-new/*" element={<LegacyVlRedirect />} />
         <Route

@@ -14,6 +14,8 @@ Alle Tabellen liegen im Schema `BMSApp` und werden durch
 | `CustomerCreationSnapshot` | Gespeicherte Anfragen und Antworten der Kundenanlage. |
 | `DailyVlMailOutbox` | Versandaufträge für die tägliche Verfügbarkeitsliste. |
 | `DeliveryAddressOperation` | Vorgangsstatus und Wiederholungssicherung der Lieferadressanlage. |
+| `IntercompanyDocument` | TES-Pilotbelege für Kundenangebot, Kundenauftrag, internen Einkauf und Gegenauftrag mit manuellen Bestätigungen. |
+| `IntercompanyLine` | Positionen mit VL-Herkunft, Menge, EK, VK, Testreservierung und optionalem lesendem Abgleich mit TES-Belegen. |
 | `OrderMailOutbox` | Versandaufträge und Wiederholungen für Auftragsmails. |
 | `OptionArticleNameRule` | Bestätigte mandantenübergreifende Zuordnung von Lieferant und Optionsartikelname zum BMS-Artikelnamen. |
 | `OptionArticleNameRuleMandant` | Bestätigter Artikelindex je Namensregel und Mandant. |

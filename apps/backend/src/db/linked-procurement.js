@@ -279,8 +279,12 @@ async function runLinkedProcurement(finalizePurchase) {
 }
 
 function startLinkedProcurementWorker(finalizePurchase) {
-  void runLinkedProcurement(finalizePurchase);
-  const timer = setInterval(() => void runLinkedProcurement(finalizePurchase), 60_000);
+  const tick = () => {
+    void runLinkedProcurement(finalizePurchase);
+    require('./intercompany').pollReceipts().catch(error => logger.warn('TES-Intercompany-Abgleich: ' + error.message));
+  };
+  tick();
+  const timer = setInterval(tick, 60_000);
   timer.unref();
 }
 

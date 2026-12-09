@@ -147,6 +147,7 @@ app.get(`${config.apiBasePath}/sql-diagnostics`, async (req, res, next) => {
 
 // Routes
 app.use(config.apiBasePath, mandantsRouter);
+app.use(config.apiBasePath + '/intercompany', require('./routes/intercompany.routes').router);
 app.use(config.apiBasePath, customersRouter);
 app.use(config.apiBasePath, customerCreationRouter);
 app.use(config.apiBasePath, productsRouter);

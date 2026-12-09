@@ -28,6 +28,7 @@ function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const orderPurchasingEnabled = PILOT_USERS.some(matches) || matches(KMU);
   const documentAccess = hasDocumentAccess(identity, mandant) && (readOnly || !mandant.readOnly);
   return {
+    ...(canUseIntercompanyPilot(identity, mandant) && { intercompanyPilot: true }),
     offers: visibleFeatures || orderPurchasingEnabled || (documentAccess && (readOnly || Boolean(identity.shortCode))),
     offerToOrder: orderPurchasingEnabled,
     linkedProcurement: orderPurchasingEnabled,
@@ -44,9 +45,16 @@ function canReadProcurement(identity) {
   return pilotFeaturesForIdentity(identity).linkedProcurement || hasDelegatedAkiReadAccess(identity);
 }
 
+function canUseIntercompanyPilot(identity, mandant) {
+  return String(mandant?.firmaId ?? '').trim() === '0'
+    && String(mandant.shortName || '').trim().toUpperCase() === 'TES'
+    && !mandant.readOnly
+    && PILOT_USERS.some(account => matchesActiveIdentity(identity, account));
+}
+
 function optionSourceMandant(identity, mandant) {
   // The existing purchasing pilot can maintain shared sources across mandants.
   return pilotFeaturesForIdentity(identity, { readOnly: false }).options ? null : Number(mandant.firmaId);
 }
 
-module.exports = { pilotFeaturesForIdentity, canReadProcurement, hasDocumentAccess, optionSourceMandant };
+module.exports = { pilotFeaturesForIdentity, canReadProcurement, canUseIntercompanyPilot, hasDocumentAccess, optionSourceMandant };

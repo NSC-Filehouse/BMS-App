@@ -5,6 +5,13 @@ const input=argument('--input');
 if(!input){console.error('Usage: node generate-schema-installer.cjs --input schema.json [--output install_BMSApp.sql]');process.exit(1);}
 const output=argument('--output') || path.resolve(__dirname,'../sql/install_BMSApp.sql');
 const schema=JSON.parse(fs.readFileSync(input,'utf8').replace(/^\uFEFF/,''));
+const intercompanyColumns=require('./intercompany-columns.json');
+const pilotTables=new Set(intercompanyColumns.map(c=>c.table));
+for(const name of ['tables','columns','indexes','indexColumns','foreignKeys','checks']){
+ if(schema[name])schema[name]=schema[name].filter(item=>!pilotTables.has(name==='tables'?item.name:item.tableName));
+}
+const intercompanyDDL=fs.readFileSync(path.resolve(__dirname,'../sql/upgrades/intercompany-pilot.sql'),'utf8')
+ .replaceAll('\r\n','\n').split(' BEGIN TRANSACTION;\n')[1].split(' COMMIT TRANSACTION;')[0];
 const addOptionOfferSchema=require('./option-offer-schema.cjs');
 const offerErpSchema=require('./temp-offer-erp-schema.cjs');
 const replyColumns=require('./offer-reply-columns.json');
@@ -197,6 +204,8 @@ const expected=[...schema.columns,...(missingContact?contactSchema:[])]
  .map(c=>({table:c.tableName,column:c.name,type:c.typeName,length:c.max_length,precision:c.precision,scale:c.scale,nullable:c.is_nullable,identity:c.is_identity,computed:c.is_computed,collation:c.collation_name}));
 expected.push(...offerErpSchema.columns.map(c => c.manifest));
 expected.push(...offerSubmission.columns, ...replyColumns);
+sql+='\n'+intercompanyDDL;
+expected.push(...intercompanyColumns);
 sql+=`\n -- Fail before adding constraints/indexes to incompatible existing tables.\n DECLARE @expectedColumns NVARCHAR(MAX)=${literal('[\n'+expected.map(row=>JSON.stringify(row)).join(',\n')+'\n]')};\n IF EXISTS (\n  SELECT e.tableName,e.columnName,e.typeName,e.maxLength,e.precisionValue,e.scaleValue,e.nullableValue,e.identityValue,e.computedValue,e.collationName\n  FROM OPENJSON(@expectedColumns) WITH(tableName SYSNAME '$.table',columnName SYSNAME '$.column',typeName SYSNAME '$.type',maxLength SMALLINT '$.length',precisionValue TINYINT '$.precision',scaleValue TINYINT '$.scale',nullableValue BIT '$.nullable',identityValue BIT '$.identity',computedValue BIT '$.computed',collationName NVARCHAR(128) '$.collation')e\n  EXCEPT\n  SELECT t.name,c.name,ty.name,c.max_length,c.precision,c.scale,c.is_nullable,c.is_identity,c.is_computed,c.collation_name\n  FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.columns c ON c.object_id=t.object_id JOIN sys.types ty ON ty.user_type_id=c.user_type_id WHERE s.name=N'BMSApp'\n ) THROW 51001,N'Existing BMSApp columns differ from the installation baseline. Restore or upgrade that installation explicitly; no data was changed.',1;\n\n -- Secondary indexes.\n`;
 const indexes=[...schema.indexes.filter(i=>!replyTables.has(i.tableName)&&i.tableName!==offerSubmission.table&&!i.is_primary_key&&!i.is_unique_constraint),...(missingContact?[{tableName:'ContactCreationOperation',name:'IX_ContactCreationOperation_Scope',type_desc:'NONCLUSTERED',is_unique:false,contact:true}]:[])];
 for(const index of indexes){

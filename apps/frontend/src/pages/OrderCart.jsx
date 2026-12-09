@@ -1,4 +1,5 @@
 import React from 'react';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import {
   Alert,
@@ -67,6 +68,7 @@ function getCartLineId(item) {
 }
 
 export default function OrderCart() {
+  const { features } = useFeatureAccess();
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
@@ -285,6 +287,7 @@ export default function OrderCart() {
           <ArrowBackIcon />
         </DisclosureBackButton>
         <Typography variant="h5" sx={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{t('cart_title')}</Typography>
+        {features.intercompanyPilot && <Button onClick={()=>navigate('/intercompany',{state:{positions:items}})}>Intercompany · TES</Button>}
       </Box>
 
       {items.length === 0 && <Typography sx={{ opacity: 0.7 }}>{t('cart_empty')}</Typography>}

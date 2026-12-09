@@ -1,4 +1,5 @@
 import React from 'react';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import {
   Alert,
@@ -489,6 +490,7 @@ function StockPositionListCard({
 }
 
 export default function VlList({ redesigned = false }) {
+  const { features } = useFeatureAccess();
   const navigate = useNavigate();
   const location = useLocation();
   const reservationPath = redesigned ? '/vl/reserve' : '/orders/new';
@@ -1045,6 +1047,9 @@ export default function VlList({ redesigned = false }) {
               </DisclosureBackButton>
             )}
             <Typography variant="h5">{t('vl_title')}</Typography>
+            {features.intercompanyPilot && <Button size="small" onClick={()=>navigate('/intercompany',{
+              state:{positions:selectedItems.filter(p=>p.kind!=='option' && Number(p.sourceMandantId)===0)}
+            })}>Intercompany · TES</Button>}
           </Box>
           <TextField
             select

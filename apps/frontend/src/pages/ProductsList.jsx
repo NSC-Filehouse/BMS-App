@@ -1,4 +1,5 @@
 import React from 'react';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { BackAwareAccordion as Accordion } from '../components/DisclosureBack.jsx';
 import {
   AccordionDetails,
@@ -164,6 +165,7 @@ function subKey(plastic, sub) {
 }
 
 export default function ProductsList() {
+  const { features } = useFeatureAccess();
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
@@ -313,6 +315,7 @@ export default function ProductsList() {
     <Box sx={{ maxWidth: 900, width: '100%', minWidth: 0, mx: 'auto', height: 'calc(100vh - 96px)', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, minWidth: 0 }}>
         <Typography variant="h5" sx={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{t('products_title')}</Typography>
+        {features.intercompanyPilot && <Button onClick={()=>navigate('/intercompany')}>Intercompany · TES</Button>}
       </Box>
 
       <Card sx={{ mb: 2 }}>
