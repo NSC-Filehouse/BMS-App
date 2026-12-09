@@ -388,6 +388,8 @@ BEGIN TRY
     [tag_customer_reference] [nvarchar](50) COLLATE Latin1_General_CI_AS NULL,
     [tag_title] [nvarchar](100) COLLATE Latin1_General_CI_AS NULL,
     [tag_valid_until] [date] NULL,
+    [tag_duration_workdays] [tinyint] NULL,
+    [tag_duration_until] [date] NULL,
     [tag_currency] [nvarchar](3) COLLATE Latin1_General_CI_AS NULL,
     [tag_payment_id] [int] NULL,
     [tag_payment_text] [nvarchar](1000) COLLATE Latin1_General_CI_AS NULL,
@@ -1428,6 +1430,10 @@ BEGIN TRY
  -- Use one ERP offer and PDF for every new customer-mail job.
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Angebot',N'BMS_Angebotsnummer') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] ADD [BMS_Angebotsnummer] [nvarchar](22) COLLATE Latin1_General_CI_AS NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Angebot',N'tag_duration_workdays') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] ADD [tag_duration_workdays] [tinyint] NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Angebot',N'tag_duration_until') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] ADD [tag_duration_until] [date] NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Angebot',N'tag_offer_pdf') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] ADD [tag_offer_pdf] VARBINARY(MAX) NULL;');
  IF COL_LENGTH(N'BMSApp.OptionOfferMailOutbox',N'StockPositionKey') IS NULL
@@ -1829,6 +1835,8 @@ END;
 {"table":"tbl_Temp_Angebot","column":"tag_customer_reference","type":"nvarchar","length":100,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Angebot","column":"tag_title","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Angebot","column":"tag_valid_until","type":"date","length":3,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"tbl_Temp_Angebot","column":"tag_duration_workdays","type":"tinyint","length":1,"precision":3,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"tbl_Temp_Angebot","column":"tag_duration_until","type":"date","length":3,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Angebot","column":"tag_currency","type":"nvarchar","length":6,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Angebot","column":"tag_payment_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Angebot","column":"tag_payment_text","type":"nvarchar","length":2000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
@@ -2688,6 +2696,8 @@ END;
   EXEC(N'CREATE UNIQUE INDEX [UX_Temp_Auftrag_ClientRequest] ON [BMSApp].[tbl_Temp_Auftrag] ([ta_client_request_id], [ta_company_id], [ta_CreatedBy]) WHERE [ta_client_request_id] IS NOT NULL;');
 
  -- Check constraints.
+ IF OBJECT_ID(N'BMSApp.CK_Temp_Angebot_duration', N'C') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Angebot] WITH CHECK ADD CONSTRAINT [CK_Temp_Angebot_duration] CHECK ([tag_duration_workdays] IS NULL OR ([tag_duration_workdays] IN (1,3,5,10,14,30) AND [tag_duration_until] IS NULL));');
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.CreditLimitMailOutbox') AND name=N'CK_CreditLimitMailOutbox_Status')
   EXEC(N'ALTER TABLE [BMSApp].[CreditLimitMailOutbox] WITH CHECK ADD CONSTRAINT [CK_CreditLimitMailOutbox_Status] CHECK ([clm_Status]=N''failed'' OR [clm_Status]=N''sent'' OR [clm_Status]=N''sending'' OR [clm_Status]=N''pending'');');
  IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'BMSApp.CreditLimitMailOutbox') AND name=N'CK_CreditLimitMailOutbox_Type')

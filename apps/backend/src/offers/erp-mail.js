@@ -7,6 +7,7 @@ const { loadOfferContacts } = require('../options/customer-offers');
 const { singleEmail } = require('../options/offer-documents');
 const { H, P, headerFields, positionFields, insert } = require('./storage');
 const { offerDate, setOfferAmounts, text: boundedText } = require('./values');
+const { resolveOfferDuration } = require('./duration');
 const { incotermCode } = require('../incoterm');
 const { apiPendingStatus, queueErpSubmission } = require('./erp-submission');
 
@@ -79,6 +80,7 @@ async function loadGeneratedOfferHeaders(database, offers) {
     WHERE zaS_ID IN (SELECT [value] FROM OPENJSON(?)) AND zaS_SprachID IN (N'de',N'en')
   `, [JSON.stringify([...new Set(customers.map(customer => Number(customer.paymentId)).filter(id => id > 0))])]);
   const paymentTexts = new Map(payments.map(payment => [`${payment.id}:${payment.language}`, text(payment.text)]));
+  const issueDate = offerDate();
   return new Map(offers.map(offer => {
     const customer = byId.get(key(offer.customerId));
     if (!customer) {
@@ -94,7 +96,8 @@ async function loadGeneratedOfferHeaders(database, offers) {
         .map(text).filter(Boolean).join('\n'),
       contactId: offer.contactId, contact: boundedText(offer.contactName, 50),
       department: boundedText(offer.contactDepartment, 50) || null,
-      offerDate: offerDate(), language: offer.language, currency: 'EUR',
+      offerDate: issueDate, ...resolveOfferDuration(database.firmaId, issueDate, offer),
+      language: offer.language, currency: 'EUR',
       paymentId, paymentText: paymentTexts.get(`${paymentId}:${offer.language}`) ?? paymentTexts.get(`${paymentId}:de`) ?? null,
       specialPaymentCondition: false,
       deliveryTermsId: offer.incotermId, deliveryTerms: offer.incotermText,

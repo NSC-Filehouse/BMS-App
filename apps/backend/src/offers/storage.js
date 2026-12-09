@@ -19,6 +19,8 @@ const headerFields = {
   deliveryAddressManual: 'tag_delivery_address_manual',
   internalNote: 'tag_internal_note',
   offerDate: 'tag_offer_date',
+  durationWorkdays: 'tag_duration_workdays',
+  durationUntil: 'tag_duration_until',
   language: 'tag_language',
   currency: 'tag_currency',
   discountPercent: 'tag_discount_percent',

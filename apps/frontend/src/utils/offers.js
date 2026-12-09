@@ -96,6 +96,8 @@ export function copyOffer(source) {
     id: undefined,
     version: undefined,
     copySourceId: source.id,
+    durationWorkdays: null,
+    durationUntil: null,
     clientRequestId: createId(),
     status: 0,
     bmsOfferNumber: '',

@@ -84,7 +84,16 @@ const orderRequestColumns = [
   { typeName: 'char', name: 'ta_client_request_hash', max_length: 64, collation_name: 'Latin1_General_CI_AS' },
 ].map(column => ({ ...column, tableName: 'tbl_Temp_Auftrag', precision: 0, scale: 0,
   is_nullable: true, is_identity: false, is_computed: false }));
-const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber];
+const durationTable = 'tbl_Temp_Angebot';
+const durationColumns = [
+  { name: 'tag_duration_workdays', typeName: 'tinyint', max_length: 1, precision: 3 },
+  { name: 'tag_duration_until', typeName: 'date', max_length: 3, precision: 10 },
+].map(column => ({ ...column, tableName: durationTable, scale: 0, is_nullable: true, is_identity: false, is_computed: false, collation_name: null }));
+if (!schema.checks.some(c => c.tableName === durationTable && c.name === 'CK_Temp_Angebot_duration')) {
+  schema.checks.push({ tableName: durationTable, name: 'CK_Temp_Angebot_duration',
+    definition: '([tag_duration_workdays] IS NULL OR ([tag_duration_workdays] IN (1,3,5,10,14,30) AND [tag_duration_until] IS NULL))' });
+}
+const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber, ...durationColumns];
 for (const column of additionalColumns) {
   if (!schema.columns.some(existing => existing.tableName === column.tableName && existing.name === column.name)) {
     schema.columns.push(column);

@@ -51,6 +51,13 @@ unbemerktes Überschreiben.
 
 ## Datenmodell für die BMS-Übergabe
 
+Bei neuen Angeboten und Kopien speichert die App die Kundenfrist im Angebotskopf.
+Frupack erhält 5 Werktage, MLPolymer, Westpoly, Nordpoly und CHG erhalten 10 Werktage.
+Für MLPlastics speichert die App ein festes Datum 30 Kalendertage nach dem Angebotsdatum.
+Das gilt auch für Angebote aus Optionen und VL. Die Auswahl im Formular bleibt bis
+zur Unterstützung durch die MAJA-API und den Angebotsdruck ausgeblendet.
+Die Migration für bestehende Installationen ist [offer-duration.sql](../apps/backend/sql/upgrades/offer-duration.sql).
+
 `BMSApp.tbl_Temp_Angebot` enthält alle 39 Felder von `dbo.tblAngebot`.
 `BMSApp.tbl_Temp_Ang_Position` enthält alle 24 Felder von `dbo.tblAng_Position`.
 Die BMS-Spalten verwenden dieselben SQL-Typen, Längen und Kollationen.

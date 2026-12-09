@@ -36,6 +36,7 @@ import {
 import { findDefaultIncoterm, findIncotermByCode, findOptionOfferIncoterm } from '../utils/incoterm.js';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import OfferCustomerPicker from '../components/OfferCustomerPicker.jsx';
+import OfferDurationField from '../components/OfferDurationField.jsx';
 import OfferArticlePicker from '../components/OfferArticlePicker.jsx';
 import OfferPositionEditor, {
   OfferPositionFields,
@@ -43,6 +44,7 @@ import OfferPositionEditor, {
 
 const dates = (o) => ({
   ...o,
+  durationUntil: o.durationUntil?.slice(0, 10) || null,
   positions: o.positions.map((p) => ({
     ...p,
     deliveryDate: p.deliveryDate ? String(p.deliveryDate).slice(0, 10) : '',
@@ -132,6 +134,7 @@ export default function TempOfferEditor() {
         : copyId
           ? dates(copyOffer((await apiRequest(`/temp-offers/${copyId}`)).data))
           : blankOffer();
+      if (!id && opts.duration) Object.assign(next, opts.duration.initial);
       if (fromSupplierArticle) {
         next.positions = [{
           ...newOfferPosition({ ...supplierArticle, unit: 'KG' }),
@@ -518,6 +521,7 @@ export default function TempOfferEditor() {
             inputProps={{ maxLength: 50 }}
             fullWidth
           />
+          {options.duration && <OfferDurationField options={options.duration} value={form} onChange={patch} />}
           <TextField
             select
             label={t('incoterm_label')}
@@ -847,7 +851,9 @@ export default function TempOfferEditor() {
           </Button>
           <Button
             onClick={async () => {
-              setForm(withDefaultOfferIncoterm(draft, options.incoterms, fromSupplierArticle));
+              setForm(withDefaultOfferIncoterm({
+                durationUntil: form.durationUntil, durationWorkdays: form.durationWorkdays, ...draft,
+              }, options.incoterms, fromSupplierArticle));
               setDirty(true);
               setDraft(null);
               if (draft.customerId) {

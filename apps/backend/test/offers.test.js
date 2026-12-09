@@ -7,6 +7,7 @@ const { createRequire } = require('node:module');
 const express = require('express');
 const { normalize, totals } = require('../src/offers/values');
 const { headerFields, positionFields } = require('../src/offers/storage');
+const { offerDurationOptions, normalizeOfferDuration, resolveOfferDuration } = require('../src/offers/duration');
 const { synchronizeReservations } = require('../src/offers/reservations');
 const crypto = require('node:crypto');
 const {
@@ -15,6 +16,36 @@ const {
   groupArticles,
 } = require('../src/offers/catalog');
 const { resolveProductGroup } = require('../src/product-grouping');
+
+test('new offer duration follows the selling company; hidden selection preserves existing offers', () => {
+  const issue = '2026-12-09';
+  const requested = { durationUntil: '2027-12-31' };
+  for (const id of [3, 10, 11, 12, 19, 4, 5, 7, 9]) {
+    assert.deepEqual(resolveOfferDuration(id, issue, requested), {
+      durationWorkdays: [3, 10, 11, 12, 19].includes(id) ? 5 : 10, durationUntil: null,
+    });
+    assert.equal(offerDurationOptions(id), null);
+  }
+  assert.deepEqual(resolveOfferDuration(2, issue), { durationWorkdays: null, durationUntil: '2027-01-08' });
+  assert.equal(resolveOfferDuration(2, '2028-01-30').durationUntil, '2028-02-29');
+  const legacy = { durationUntil: null, durationWorkdays: null };
+  assert.deepEqual(resolveOfferDuration(2, issue, requested, legacy), legacy);
+  assert.deepEqual(resolveOfferDuration(0, issue), legacy);
+  const previous = { durationUntil: new Date('2027-01-01'), durationWorkdays: null };
+  assert.deepEqual(resolveOfferDuration(2, issue, requested, previous), { ...previous, durationUntil: '2027-01-01' });
+});
+
+test('offer duration accepts exactly one supported working-day count or calendar date', () => {
+  for (const n of [1, 3, 5, 10, 14, 30]) {
+    assert.deepEqual(normalizeOfferDuration({ durationWorkdays: n }), { durationWorkdays: n, durationUntil: null });
+  }
+  assert.deepEqual(normalizeOfferDuration({ durationUntil: '2028-02-29' }),
+    { durationWorkdays: null, durationUntil: '2028-02-29' });
+  for (const input of [{}, { durationWorkdays: 2 }, { durationUntil: '2026-02-29' },
+    { durationUntil: '0000-01-01' }, { durationUntil: '2027-01-01', durationWorkdays: 5 }]) {
+    assert.throws(() => normalizeOfferDuration(input), { status: 400 });
+  }
+});
 
 test('offer code search includes supplier and former names and grouping uses the VL article identity', () => {
   assert.equal(compact('ML 1803'), 'ml1803');
@@ -682,11 +713,15 @@ test('ordinary FRU employees can create and edit offers in FRU, including anothe
   const offer = json.data;
   const path = `/temp-offers/${offer.id}`;
   const other = { ...headers, 'x-test-user': 'AD2' };
+  assert.equal(offer.durationWorkdays, 5);
+  assert.equal(offer.durationUntil, null);
   const detail = await call(path, 'GET', undefined, other);
   assert.equal(detail.status, 200);
   assert.equal(Boolean(detail.json.data.readOnly), false);
-  const edited = await call(path, 'PUT', { ...offer, positions: offer.positions }, other);
+  const edited = await call(path, 'PUT', { ...offer, durationWorkdays: null, durationUntil: '2027-01-15' }, other);
   assert.equal(edited.status, 200);
+  assert.equal(edited.json.data.durationWorkdays, 5);
+  assert.equal(edited.json.data.durationUntil, null);
   assert.equal((await call(`${path}/erp-rollback`, 'DELETE', { version: offer.version }, other)).status, 403);
   assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-main-company': '19' })).status, 403);
   assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-company': '2', 'x-test-mandant': 'PLA' })).status, 403);

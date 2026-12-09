@@ -36,7 +36,7 @@ test('the MAJA request uses catalog values and converts per-unit prices without 
   const result = JSON.parse(JSON.stringify(offerRequest(
     { senderCode: 'NSC', companyId: 0, contactName: 'Kontakt', contactId: 9, language: 'en' },
     { customerId: '00123', deliveryTerms: 'FCA', deliveryTermsId: 7, deliveryAddress: 'Werkstraße 1',
-      deliveryAddressId: 29, packaging: 'Sackware', packagingId: 78, paymentId: 43 },
+      durationUntil: '2027-01-08', deliveryAddressId: 29, packaging: 'Sackware', packagingId: 78, paymentId: 43 },
     [{ articleIndex: 'A', quantity: 2, price: 18.5, priceBasis: 1, unit: 'Stück', deliveryDate: new Date('2026-12-07'), description: 'Charge 5' }],
     20,
   )));

@@ -23,6 +23,7 @@ import { hasRecordedOffer } from '../utils/optionDisplay.js';
 import CompactAddressOption from './CompactAddressOption.jsx';
 import LoadingLocationDialog from './LoadingLocationDialog.jsx';
 import SaleMarginHint from './SaleMarginHint.jsx';
+import OfferDurationField from './OfferDurationField.jsx';
 import { useTempOfferPreview } from './useTempOfferPreview.jsx';
 
 const emptyDraft = Object.freeze({});
@@ -34,10 +35,13 @@ function selectedContact(draft) {
     ?? (contacts.length === 1 ? contacts[0] : undefined);
 }
 
-function offerValues(customerId, draft, defaultTerm, incoterms, loadingLocation) {
+function offerValues(customerId, draft, defaultTerm, incoterms, loadingLocation, duration) {
   const term = draft.incotermId == null ? defaultTerm : incoterms.find(option => option.id === draft.incotermId);
   const contact = selectedContact(draft);
   return {
+    ...(duration && {
+      durationWorkdays: draft.durationWorkdays, durationUntil: draft.durationUntil,
+    }),
     customerId, contactId: contact?.id, hasEmail: Boolean(contact?.hasEmail),
     salePrice: draft.salePrice ?? '', quantityKg: draft.quantityKg ?? defaultOfferQuantityKg,
     incotermId: term?.id, isFca: isFcaIncoterm(term?.text),
@@ -91,7 +95,7 @@ function PickupFields({ draft, loadingLocation, pickupLocations, pickup, update 
   </Stack>;
 }
 
-function OfferCustomerFields({ customer, draft, values, incoterms, loadingLocation, pickupLocations, updateDraft, costPrice, maxQuantity, previousPrice, contactsEndpoint }) {
+function OfferCustomerFields({ customer, draft, values, duration, incoterms, loadingLocation, pickupLocations, updateDraft, costPrice, maxQuantity, previousPrice, contactsEndpoint }) {
   const { t, lang } = useI18n();
   const [contactError, setContactError] = React.useState('');
   const update = patch => updateDraft(customer.id, patch);
@@ -116,6 +120,7 @@ function OfferCustomerFields({ customer, draft, values, incoterms, loadingLocati
   return <Stack spacing={1.25}>
     <Typography component="h3" variant="subtitle2">{customer.name}</Typography>
     {contactError && <Alert severity="error">{contactError}</Alert>}
+    {duration && <OfferDurationField options={duration} value={values} size="small" onChange={update} />}
     <TextField
       select size="small" fullWidth label={t('contact_label')} value={values.contactId ?? ''}
       InputLabelProps={{ shrink: true }} disabled={!draft.contacts?.length}
@@ -173,7 +178,7 @@ function OfferCustomerFields({ customer, draft, values, incoterms, loadingLocati
   </Stack>;
 }
 
-function OptionOfferDialog({ customers, position, loadingLocation, endpoint, query, stock, sendEnabled, onQueued, onClose }) {
+function OptionOfferDialog({ customers, position, duration, loadingLocation, endpoint, query, stock, sendEnabled, onQueued, onClose }) {
   const { t } = useI18n();
   const titleId = React.useId();
   const [incoterms, setIncoterms] = React.useState([]);
@@ -192,8 +197,9 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
   const packagingId = selectedPackagingId ?? defaultPackaging?.id ?? '';
   const values = customers.map(customer => offerValues(customer.id, {
     quantityKg: stock && maxQuantity > 0 ? String(Math.min(Number(defaultOfferQuantityKg), maxQuantity)) : undefined,
+    ...duration?.initial,
     ...drafts[customer.id],
-  }, defaultTerm, incoterms, loadingLocation));
+  }, defaultTerm, incoterms, loadingLocation, duration));
   const needsPickup = values.some(row => row.isFca);
 
   const updateDraft = React.useCallback((id, patch) => setDrafts(previous => ({
@@ -257,7 +263,7 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
         </TextField>
         {customers.map((customer, index) => (
           <OfferCustomerFields key={customer.id} customer={customer} draft={drafts[customer.id] ?? emptyDraft}
-            values={values[index]} incoterms={incoterms} loadingLocation={loadingLocation} updateDraft={updateDraft}
+            values={values[index]} duration={duration} incoterms={incoterms} loadingLocation={loadingLocation} updateDraft={updateDraft}
             pickupLocations={pickupLocations ?? []} costPrice={costPrice} maxQuantity={maxQuantity}
             previousPrice={values[index - 1]?.salePrice}
             contactsEndpoint={stock ? `${endpoint}/contacts/${encodeURIComponent(customer.id)}${query}` : undefined} />
@@ -273,7 +279,7 @@ function OptionOfferDialog({ customers, position, loadingLocation, endpoint, que
   </Dialog>;
 }
 
-export default function OptionOfferCustomers({ customers, salesFilter, position, loadingLocation, loading, error, endpoint, query = '', stock = false, readOnly = false, newCustomersEnabled = false, returnTo, sendEnabled, onQueued }) {
+export default function OptionOfferCustomers({ customers, salesFilter, position, duration, loadingLocation, loading, error, endpoint, query = '', stock = false, readOnly = false, newCustomersEnabled = false, returnTo, sendEnabled, onQueued }) {
   const { t, lang } = useI18n();
   const titleId = React.useId();
   const [tab, setTab] = React.useState('buyers');
@@ -464,7 +470,7 @@ export default function OptionOfferCustomers({ customers, salesFilter, position,
       </Box>}
       </Box>
       {!readOnly && dialogOpen && chosen.length > 0 && <OptionOfferDialog
-        customers={chosen} position={position} loadingLocation={loadingLocation} endpoint={endpoint}
+        customers={chosen} position={position} duration={duration} loadingLocation={loadingLocation} endpoint={endpoint}
         query={searching ? `?${dialogParams}` : query} stock={stock}
         sendEnabled={sendEnabled} onQueued={offersQueued} onClose={() => setDialogOpen(false)}
       />}

@@ -276,7 +276,7 @@ export function OptionPositionDetails({ offer, position, supplierField, purchase
         readOnly={offer.actionsReadOnly || !audience?.article} returnTo={createReturnTo(location)}
         position={position} loadingLocation={offer.loadingLocation}
         loading={!audience} error={audience?.error} endpoint={audienceEndpoint} query={query}
-        newCustomersEnabled={Boolean(audience?.article)} sendEnabled={audience?.sendEnabled} onQueued={offersQueued}
+        newCustomersEnabled={Boolean(audience?.article)} duration={audience?.duration} sendEnabled={audience?.sendEnabled} onQueued={offersQueued}
       />
     )}
   </>;

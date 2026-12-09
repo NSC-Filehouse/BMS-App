@@ -12,6 +12,7 @@ const { loadOptionSource, sourceFileType } = require('../options/source');
 const { resolveOfferArticle, loadOptionOfferCustomers } = require('../options/customer-offers');
 const { loadArticleNameConfirmation } = require('../options/article-name-rules');
 const { buildOfferSubmissions } = require('../options/offer-submission');
+const { offerDurationOptions } = require('../offers/duration');
 const { offerMailSendEnabled, queueOptionOffers } = require('../db/option-offer-outbox');
 const { loadOptionPosition, supplierCandidates } = require('../options/purchase-source');
 const { loadPurchaseLocations } = require('../db/purchase-order-values');
@@ -78,7 +79,7 @@ router.get(offerCustomerPath, ...offerCustomerGuard, asyncHandler(async (req, re
  const { offer, position } = await loadOfferPositionForCustomers(req);
  res.set('Cache-Control', 'private, no-store');
  const audience = await loadOptionOfferCustomers(req.database, req.userIdentity, offer, position, req.query.articleIndex, { group: true });
- sendEnvelope(res, { data: { ...audience, sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
+ sendEnvelope(res, { data: { ...audience, duration: offerDurationOptions(req.database.firmaId), sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
 }));
 router.get(`${offerCustomerPath}/new-customers`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
  if (optionActionsReadOnly(req)) throw createHttpError(403, 'Diese Funktion ist nur mit Schreibzugriff verfügbar.');

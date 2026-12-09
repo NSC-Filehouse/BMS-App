@@ -38,6 +38,7 @@ test('copy for a new customer preserves every position, price and WPZ instructio
     customerId: '100',
     contactId: 5,
     customerReference: 'Old PO',
+    durationUntil: '2025-01-15',
     paymentId: 12,
     paymentText: 'old',
     packagingId: 3,
@@ -76,6 +77,8 @@ test('copy for a new customer preserves every position, price and WPZ instructio
   };
   const before = structuredClone(source);
   const copy = copyOffer(source);
+  assert.equal(copy.durationUntil, null);
+  assert.equal(copy.durationWorkdays, null);
   const target = changeOfferCustomer(copy, {
     customerId: '200',
     customerName: 'Neu',

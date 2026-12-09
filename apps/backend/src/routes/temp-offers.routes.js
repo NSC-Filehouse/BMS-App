@@ -26,6 +26,7 @@ const {
   groupArticles,
 } = require('../offers/catalog');
 const { loadOfferOptions } = require('../offers/terms');
+const { offerDurationOptions, resolveOfferDuration } = require('../offers/duration');
 const { loadCustomerDeliveryAddresses } = require('../db/delivery-addresses');
 const {
   H,
@@ -126,7 +127,7 @@ router.get(
   ...gate,
   asyncHandler(async (req, res) =>
     sendEnvelope(res, {
-      data: await loadOfferOptions(req.database, language(req)),
+      data: { ...await loadOfferOptions(req.database, language(req)), duration: offerDurationOptions(req.database.firmaId) },
     }),
   ),
 );
@@ -601,6 +602,7 @@ async function save(req) {
       requireVersion(old, req.body.version);
       await assertOfferPositionsEditable(tx, id);
       header.offerDate = old.offerDate ? new Date(old.offerDate).toISOString().slice(0, 10) : null;
+      Object.assign(header, resolveOfferDuration(req.database.firmaId, header.offerDate, req.body, old));
       const oldPositionsByKey = new Map(old.positions.map(position => [position.lineKey.toLowerCase(), position]));
       for (const position of positions) {
         const previous = oldPositionsByKey.get(position.lineKey.toLowerCase());
@@ -628,6 +630,7 @@ async function save(req) {
       )
         notFound();
       header.offerDate = offerDate();
+      Object.assign(header, resolveOfferDuration(req.database.firmaId, header.offerDate, req.body));
       const result = await insert(tx, H, headerFields, header, {
         tag_company_id: req.database.firmaId,
         tag_created_by: owner(req),

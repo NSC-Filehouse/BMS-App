@@ -7,6 +7,7 @@ const { loadCustomerOfferAudience, loadOfferContacts } = require('../options/cus
 const { buildCustomerOfferSubmissions } = require('../options/offer-submission');
 const { stockOfferMailEnabled, queueOptionOffers } = require('../db/option-offer-outbox');
 const { loadStockOfferPackaging } = require('../offers/erp-mail');
+const { offerDurationOptions } = require('../offers/duration');
 const { pilotFeaturesForIdentity } = require('../pilot-features');
 
 module.exports = function registerProductOffers(router, loadProductDetail) {
@@ -40,6 +41,7 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     ]);
     sendEnvelope(res, { data: {
       ...audience, readOnly, remainingKg, pricePerTonne: item.stockCostPerTonne, packaging, sendEnabled,
+      duration: offerDurationOptions(req.database.firmaId),
     } });
   }));
 

@@ -230,6 +230,8 @@ test('submitting an option or a VL position creates a temp offer, one line and o
     assert.equal(inserts.length, 4);
     assert.match(inserts[0].sql, /tbl_Temp_Angebot.*\[tag_status\]/);
     const headerColumns = inserts[0].sql.split('OUTPUT')[0].match(/\[tag_\w+\]/g);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_duration_workdays]')], 5);
+    assert.equal(inserts[0].params[headerColumns.indexOf('[tag_duration_until]')], null);
     assert.equal(inserts[0].params[headerColumns.indexOf('[tag_packaging_id]')], 34);
     assert.equal(inserts[0].params[headerColumns.indexOf('[tag_contact_id]')], 11);
     assert.equal(inserts[0].params[headerColumns.indexOf('[tag_delivery_terms_id]')], 7);
