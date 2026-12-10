@@ -340,10 +340,25 @@ test('a foreign VL purchase uses the local account and retains its source withou
   const input = body();
   const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
   input.positions[0].foreignStock = source;
+  input.isIntercompany = false;
+  input.positions[0].isIntercompany = false;
   const saved = (await f.request(input)).data;
   assert.equal(saved.supplierId, '42');
+  assert.equal(saved.isIntercompany, true);
+  assert.equal(saved.positions[0].isIntercompany, true);
   assert.deepEqual(JSON.parse(saved.positions[0].foreignStock), source);
   assert.equal(saved.positions[0].optionId, null);
+  const edited = (await f.request({ ...saved, isIntercompany: false }, 'put', '/temp-purchase-orders/:id')).data;
+  assert.equal(edited.isIntercompany, true);
+  assert.equal(edited.positions[0].isIntercompany, true);
+
+  const ordinary = body();
+  ordinary.isIntercompany = true;
+  ordinary.positions[0].isIntercompany = true;
+  const regularPurchase = (await fixture().request(ordinary)).data;
+  assert.equal(regularPurchase.isIntercompany, false);
+  assert.equal(regularPurchase.positions[0].isIntercompany, false);
+
   const mismatch = { ...input, supplierId: '99' };
   await assert.rejects(f.request(mismatch), { status: 422 });
   const tooMuch = { ...input, clientRequestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',

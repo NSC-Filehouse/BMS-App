@@ -53,7 +53,15 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,941);
+ assert.equal(manifest.length,945);
+ const intercompanyColumns = manifest.filter(c => c.column.endsWith('_is_intercompany'));
+ assert.deepEqual(Object.fromEntries(intercompanyColumns.map(c => [c.table, [c.type, c.nullable]])), {
+  tbl_Temp_Auftrag: ['bit', false], tbl_Temp_Auf_Position: ['bit', false],
+  tbl_Temp_Bestellung: ['bit', false], tbl_Temp_Best_Position: ['bit', false],
+ });
+ const flagsUpgrade = fs.readFileSync(path.join(sqlDirectory,'upgrades/intercompany-flags.sql'),'utf8').replaceAll('\r\n','\n');
+ const flagsBlock = flagsUpgrade.match(/-- BEGIN INTERCOMPANY FLAGS[\s\S]+-- END INTERCOMPANY FLAGS/)[0];
+ assert.ok(sql.replaceAll('\r\n','\n').includes(flagsBlock));
  const durationColumns = manifest.filter(c => c.table === 'tbl_Temp_Angebot' && c.column.startsWith('tag_duration_'));
  assert.deepEqual(durationColumns.map(c => [c.column, c.type, c.nullable]), [
   ['tag_duration_workdays', 'tinyint', true], ['tag_duration_until', 'date', true],

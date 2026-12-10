@@ -8,22 +8,23 @@ const orderPositions = appTableSql('tempOrderPosition');
 const purchasePositions = appTableSql('tempPurchaseOrderPosition');
 
 async function reservePurchaseOrderPosition(query, { companyId, user, purchaseId, position }) {
+  const isIntercompany = Boolean(position.foreignStock);
   const [order] = (await query(`
     INSERT INTO ${orders} (
-      ta_company_id,ta_ClientReferenceId,ta_client_name,ta_client_address,
+      ta_company_id,ta_is_intercompany,ta_ClientReferenceId,ta_client_name,ta_client_address,
       ta_completed,ta_Status,ta_IsConfirmed,ta_CreatedBy,ta_CreateDate,ta_LastModifiedBy,ta_LastModifiedDate
     )
     OUTPUT INSERTED.ta_id AS id
-    VALUES (?,N'',N'',N'',0,${PURCHASE_RESERVATION_STATUS},0,?,SYSUTCDATETIME(),?,SYSUTCDATETIME())
-  `, [companyId, user, user])).rows;
+    VALUES (?,?,N'',N'',N'',0,${PURCHASE_RESERVATION_STATUS},0,?,SYSUTCDATETIME(),?,SYSUTCDATETIME())
+  `, [companyId, isIntercompany, user, user])).rows;
   const [reserved] = (await query(`
     INSERT INTO ${orderPositions} (
-      tap_ta_id,tap_line_no,tap_be_number,tap_Artikelindex,tap_article,tap_amount_in_kg,tap_warehouse,tap_price,
+      tap_ta_id,tap_is_intercompany,tap_line_no,tap_be_number,tap_Artikelindex,tap_article,tap_amount_in_kg,tap_warehouse,tap_price,
       tap_mfi,tap_CreatedBy,tap_CreateDate,tap_LastModifiedBy,tap_LastModifiedDate
     )
     OUTPUT INSERTED.tap_id AS id
-    VALUES (?,1,N'',?,?,?,N'',0,N'',?,SYSUTCDATETIME(),?,SYSUTCDATETIME())
-  `, [order.id, position.articleIndex, position.article, position.amount, user, user])).rows;
+    VALUES (?,?,1,N'',?,?,?,N'',0,N'',?,SYSUTCDATETIME(),?,SYSUTCDATETIME())
+  `, [order.id, isIntercompany, position.articleIndex, position.article, position.amount, user, user])).rows;
   const linked = await query(`
     UPDATE ${purchasePositions} SET tbp_order_position_id=?
     OUTPUT INSERTED.tbp_id AS id

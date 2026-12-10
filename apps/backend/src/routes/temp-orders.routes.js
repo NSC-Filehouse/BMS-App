@@ -671,6 +671,7 @@ function mapTempOrderRow(row) {
   return {
     id: row.ta_id,
     companyId: row.ta_company_id,
+    isIntercompany: Boolean(row.ta_is_intercompany),
     orderIndex: asText(row.ta_Auftragsindex) || null,
     clientReferenceId: row.ta_ClientReferenceId,
     customerOrderNumber: asText(row.ta_KundenAuftragsnummer) || null,
@@ -776,6 +777,7 @@ function mapTempOrderWithPositions(row, positions) {
   const base = mapTempOrderRow(row);
   const list = (Array.isArray(positions) ? positions : []).map((p) => ({
     ...p,
+    isIntercompany: Boolean(p.isIntercompany),
     articleIndex: asText(p.articleIndex) || null,
     wpzId: p.wpzId === null || p.wpzId === undefined ? null : Number(p.wpzId),
     wpzOriginal: p.wpzOriginal === null || p.wpzOriginal === undefined ? null : Boolean(p.wpzOriginal),
@@ -1195,6 +1197,7 @@ async function loadOrderPositions(orderId) {
         ${pick(cPackagingTypeChanged, 'packagingTypeChanged')},
         ${pick(cOfferPositionId, 'offerPositionId')},
         ${pick(cPurchasePositionId, 'purchasePositionId')},
+        ${pick(resolveColumn(cols, ['tap_is_intercompany']), 'isIntercompany')},
         ${pick(cOptionPositionId, 'optionPositionId')}
       FROM ${TEMP_ORDER_POSITION_TABLE}
       WHERE ${toId(cOrderId)} = ?
@@ -1241,6 +1244,7 @@ async function loadPositionSummariesForOrders(orderIds) {
       ${pick(cArticleIndex, 'articleIndex')},
       ${pick(cAmount, 'amountInKg')},
       ${pick(cPrice, 'price')},
+      ${pick(resolveColumn(cols, ['tap_is_intercompany']), 'isIntercompany')},
       ${pick(cDeliveryDate, 'deliveryDate')},
       ${effectiveValutaDate}
     FROM ${TEMP_ORDER_POSITION_TABLE}
@@ -1254,6 +1258,7 @@ async function loadPositionSummariesForOrders(orderIds) {
     if (!Number.isFinite(orderId) || orderId <= 0) continue;
     if (!map.has(orderId)) map.set(orderId, []);
     map.get(orderId).push({
+      isIntercompany: Boolean(row.isIntercompany),
       article: asText(row.article),
       beNumber: asText(row.beNumber),
       articleIndex: asText(row.articleIndex) || null,
@@ -1425,6 +1430,7 @@ router.get('/temp-orders', requireMandant, asyncHandler(async (req, res) => {
       [o].[ta_CreatedBy] AS createdBy,
       [o].[ta_completed] AS completed,
       [o].[ta_IsConfirmed] AS isConfirmed,
+      [o].[ta_is_intercompany] AS isIntercompany,
       [o].[ta_Status] AS orderStatus
     FROM ${TEMP_ORDER_TABLE} o
     OUTER APPLY (
@@ -1475,6 +1481,7 @@ router.get('/temp-orders', requireMandant, asyncHandler(async (req, res) => {
     orderStatus: normalizeStoredTempOrderStatus(row.orderStatus, row.completed),
     editable: isTempOrderEditableStatus(row.orderStatus, row.completed),
     isConfirmed: Boolean(row.isConfirmed),
+    isIntercompany: Boolean(row.isIntercompany),
     procurementStatus: procurementByOrderId.get(Number(row.id)) || null,
     positions: summariesByOrderId.get(Number(row.id)) || [],
   }));
@@ -2205,10 +2212,10 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
   }
   const sql = `
     INSERT INTO ${TEMP_ORDER_TABLE} (
-      ${orderInsertColumns.join(', ')}
+      ${orderInsertColumns.join(', ')}, [ta_is_intercompany]
     )
     OUTPUT INSERTED.*
-    VALUES (${orderInsertValues.join(', ')})
+    VALUES (${orderInsertValues.join(', ')}, ?)
   `;
   const created = await withSqlTransaction(config.sql.database, async ({ query }) => {
     if (conversion || hasProcurement) await lockTempOrderAvailability(query, companyId);
@@ -2237,7 +2244,10 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         query,
       });
     }
-    const createdResult = await query(sql, orderInsertParams);
+    const intercompanyPositions = new Set(normalizedPositions.filter(position =>
+      savedPurchases.get(position)?.foreignStock || position.purchaseDraft?.positions[0]?.foreignStock,
+    ));
+    const createdResult = await query(sql, [...orderInsertParams, intercompanyPositions.size > 0]);
     const createdRow = createdResult.rows[0] || null;
     if (!createdRow) {
       throw createHttpError(500, 'Temp order create verification failed.', { code: 'TEMP_ORDER_CREATE_FAILED' });
@@ -2276,6 +2286,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         '[tap_CreatedBy]', '[tap_CreateDate]', '[tap_LastModifiedBy]', '[tap_LastModifiedDate]',
         ...(offerPositionId ? ['[tap_offer_position_id]'] : []),
         ...(purchasePositionId ? ['[tap_purchase_position_id]', '[tap_option_position_id]'] : []),
+        '[tap_is_intercompany]',
       ];
       const posParams = [
         createdRow.ta_id,
@@ -2310,6 +2321,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         nowIso,
         ...(offerPositionId ? [offerPositionId] : []),
         ...(purchasePositionId ? [purchasePositionId, pos.optionPositionId ?? null] : []),
+        intercompanyPositions.has(pos),
       ];
       const inserted = savedPurchase?.reservedOrderId
         ? await query(`
@@ -3062,6 +3074,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
   const storedPositionRows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT
       p.[tap_id] AS id,
+      p.[tap_is_intercompany] AS isIntercompany,
       p.[tap_line_no] AS [lineNo],
       p.[tap_be_number] AS beNumber,
       p.[tap_Artikelindex] AS articleIndex,
@@ -3281,6 +3294,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
     '[ta_delivery_address] = ?',
     '[ta_delivery_address_id] = ?',
     '[ta_delivery_address_changed] = ?',
+    '[ta_is_intercompany] = ?',
     '[ta_LastModifiedBy] = ?',
     '[ta_LastModifiedDate] = ?',
   ];
@@ -3310,6 +3324,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
     orderLevel.deliveryAddress,
     orderLevel.deliveryAddressId,
     orderLevel.deliveryAddressChanged,
+    normalizedPositions.some(position => storedPositionsById.get(Number(position.id))?.isIntercompany),
     userShortCode,
     new Date().toISOString(),
   ];

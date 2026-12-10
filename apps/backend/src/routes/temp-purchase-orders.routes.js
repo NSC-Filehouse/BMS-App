@@ -80,6 +80,7 @@ function mapOrder(row, positions = []) {
   return {
     id: Number(row.id),
     companyId: Number(row.companyId),
+    isIntercompany: Boolean(row.isIntercompany),
     clientRequestId: asText(row.clientRequestId),
     supplierId: asText(row.supplierId),
     supplierName: asText(row.supplierName),
@@ -119,6 +120,7 @@ function mapOrder(row, positions = []) {
     positions: (Array.isArray(positions) ? positions : []).map((position) => ({
       id: Number(position.id),
       orderPositionId: asNumber(position.orderPositionId),
+      isIntercompany: Boolean(position.isIntercompany),
       lineNo: Number(position.lineNo),
       articleIndex: asText(position.articleIndex),
       article: asText(position.article),
@@ -151,6 +153,7 @@ function orderSelectSql() {
     SELECT
       [tb_id] AS id,
       [tb_company_id] AS companyId,
+      [tb_is_intercompany] AS isIntercompany,
       [tb_client_request_id] AS clientRequestId,
       [tb_supplier_id] AS supplierId,
       [tb_supplier_name] AS supplierName,
@@ -196,6 +199,7 @@ async function loadPositions(orderId, query = null) {
     SELECT
       [tbp_id] AS id,
       [tbp_order_position_id] AS orderPositionId,
+      [tbp_is_intercompany] AS isIntercompany,
       [tbp_line_no] AS [lineNo],
       [tbp_article_index] AS articleIndex,
       [tbp_article] AS article,
@@ -671,11 +675,11 @@ async function insertPurchasePositions(query, id, positions, currency, user, now
       [tbp_tb_id],[tbp_line_no],[tbp_article_index],[tbp_article],[tbp_amount],[tbp_unit],[tbp_purchase_price],[tbp_currency],
       [tbp_requested_delivery_date],[tbp_reserved_for],[tbp_comment],[tbp_original_packaging_type],[tbp_original_packaging_type_id],[tbp_packaging_type_changed],
       [tbp_created_by],[tbp_create_date],[tbp_last_modified_by],[tbp_last_modified_date],
-      [OptionID],[OptionPositionID],[tbp_option_mfi_acknowledged],[tbp_place_at_supplier],[tbp_pickup_reference],[tbp_availability_note],[tbp_foreign_stock])
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [OptionID],[OptionPositionID],[tbp_option_mfi_acknowledged],[tbp_place_at_supplier],[tbp_pickup_reference],[tbp_availability_note],[tbp_foreign_stock],[tbp_is_intercompany])
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, i + 1, p.articleIndex, p.article, p.amount, p.unit, p.purchasePrice, currency, p.requestedDeliveryDate, p.reservedFor, p.comment,
       p.originalPackagingType, p.originalPackagingTypeId, p.packagingTypeChanged ? 1 : 0, createdBy, createdAt, user, now,
-      p.optionId,p.optionPositionId,p.acknowledgeUnverifiedMfi ? 1 : 0,p.placeAtSupplier,p.pickupReference,p.availabilityNote,p.foreignStock]);
+      p.optionId,p.optionPositionId,p.acknowledgeUnverifiedMfi ? 1 : 0,p.placeAtSupplier,p.pickupReference,p.availabilityNote,p.foreignStock,Boolean(p.foreignStock)]);
   }
 }
 
@@ -791,13 +795,14 @@ async function savePurchaseDraft(query, req, draft) {
     [tb_payment_condition_changed],[tb_payment_condition_id],[tb_payment_condition_text],[tb_delivery_term_id],[tb_delivery_term_text],
     [tb_packaging_type],[tb_packaging_type_id],[tb_loading_location_source],[tb_loading_location_id],[tb_loading_location_text],[tb_loading_location_changed],
     [tb_comment],[tb_status],[tb_created_by],[tb_create_date],[tb_last_modified_by],[tb_last_modified_date],
-    [tb_supplier_contact_id],[tb_warehouse_id],[tb_address_customer_id],[tb_address_id],[tb_reference],[tb_currency])
-    OUTPUT INSERTED.[tb_id] AS id VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`,
+    [tb_supplier_contact_id],[tb_warehouse_id],[tb_address_customer_id],[tb_address_id],[tb_reference],[tb_currency],[tb_is_intercompany])
+    OUTPUT INSERTED.[tb_id] AS id VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?)`,
   [companyId, clientRequestId, supplierId, asText(supplier.kd_Name1 || supplier.kd_Name2) || supplierId,
     [supplier.kd_Strasse, [supplier.kd_PLZ, supplier.kd_Ort].filter(Boolean).join(' '), supplier.kd_LK].filter(Boolean).join(', '), contact?.name || null,
     payment.paymentConditionChanged ? 1 : 0, payment.paymentConditionId, payment.paymentConditionText || null, incoterm.id, incoterm.text, packaging.text, packaging.id,
     loading.source, loading.id, loading.text, Number(loading.changed), asText(req.body?.comment) || null, user, now, user, now,
-    contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency]);
+    contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency,
+    positions.some(position => position.foreignStock)]);
   const id = result.rows[0].id;
   await insertPurchasePositions(query, id, positions, currency, user, now);
   if (reserveOrderPosition) {
@@ -889,11 +894,12 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
     }
     await query(`UPDATE ${TEMP_PURCHASE_ORDER_TABLE} SET [tb_supplier_contact]=?,[tb_payment_condition_changed]=?,[tb_payment_condition_id]=?,[tb_payment_condition_text]=?,[tb_delivery_term_id]=?,[tb_delivery_term_text]=?,
       [tb_packaging_type]=?,[tb_packaging_type_id]=?,[tb_loading_location_source]=?,[tb_loading_location_id]=?,[tb_loading_location_text]=?,[tb_loading_location_changed]=?,[tb_comment]=?,[tb_last_modified_by]=?,[tb_last_modified_date]=?,
-      [tb_supplier_contact_id]=?,[tb_warehouse_id]=?,[tb_address_customer_id]=?,[tb_address_id]=?,[tb_reference]=?,[tb_currency]=?
+      [tb_supplier_contact_id]=?,[tb_warehouse_id]=?,[tb_address_customer_id]=?,[tb_address_id]=?,[tb_reference]=?,[tb_currency]=?,[tb_is_intercompany]=?
       WHERE [tb_id]=? AND [tb_company_id]=?`, [contact?.name || null, payment.paymentConditionChanged ? 1 : 0,
       payment.paymentConditionId, payment.paymentConditionText || null, incoterm.id, incoterm.text, packaging.text, packaging.id,
       loading.source, loading.id, loading.text, Number(loading.changed), asText(req.body?.comment) || null, user, now,
-      contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency, id, companyId]);
+      contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency,
+      positions.some(position => position.foreignStock), id, companyId]);
     if (linked.length) {
       assertProcurementAccess(req.userIdentity);
       const byId = new Map(positions.map((position) => [Number(position.id), position]));

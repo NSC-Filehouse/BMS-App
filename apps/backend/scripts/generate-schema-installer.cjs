@@ -91,6 +91,21 @@ const foreignStockColumns = [
   ['tbl_Temp_Best_Position', 'tbp_foreign_stock'],
 ].map(([tableName, name]) => ({ tableName, name, typeName: 'nvarchar', max_length: 320,
   precision: 0, scale: 0, is_nullable: true, is_identity: false, is_computed: false, collation_name: 'Latin1_General_CI_AS' }));
+const intercompanyUpgrade = fs.readFileSync(path.resolve(__dirname,'../sql/upgrades/intercompany-flags.sql'),'utf8').replaceAll('\r\n','\n');
+const intercompanyDDL = intercompanyUpgrade.match(/ -- BEGIN INTERCOMPANY FLAGS[\s\S]+ -- END INTERCOMPANY FLAGS/)[0];
+const intercompanyColumns = [
+  ['tbl_Temp_Auftrag', 'ta_is_intercompany'],
+  ['tbl_Temp_Auf_Position', 'tap_is_intercompany'],
+  ['tbl_Temp_Bestellung', 'tb_is_intercompany'],
+  ['tbl_Temp_Best_Position', 'tbp_is_intercompany'],
+];
+for (const [tableName, name] of intercompanyColumns) {
+  if (!schema.columns.some(column => column.tableName === tableName && column.name === name)) {
+    schema.columns.push({ tableName, name, typeName: 'bit', max_length: 1, precision: 1, scale: 0,
+      is_nullable: false, is_identity: false, is_computed: false, collation_name: null,
+      defaultName: `DF_${tableName}_${name}`, defaultDefinition: '((0))' });
+  }
+}
 const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber, ...durationColumns, ...foreignStockColumns];
 for (const column of additionalColumns) {
   if (!schema.columns.some(existing => existing.tableName === column.tableName && existing.name === column.name)) {
@@ -195,6 +210,7 @@ for (const column of additionalColumns) {
     + ' ' + type(column) + (column.collation_name ? ' COLLATE ' + column.collation_name : '') + ' NULL;';
   sql += ' IF COL_LENGTH(' + table + ',' + name + ') IS NULL\n  ' + execute(ddl) + '\n';
 }
+sql+='\n'+intercompanyDDL+'\n';
 sql+=addOptionOfferSchema.offerMailUpgrade;
 sql+=offerErpSchema.installColumns();
 sql+=offerSubmission.sql;

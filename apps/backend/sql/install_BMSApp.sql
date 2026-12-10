@@ -457,6 +457,7 @@ BEGIN TRY
     [tap_Artikelindex] [nvarchar](50) COLLATE Latin1_General_CI_AS NULL,
     [tap_ValutaDatum] [datetime2](7) NULL,
     [tap_is_working_price] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Auf_Position_tap_is_working_price] DEFAULT ((0)),
+    [tap_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Auf_Position_tap_is_intercompany] DEFAULT ((0)),
     [tap_purchase_position_id] [int] NULL,
     [tap_offer_position_id] [int] NULL,
     [tap_option_position_id] [int] NULL,
@@ -469,6 +470,7 @@ BEGIN TRY
  BEGIN
   EXEC(N'CREATE TABLE [BMSApp].[tbl_Temp_Auftrag] (
     [ta_id] [int] IDENTITY(1,1) NOT NULL,
+    [ta_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Auftrag_ta_is_intercompany] DEFAULT ((0)),
     [ta_company_id] [int] NOT NULL,
     [ta_procurement_request_id] [nvarchar](36) COLLATE Latin1_General_CI_AS NULL,
     [ta_procurement_notified_at] [datetime2](7) NULL,
@@ -540,6 +542,7 @@ BEGIN TRY
     [tbp_article_index] [nvarchar](100) COLLATE Latin1_General_CI_AS NULL,
     [tbp_article] [nvarchar](75) COLLATE Latin1_General_CI_AS NOT NULL,
     [tbp_place_at_supplier] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL,
+    [tbp_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Best_Position_tbp_is_intercompany] DEFAULT ((0)),
     [tbp_foreign_stock] [nvarchar](160) COLLATE Latin1_General_CI_AS NULL,
     [tbp_pickup_reference] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL,
     [tbp_availability_note] [nvarchar](255) COLLATE Latin1_General_CI_AS NULL,
@@ -574,6 +577,7 @@ BEGIN TRY
  BEGIN
   EXEC(N'CREATE TABLE [BMSApp].[tbl_Temp_Bestellung] (
     [tb_id] [int] IDENTITY(1,1) NOT NULL,
+    [tb_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Bestellung_tb_is_intercompany] DEFAULT ((0)),
     [tb_company_id] [int] NOT NULL,
     [tb_client_request_id] [uniqueidentifier] NOT NULL,
     [tb_supplier_id] [nvarchar](20) COLLATE Latin1_General_CI_AS NOT NULL,
@@ -1504,6 +1508,43 @@ BEGIN
         WHERE CompletedAt IS NULL;
 END;
 
+ -- BEGIN INTERCOMPANY FLAGS
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auftrag',N'ta_is_intercompany') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auftrag] ADD [ta_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Auftrag_ta_is_intercompany] DEFAULT ((0));');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auf_Position',N'tap_is_intercompany') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Auf_Position] ADD [tap_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Auf_Position_tap_is_intercompany] DEFAULT ((0));');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Bestellung',N'tb_is_intercompany') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Bestellung] ADD [tb_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Bestellung_tb_is_intercompany] DEFAULT ((0));');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_is_intercompany') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_is_intercompany] [bit] NOT NULL CONSTRAINT [DF_tbl_Temp_Best_Position_tbp_is_intercompany] DEFAULT ((0));');
+
+ -- Use the recorded source and the actual links between app positions.
+ EXEC(N'
+  UPDATE p SET tbp_is_intercompany=1
+  FROM BMSApp.tbl_Temp_Best_Position p
+  WHERE p.tbp_foreign_stock IS NOT NULL AND p.tbp_is_intercompany=0;
+
+  UPDATE b SET tb_is_intercompany=1
+  FROM BMSApp.tbl_Temp_Bestellung b
+  WHERE b.tb_is_intercompany=0 AND EXISTS (
+    SELECT 1 FROM BMSApp.tbl_Temp_Best_Position p WHERE p.tbp_tb_id=b.tb_id AND p.tbp_is_intercompany=1
+  );
+
+  UPDATE p SET tap_is_intercompany=1
+  FROM BMSApp.tbl_Temp_Auf_Position p
+  JOIN BMSApp.tbl_Temp_Auftrag a ON a.ta_id=p.tap_ta_id
+  JOIN BMSApp.tbl_Temp_Best_Position q ON q.tbp_order_position_id=p.tap_id
+  JOIN BMSApp.tbl_Temp_Bestellung b ON b.tb_id=q.tbp_tb_id AND b.tb_company_id=a.ta_company_id
+  WHERE p.tap_is_intercompany=0 AND q.tbp_is_intercompany=1
+    AND (q.tbp_id=p.tap_purchase_position_id OR (a.ta_Status=-1 AND p.tap_purchase_position_id IS NULL));
+
+  UPDATE a SET ta_is_intercompany=1
+  FROM BMSApp.tbl_Temp_Auftrag a
+  WHERE a.ta_is_intercompany=0 AND EXISTS (
+    SELECT 1 FROM BMSApp.tbl_Temp_Auf_Position p WHERE p.tap_ta_id=a.ta_id AND p.tap_is_intercompany=1
+  );');
+ -- END INTERCOMPANY FLAGS
+
  -- Fail before adding constraints/indexes to incompatible existing tables.
  IF OBJECT_ID(N'BMSApp.OptionArticleNameRule', N'U') IS NULL
    CREATE TABLE [BMSApp].[OptionArticleNameRule] (
@@ -1838,6 +1879,7 @@ END;
 {"table":"tbl_Temp_Auf_Position","column":"tap_ValutaDatum","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auf_Position","column":"tap_is_working_price","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auftrag","column":"ta_id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
+{"table":"tbl_Temp_Auftrag","column":"ta_is_intercompany","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auftrag","column":"ta_company_id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auftrag","column":"ta_ClientReferenceId","type":"nvarchar","length":32,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Auftrag","column":"ta_client_name","type":"nvarchar","length":510,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
@@ -1891,6 +1933,7 @@ END;
 {"table":"tbl_Temp_Best_Position","column":"tbp_article_index","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_article","type":"nvarchar","length":150,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_place_at_supplier","type":"nvarchar","length":50,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Best_Position","column":"tbp_is_intercompany","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Best_Position","column":"tbp_foreign_stock","type":"nvarchar","length":320,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_pickup_reference","type":"nvarchar","length":50,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_availability_note","type":"nvarchar","length":510,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
@@ -1915,6 +1958,7 @@ END;
 {"table":"tbl_Temp_Best_Position","column":"OptionPositionID","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Best_Position","column":"tbp_option_mfi_acknowledged","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Bestellung","column":"tb_id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
+{"table":"tbl_Temp_Bestellung","column":"tb_is_intercompany","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Bestellung","column":"tb_company_id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Bestellung","column":"tb_client_request_id","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Bestellung","column":"tb_supplier_id","type":"nvarchar","length":40,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
@@ -2334,6 +2378,7 @@ END;
 {"table":"tbl_Temp_Auftrag","column":"ta_client_request_hash","type":"char","length":64,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Auftrag","column":"ta_procurement_notified_at","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_option_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
+{"table":"tbl_Temp_Auf_Position","column":"tap_is_intercompany","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auf_Position","column":"tap_purchase_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auf_Position","column":"tap_offer_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Auf_Position","column":"tap_option_position_id","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
