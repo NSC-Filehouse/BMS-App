@@ -7,6 +7,7 @@ function getItemId(item) {
 
 async function loadWpz(item, vlMandantId) {
   const id = getItemId(item);
+  if (item?.foreignStock) return { ...item, id, wpzId: null, reservationInKg: null, reservationDate: null };
   if (!id || item?.wpzId !== undefined) return { ...item, id };
 
   try {

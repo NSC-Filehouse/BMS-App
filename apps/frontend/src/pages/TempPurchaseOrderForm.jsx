@@ -67,7 +67,7 @@ export default function TempPurchaseOrderForm() {
     <PurchaseOptionArticleNames positions={order.positions} />
     {error && <Alert severity="error">{error}</Alert>}
     {isTempOrderEditableStatus(order.status)
-      ? <PurchaseOrderEditor key={order.id} initialOrder={order} attachmentInputRef={attachmentInputRef} onSave={save} allowFirstPurchase={features.linkedProcurement} linkedOrder={Boolean(order.linkedOrderIds?.length)} onDelete={order.linkedOrderIds?.length ? undefined : remove} onContinue={() => navigateToReturn(navigate, location.state?.shoppingReturnTo || supplierReturnTo(order.supplierId), '/suppliers')} saving={saving} />
+      ? <PurchaseOrderEditor key={order.id} initialOrder={order} fixedPosition={Boolean(order.positions[0]?.foreignStock)} fixedQuantity={Boolean(order.positions[0]?.foreignStock)} attachmentInputRef={attachmentInputRef} onSave={save} allowFirstPurchase={features.linkedProcurement} linkedOrder={Boolean(order.linkedOrderIds?.length)} onDelete={order.linkedOrderIds?.length ? undefined : remove} onContinue={() => navigateToReturn(navigate, location.state?.shoppingReturnTo || supplierReturnTo(order.supplierId), '/suppliers')} saving={saving} />
       : <Alert severity="info">Diese Bestellung ist nicht mehr bearbeitbar.</Alert>}
   </Box>;
 }

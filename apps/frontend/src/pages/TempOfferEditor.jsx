@@ -88,6 +88,7 @@ export default function TempOfferEditor() {
   const copyId = location.state?.copyFrom;
   const initialCustomer = location.state?.customerId;
   const supplierArticle = location.state?.supplierArticle;
+  const cartPositions = location.state?.sourceItems;
   const fromSupplierArticle = !id && !copyId && supplierArticle?.mandant === mandant;
   const returnTo = location.state?.returnTo;
   const [form, setForm] = React.useState(blankOffer);
@@ -135,6 +136,14 @@ export default function TempOfferEditor() {
           ? dates(copyOffer((await apiRequest(`/temp-offers/${copyId}`)).data))
           : blankOffer();
       if (!id && opts.duration) Object.assign(next, opts.duration.initial);
+      if (!id && !copyId && me.features?.foreignStockPurchase && cartPositions?.some(p => p.foreignStock)) {
+        next.positions = cartPositions.map(p => ({
+          ...newOfferPosition(p),
+          quantity: p.amountInKg, price: p.salePrice, costPrice: p.costPrice || '',
+          deliveryDate: p.deliveryDate, valutaDate: p.deliveryDate,
+          foreignStock: p.foreignStock, sourceBeNumber: p.sourceBeNumber,
+        }));
+      }
       if (fromSupplierArticle) {
         next.positions = [{
           ...newOfferPosition({ ...supplierArticle, unit: 'KG' }),

@@ -27,6 +27,7 @@ export function FeatureProvider({ children }) {
         if (!controller.signal.aborted) setState({ mandant, loading: false, userId: me?.identityResolved ? me.userId : null, features: {
           offers: Boolean(me?.identityResolved && me?.features?.offers),
           offerToOrder: Boolean(me?.identityResolved && me?.features?.offerToOrder),
+          foreignStockPurchase: Boolean(me?.identityResolved && me?.features?.foreignStockPurchase),
           linkedProcurement: Boolean(me?.identityResolved && me?.features?.linkedProcurement),
           purchaseOrders: Boolean(me?.identityResolved && me?.features?.purchaseOrders),
           options: Boolean(me?.identityResolved && me?.features?.options),

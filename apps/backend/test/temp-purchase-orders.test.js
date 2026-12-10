@@ -146,9 +146,17 @@ function fixture(options = {}) {
     '../middlewares/pilot-feature.middleware': options.routing ? require('../src/middlewares/pilot-feature.middleware') : { requirePilotFeature: () => () => {} },
     '../options/delivery-data': require('../src/options/delivery-data'),
     '../db/purchase-order-access': require('../src/db/purchase-order-access'),
+    '../db/foreign-stock-purchase': {
+      ...require('../src/db/foreign-stock-purchase'),
+      loadForeignStock: async (_req, source) => ({
+        source: require('../src/db/foreign-stock-purchase').foreignStockReference(source),
+        supplier: { id: '42' }, availableAmount: 25000,
+      }),
+    },
     '../db/customer-contact-ranking': { rememberFirstContact: async (...args) => { options.rememberContact?.(...args); } },
     '../db/access': {
       runSQLQueryAccess: async (_database, sql) => {
+        if (options.noSupplierHistory && sql.includes('tblKun_Lieferanten')) return [];
         if (sql.includes('tblArt_Artikel')) return options.inactiveArticle ? [] : [{ article: 'Stammartikel' }];
         if (sql.includes('[kd_geloescht] = 0') && options.supplierDeleted) return [];
         return [{ ok: 1 }];
@@ -326,6 +334,22 @@ test('verified pilot users can still load purchase options', async () => {
 const body = () => ({ supplierId: '42', clientRequestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', packagingTypeId: 79, deliveryTermId: 1, paymentConditionText: 'Manipuliert', paymentConditionId: 999,
   warehouseId: 'LG0001', addressCustomerId: '42', addressId: 11,
   positions: [{ articleIndex: 'A', article: 'Alter Name', amount: 25000, purchasePrice: 900, requestedDeliveryDate: '2026-11-05', sourceBestellindex: 'ALTE-BE' }] });
+
+test('a foreign VL purchase uses the local account and retains its source without an option', async () => {
+  const f = fixture({ noSupplierHistory: true });
+  const input = body();
+  const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
+  input.positions[0].foreignStock = source;
+  const saved = (await f.request(input)).data;
+  assert.equal(saved.supplierId, '42');
+  assert.deepEqual(JSON.parse(saved.positions[0].foreignStock), source);
+  assert.equal(saved.positions[0].optionId, null);
+  const mismatch = { ...input, supplierId: '99' };
+  await assert.rejects(f.request(mismatch), { status: 422 });
+  const tooMuch = { ...input, clientRequestId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    positions: [{ ...input.positions[0], amount: 25001 }] };
+  await assert.rejects(f.request(tooMuch), { status: 409 });
+});
 
 test('successful supplier contact selection is handed to the ranking helper after saving', async () => {
   const seen = [];

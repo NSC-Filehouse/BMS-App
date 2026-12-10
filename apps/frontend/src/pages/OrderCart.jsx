@@ -24,6 +24,7 @@ import { getMandant } from '../utils/mandant.js';
 import { findForeignMandantName } from '../utils/mandantPrefix.js';
 import {
   getOrderCartItems,
+  getSourceKey,
   getOrderCartSplitRemainder,
   addOrderCartRemainder,
   removeOrderCartItem,
@@ -34,6 +35,8 @@ import {
   updateOrderCartItem,
 } from '../utils/orderCart.js';
 import { getSelectedCustomer } from '../utils/customerSelection.js';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
+import OfferArticlePicker from '../components/OfferArticlePicker.jsx';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
 import WpzCommentField from '../components/WpzCommentField.jsx';
 import SaleMarginHint from '../components/SaleMarginHint.jsx';
@@ -70,11 +73,13 @@ export default function OrderCart() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
+  const { features } = useFeatureAccess();
+  const [articleLineId, setArticleLineId] = React.useState(null);
   const [items, setItems] = React.useState(() => getOrderCartItems());
   const [error, setError] = React.useState('');
   const [fieldErrors, setFieldErrors] = React.useState({});
   const [customerRequiredOpen, setCustomerRequiredOpen] = React.useState(false);
-  const [pendingSourceItems, setPendingSourceItems] = React.useState(null);
+  const [pendingDocument, setPendingDocument] = React.useState(null);
   const [mandants, setMandants] = React.useState([]);
   const [editingArticleId, setEditingArticleId] = React.useState('');
   const [editingArticleValue, setEditingArticleValue] = React.useState('');
@@ -142,14 +147,11 @@ export default function OrderCart() {
 
   const chooseCustomer = React.useCallback(() => {
     setCustomerRequiredOpen(false);
-    if (Array.isArray(pendingSourceItems) && pendingSourceItems.length > 0) {
+    if (pendingDocument) {
       navigate('/customers', {
         replace: true,
         state: {
-          afterSelect: {
-            to: '/temp-orders/new',
-            state: { sourceItems: pendingSourceItems, returnTo: createReturnTo(location) },
-          },
+          afterSelect: pendingDocument,
         },
       });
       return;
@@ -163,7 +165,7 @@ export default function OrderCart() {
         },
       },
     });
-  }, [location.state, navigate, pendingSourceItems]);
+  }, [location.state, navigate, pendingDocument]);
 
   const onQtyChange = (id, value) => {
     setItems(updateOrderCartQuantity(id, value));
@@ -202,6 +204,53 @@ export default function OrderCart() {
     setEditingArticleValue('');
   }, [editingArticleValue, t]);
 
+  const startDocument = async (offer) => {
+    let currentItems;
+    try { currentItems = await refreshAvailability(); } catch { return; }
+    const { messages, nextFieldErrors, sourceMessages } = validate(currentItems);
+    if (messages.length) {
+      setFieldErrors(nextFieldErrors);
+      setError(sourceMessages.length ? sourceMessages.join(' ') : t('validation_fill_required_fields'));
+      return;
+    }
+    setFieldErrors({});
+    setError('');
+    const sourceItems = currentItems.map((x) => {
+      const wpz = normalizeWpzFields(x);
+      return {
+        productId: x.productId || x.id,
+        clientKey: x.lineId,
+        foreignStock: x.foreignStock,
+        sourceBeNumber: x.foreignStock ? null : x.beNumber,
+        optionSupplier: x.optionSupplier,
+        articleIndex: x.articleIndex || null,
+        article: x.article,
+        beNumber: x.foreignStock ? '' : x.beNumber,
+        warehouseId: x.foreignStock ? '' : x.warehouseId,
+        amountInKg: Number(x.quantityKg),
+        salePrice: Number(x.salePrice),
+        costPrice: Number(x.acquisitionPrice),
+        deliveryDate: x.deliveryDate || null,
+        deliveryDateAuto: x.deliveryDateAuto === true,
+        reservationInKg: x.reservationInKg === null || x.reservationInKg === undefined ? null : Number(x.reservationInKg),
+        reservationDate: x.reservationDate || null,
+        originalPackagingType: x.originalPackagingType || '',
+        originalPackagingTypeId: x.originalPackagingTypeId ?? null,
+        wpzId: x.wpzId ?? null,
+        wpzOriginal: x.wpzId ? wpz.wpzOriginal : null,
+        wpzComment: wpz.wpzComment,
+      };
+    });
+    const to = offer ? '/temp-offers/new' : '/temp-orders/new';
+    const state = { sourceItems, returnTo: createReturnTo(location) };
+    if (!getSelectedCustomer()?.id) {
+      setPendingDocument({ to, state });
+      setCustomerRequiredOpen(true);
+      return;
+    }
+    navigate(to, { state });
+  };
+
   const validate = (currentItems = items) => {
     const messages = [];
     const sourceMessages = [];
@@ -218,10 +267,25 @@ export default function OrderCart() {
         sourceMessages.push(message);
       }
       const foreignMandant = findForeignMandantName(x.beNumber, mandants, activeMandant);
-      if (foreignMandant) {
-        messages.push(t('article_from_mandant_readonly', { name: foreignMandant }));
+      if (x.foreignStock && features.foreignStockPurchase) {
+        const message = !x.optionSupplier
+          ? t('foreign_stock_supplier_missing', { name: x.sourceMandantName })
+          : !x.articleIndex ? t('foreign_stock_article_choose') : '';
+        if (message) {
+          messages.push(message);
+          sourceMessages.push(message);
+        }
+      } else if (foreignMandant || x.foreignStock) {
+        const message = t('article_from_mandant_readonly', { name: foreignMandant || x.sourceMandantName });
+        messages.push(message);
+        sourceMessages.push(message);
       }
       const qty = Number(x.quantityKg);
+      if (x.foreignStock && !Number.isSafeInteger(qty)) {
+        messages.push(t('offer_order_whole_kg'));
+        sourceMessages.push(t('offer_order_whole_kg'));
+        pushFieldError(getCartLineId(x), 'quantityKg');
+      }
       if (!Number.isFinite(qty) || qty <= 0) {
         messages.push(t('validation_cart_quantity_positive'));
         pushFieldError(getCartLineId(x), 'quantityKg', 'positive');
@@ -250,7 +314,7 @@ export default function OrderCart() {
 
     const totalsBySource = new Map();
     for (const x of currentItems) {
-      const sourceKey = `${String(x.beNumber || x.productId || x.id || '')}\u001f${String(x.warehouseId || '')}`;
+      const sourceKey = getSourceKey(x);
       const current = totalsBySource.get(sourceKey) || { items: [], total: 0, available: null };
       const quantity = Number(x.quantityKg);
       const hasAvailable = x.availableAmount !== null && x.availableAmount !== undefined && x.availableAmount !== '';
@@ -360,7 +424,17 @@ export default function OrderCart() {
                         </IconButton>
                       </Box>
                     )}
-                    {foreignMandant && (
+                    {row.foreignStock && features.foreignStockPurchase && (
+                      <Box>
+                        <Typography variant="caption" display="block" color="primary.main">
+                          {t('foreign_stock_supplier', { name: row.sourceMandantName })}
+                        </Typography>
+                        {row.optionSupplier && <Button size="small" onClick={() => setArticleLineId(lineId)}>
+                          {t(row.articleIndex ? 'foreign_stock_article_change' : 'foreign_stock_article_choose')}
+                        </Button>}
+                      </Box>
+                    )}
+                    {foreignMandant && !row.foreignStock && (
                       <Typography variant="caption" sx={{ display: 'block', color: '#C56A00', overflowWrap: 'anywhere' }}>
                         {t('article_from_mandant_readonly', { name: foreignMandant })}
                       </Typography>
@@ -474,62 +548,23 @@ export default function OrderCart() {
             <Button variant="outlined" onClick={handleContinueShopping}>
               {t('cart_continue_shopping')}
             </Button>
-            <Button
-              variant="contained"
-              disabled={refreshingAvailability}
-              onClick={async () => {
-                let currentItems;
-                try { currentItems = await refreshAvailability(); } catch { return; }
-                const { messages, nextFieldErrors, sourceMessages } = validate(currentItems);
-                if (messages.length) {
-                  setFieldErrors(nextFieldErrors);
-                  setError(sourceMessages.length ? sourceMessages.join(' ') : t('validation_fill_required_fields'));
-                  return;
-                }
-                setFieldErrors({});
-                setError('');
-                const sourceItems = currentItems.map((x) => {
-                  const wpz = normalizeWpzFields(x);
-                  return {
-                    productId: x.productId || x.id,
-                    clientKey: x.lineId,
-                    articleIndex: x.articleIndex || null,
-                    article: x.article,
-                    beNumber: x.beNumber,
-                    warehouseId: x.warehouseId,
-                    amountInKg: Number(x.quantityKg),
-                    salePrice: Number(x.salePrice),
-                    costPrice: Number(x.acquisitionPrice),
-                    deliveryDate: x.deliveryDate || null,
-                    deliveryDateAuto: x.deliveryDateAuto === true,
-                    reservationInKg: x.reservationInKg === null || x.reservationInKg === undefined ? null : Number(x.reservationInKg),
-                    reservationDate: x.reservationDate || null,
-                    originalPackagingType: x.originalPackagingType || '',
-                    originalPackagingTypeId: x.originalPackagingTypeId ?? null,
-                    wpzId: x.wpzId ?? null,
-                    wpzOriginal: x.wpzId ? wpz.wpzOriginal : null,
-                    wpzComment: wpz.wpzComment,
-                  };
-                });
-                if (!getSelectedCustomer()?.id) {
-                  setPendingSourceItems(sourceItems);
-                  setCustomerRequiredOpen(true);
-                  return;
-                }
-                navigate('/temp-orders/new', {
-                  state: {
-                    sourceItems,
-                    returnTo: createReturnTo(location),
-                  },
-                });
-              }}
-            >
+            {features.foreignStockPurchase && items.some(item => item.foreignStock) && (
+              <Button variant="outlined" disabled={refreshingAvailability} onClick={() => startDocument(true)}>
+                {t('foreign_stock_create_offer')}
+              </Button>
+            )}
+            <Button variant="contained" disabled={refreshingAvailability} onClick={() => startDocument(false)}>
+
               {t('cart_create_order')}
             </Button>
           </Box>
         </Box>
       )}
 
+      {articleLineId && <OfferArticlePicker open single onClose={() => setArticleLineId(null)} onAdd={([article]) => {
+        if (article) setItems(updateOrderCartItem(articleLineId, { articleIndex: article.articleIndex, localArticleSelected: true }));
+        setArticleLineId(null);
+      }} />}
       <CustomerRequiredDialog
         open={customerRequiredOpen}
         onClose={() => setCustomerRequiredOpen(false)}

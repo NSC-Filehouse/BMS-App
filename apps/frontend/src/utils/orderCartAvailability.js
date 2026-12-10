@@ -4,7 +4,12 @@ import { getMandant } from './mandant.js';
 export async function refreshOrderCartAvailability(request) {
   const mandant = getMandant();
   const bySource = new Map();
+  const foreign = new Map();
   for (const item of getOrderCartItems()) {
+    if (item.foreignStock) {
+      foreign.set(JSON.stringify(item.foreignStock), item.foreignStock);
+      continue;
+    }
     if (!item.beNumber || !item.warehouseId) continue;
     const key = `${item.beNumber}\u001f${item.warehouseId}`;
     const position = bySource.get(key) || { beNumber: item.beNumber, warehouseId: item.warehouseId, reservationInKg: 0 };
@@ -22,6 +27,11 @@ export async function refreshOrderCartAvailability(request) {
       throw new Error('Invalid availability response');
     }
     updated.push(...response.data);
+  }
+  for (const source of foreign.values()) {
+    const params = new URLSearchParams({ ...source, group: source.group ? '1' : '0' });
+    const { data } = await request('/products/foreign-stock?' + params);
+    updated.push({ ...data, foreignStock: source });
   }
   // An in-flight refresh must never update a different company's cart.
   if (getMandant() !== mandant) throw new Error('Mandant changed during availability refresh');

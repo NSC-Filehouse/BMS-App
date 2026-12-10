@@ -59,7 +59,9 @@ function createSplitLineId(productId) {
   return `${productId || 'cart-line'}--split--${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function getSourceKey(item) {
+export function getSourceKey(item) {
+  const source = item?.foreignStock;
+  if (source) return JSON.stringify([source.mandantId, source.beNumber, source.warehouseId]);
   const beNumber = String(item?.beNumber || '').trim();
   const warehouseId = String(item?.warehouseId || '').trim();
   if (beNumber || warehouseId) return `${beNumber}\u001f${warehouseId}`;
@@ -129,6 +131,8 @@ function buildCartPayload(item, quantityKg, existing = null) {
       : !incomingDeliveryDate && !existingDeliveryDate;
   return {
     id,
+    foreignStock: item?.foreignStock || existing?.foreignStock || null,
+    sourceMandantName: item?.sourceMandantName || existing?.sourceMandantName || '',
     productId: id,
     lineId: String(item?.lineId || existing?.lineId || id),
     article,
@@ -169,10 +173,15 @@ export function getOrderCartItems() {
 }
 
 export function updateOrderCartAvailability(positions) {
-  const bySource = new Map(positions.map((position) => [getSourceKey(position), position.availableAmount]));
+  const bySource = new Map(positions.map((position) => [getSourceKey(position), position]));
   const next = read().map((item) => {
-    const available = bySource.get(getSourceKey(item));
-    return Number.isFinite(available) ? { ...item, availableAmount: Math.max(available, 0) } : item;
+    const stock = bySource.get(getSourceKey(item));
+    if (!stock) return item;
+    const { availableAmount, articleIndex, supplier, sourceName } = stock;
+    return { ...item, availableAmount: Math.max(availableAmount, 0), ...(item.foreignStock && {
+      articleIndex: item.localArticleSelected ? item.articleIndex : articleIndex,
+      optionSupplier: supplier || null, sourceMandantName: sourceName || item.sourceMandantName,
+    }) };
   });
   write(next);
   return next;

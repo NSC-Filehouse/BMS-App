@@ -227,7 +227,7 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
         {lot.beNumber} · {lot.warehouse || lot.warehouseId} · {Number(lot.available).toLocaleString(lang)} kg
       </MenuItem>)}
     </TextField>}
-    {supplier && availability && <PurchaseOrderEditor key={supplier.id} isNew fixedPosition fixedQuantity={Boolean(offerPosition)} allowFirstPurchase={!base}
+    {supplier && availability && <PurchaseOrderEditor key={supplier.id} isNew fixedPosition fixedQuantity={Boolean(offerPosition || option.foreignStock)} allowFirstPurchase={!base}
       supplierSelection={supplierSelection}
       attachmentInputRef={attachmentInputRef} onContinue={back} onSave={submit} onChange={setOrder} saving={saving} locked={locked}
       onSend={(values) => submit(values, true)} savedForHandoff={Boolean(savedPurchase)}
@@ -241,11 +241,11 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
         ...directPosition?.procurement?.header,
         supplierId: supplier.id, supplierName: supplier.name,
         positions: [{
-          lineId: clientRequestId, optionId: option.optionId, optionPositionId: option.optionPositionId,
+          lineId: clientRequestId, foreignStock: option.foreignStock, optionId: option.optionId, optionPositionId: option.optionPositionId,
           articleIndex: option.articleIndex, article: state.supplierArticleName || availability.sourceArticleName || option.article, masterArticleName: option.article,
           supplierConfirmed: true, articleConfirmed: true, unit: 'kg',
           amount: offerPosition?.amountInKg ?? directPosition?.amountInKg ?? (initialRemainingKg > 0 ? Math.floor(initialRemainingKg) : ''), amountTouched: true,
-          purchasePrice: directPosition && !base ? '' : option.costPrice ?? '', requestedDeliveryDate: directPosition?.deliveryDate || '',
+          purchasePrice: directPosition && !base ? '' : option.costPrice ?? '', requestedDeliveryDate: directPosition?.deliveryDate || offerPosition?.deliveryDate || '',
           originalPackagingType: optionPackagingText({
             packagingDisplay: availability.sourcePackagingDisplay, packagingText: availability.sourcePackaging,
           }, lang),

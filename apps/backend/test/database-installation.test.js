@@ -53,7 +53,7 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,939);
+ assert.equal(manifest.length,941);
  const durationColumns = manifest.filter(c => c.table === 'tbl_Temp_Angebot' && c.column.startsWith('tag_duration_'));
  assert.deepEqual(durationColumns.map(c => [c.column, c.type, c.nullable]), [
   ['tag_duration_workdays', 'tinyint', true], ['tag_duration_until', 'date', true],

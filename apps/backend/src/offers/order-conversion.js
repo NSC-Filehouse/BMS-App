@@ -1,4 +1,5 @@
 const { appTableDisplayName, appTableSql } = require('../db/app-tables');
+const { sameForeignStock, loadForeignStock } = require('../db/foreign-stock-purchase');
 const { runSQLQueryAccess } = require('../db/access');
 const { productAvailabilitySource } = require('../db/product-availability');
 const { buildTempPlanningKey, getTempOrderPlanningEntry, loadTempOrderPlanning } = require('../db/temp-order-planning');
@@ -160,6 +161,7 @@ async function assertOrderConversion(query, req, conversion, customerId, positio
     const source = sources.get(sourceId);
     if (!source || text(source.articleIndex).toLowerCase() !== text(position.articleIndex).toLowerCase()
       || !offerKilogramsPerUnit(source.unit)
+      || !sameForeignStock(source.foreignStock, position.foreignStock)
       || (position.purchaseDraft && source.optionPositionId && Number(source.optionPositionId) !== Number(position.optionPositionId))
       || (position.savedPurchasePositionId && Number(source.optionPositionId || 0) !== Number(position.optionPositionId || 0))) {
       throw createHttpError(409, 'Eine Angebotsposition wurde bereits übernommen oder passt nicht zum gewählten Artikel.', {
@@ -254,7 +256,7 @@ async function prepareOfferOrder(req, offer) {
   const positions = offer.positions.map((position) => {
     const kgPerUnit = offerKilogramsPerUnit(position.unit);
     const amountInKg = kgPerUnit ? Number((Number(position.quantity) * kgPerUnit).toFixed(3)) : null;
-    const matches = kgPerUnit ? stock.filter((row) => text(row.articleIndex) === text(position.articleIndex)) : [];
+    const matches = kgPerUnit && !position.foreignStock ? stock.filter((row) => text(row.articleIndex) === text(position.articleIndex)) : [];
     const candidates = matches.map((row) => {
       const key = buildTempPlanningKey(row.beNumber, row.warehouseId);
       const ownsReservation = position.reserve && text(row.beNumber) === text(position.beNumber)
@@ -279,6 +281,7 @@ async function prepareOfferOrder(req, offer) {
       || (sufficient.length === 1 ? sufficient[0] : null);
     if (selected) allocated.set(selected.key, (allocated.get(selected.key) || 0) + amountInKg);
     return {
+      foreignStock: position.foreignStock,
       offerPositionId: position.id, articleIndex: position.articleIndex, article: position.article,
       optionId: position.optionId, optionPositionId: position.optionPositionId,
       offerQuantity: position.quantity, offerUnit: position.unit, amountInKg,
@@ -301,6 +304,10 @@ async function prepareOfferOrder(req, offer) {
     .map(({ id, articleIndex, sourceSupplierId, sourceBeNumber, beNumber }) =>
       ({ id, articleIndex, sourceSupplierId, beNumber: sourceBeNumber || beNumber })));
   for (const position of positions) {
+    if (position.foreignStock) {
+      position.optionSupplier = (await loadForeignStock(req, position.foreignStock)).supplier;
+      continue;
+    }
     const supplier = suppliers.get(Number(position.offerPositionId));
     if (supplier) position.optionSupplier = supplier;
   }
@@ -319,6 +326,6 @@ async function prepareOfferOrder(req, offer) {
 }
 
 module.exports = {
-  canConvertSentOffer, readOfferForOrder, assertOfferPositionsEditable, orderConversionInput, assertOrderConversion,
+  offerKilogramsPerUnit, canConvertSentOffer, readOfferForOrder, assertOfferPositionsEditable, orderConversionInput, assertOrderConversion,
   linkOfferPosition, markOfferConverted, unlinkOfferPositions, prepareOfferOrder, loadOfferOrderIds, hasOfferOrderSchema,
 };

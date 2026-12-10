@@ -311,7 +311,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   const procurementLine = procurementKey ? positions.find((position) => position.clientKey === procurementKey) : null;
   const nextPurchase = !isEdit && features.linkedProcurement && positions.find((position) => {
     if ((!position.procurementArticle && !position.procurement) || position.savedPurchasePositionId) return false;
-    if (position.procurement) return true;
+    if (position.procurement || position.foreignStock) return true;
     const amount = Number(position.amountInKg);
     const lots = procurementStock[activeMandant + ':' + position.articleIndex];
     return Number.isSafeInteger(amount) && amount > 0 && Array.isArray(lots)
@@ -322,7 +322,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       ? { ...item, purchaseRequestId: createCustomerOperationId() } : item));
     setProcurementKey(position.clientKey);
   };
-  const directArticleKeys = [...new Set(positions.filter((position) => position.procurementArticle).map((position) => position.articleIndex))].join('\u001f');
+  const directArticleKeys = [...new Set(positions.filter((position) => position.procurementArticle && !position.foreignStock).map((position) => position.articleIndex))].join('\u001f');
   React.useEffect(() => {
     if (!features.linkedProcurement || !directArticleKeys) return;
     const controller = new AbortController();
@@ -1095,6 +1095,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           clientKey: createClientPositionKey(x.beNumber || `copy-${idx}`),
           ...(offerSourceId ? {
             offerPositionId: x.offerPositionId,
+            foreignStock: x.foreignStock,
             optionId: x.optionId, optionPositionId: x.optionPositionId,
             offerQuantity: x.offerQuantity,
             offerUnit: x.offerUnit,
@@ -1147,7 +1148,8 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             clientKey: x.clientKey || createClientPositionKey(x.beNumber || `cart-${idx}`),
             productId: x.productId || x.id || null,
             optionId: x.optionId, optionPositionId: x.optionPositionId,
-            procurementArticle: Boolean(x.optionPositionId && !x.savedPurchasePositionId),
+            foreignStock: x.foreignStock,
+            procurementArticle: Boolean((x.optionPositionId || x.foreignStock) && !x.savedPurchasePositionId),
             savedPurchaseId: x.savedPurchaseId,
             savedPurchasePositionId: x.savedPurchasePositionId,
             purchaseRequestId: x.purchaseRequestId,
@@ -1760,7 +1762,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       const onPurchase = pos.procurement || pos.purchasePositionId || pos.savedPurchasePositionId;
       const fromProcurement = !isEdit && features.linkedProcurement && Boolean(pos.procurementArticle);
       const amount = Number(pos.amountInKg);
-      if (fromProcurement && !onPurchase && Number.isSafeInteger(amount) && amount > 0) {
+      if (fromProcurement && !pos.foreignStock && !onPurchase && Number.isSafeInteger(amount) && amount > 0) {
         const lots = procurementStock[activeMandant + ':' + pos.articleIndex];
         if (!lots) {
           messages.push(`${pos.article}: ${t('procurement_option_stock_pending')}`);
@@ -1852,6 +1854,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           ...(offerSourceId && x.offerPositionId ? { offerPositionId: x.offerPositionId } : {}),
           ...(!isEdit && x.procurement ? { procurement: x.procurement } : {}),
           ...(!isEdit && x.savedPurchasePositionId ? {
+            foreignStock: x.foreignStock,
             savedPurchasePositionId: x.savedPurchasePositionId, purchaseRequestId: x.purchaseRequestId,
             savedPurchaseAmount: x.savedPurchaseAmount, savedPurchaseStock: x.savedPurchaseStock,
           } : {}),
@@ -1941,7 +1944,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         },
       }}
       directPosition={procurementLine}
-      stockLots={procurementStock[activeMandant + ':' + procurementLine.articleIndex]}
+      stockLots={procurementLine.foreignStock ? [] : procurementStock[activeMandant + ':' + procurementLine.articleIndex]}
       onBack={() => setProcurementKey(null)}
       onPurchaseSaved={(purchase) => {
         setPositions(previous => previous.map(position => position.clientKey === procurementKey ? {

@@ -86,7 +86,12 @@ if (!schema.checks.some(c => c.tableName === durationTable && c.name === 'CK_Tem
   schema.checks.push({ tableName: durationTable, name: 'CK_Temp_Angebot_duration',
     definition: '([tag_duration_workdays] IS NULL OR ([tag_duration_workdays] IN (1,3,5,10,14,30) AND [tag_duration_until] IS NULL))' });
 }
-const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber, ...durationColumns];
+const foreignStockColumns = [
+  ['tbl_Temp_Ang_Position', 'tagp_foreign_stock'],
+  ['tbl_Temp_Best_Position', 'tbp_foreign_stock'],
+].map(([tableName, name]) => ({ tableName, name, typeName: 'nvarchar', max_length: 320,
+  precision: 0, scale: 0, is_nullable: true, is_identity: false, is_computed: false, collation_name: 'Latin1_General_CI_AS' }));
+const additionalColumns = [...optionDeliveryColumns, procurementNotification, ...orderRequestColumns, ...purchaseOrderColumns, bmsOfferNumber, ...durationColumns, ...foreignStockColumns];
 for (const column of additionalColumns) {
   if (!schema.columns.some(existing => existing.tableName === column.tableName && existing.name === column.name)) {
     schema.columns.push(column);

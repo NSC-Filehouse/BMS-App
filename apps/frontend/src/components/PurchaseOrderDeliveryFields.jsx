@@ -28,6 +28,8 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
   const [canDeliverToCustomer, setCanDeliverToCustomer] = React.useState(false);
   const [locationDialogOpen, setLocationDialogOpen] = React.useState(false);
   const { supplierId, deliveryTermId, warehouseId } = order;
+  const foreignStock = order.positions?.[0]?.foreignStock;
+  const source = foreignStock && (typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock));
   const deliveryCustomerId = !pickup && customerMode ? customer?.id || '' : '';
   const manual = pickup && isManualPurchaseLocation(order);
   const sourceLocation = order.optionLoadingLocationText || '';
@@ -57,6 +59,7 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
     if (!supplierId || !deliveryTermId || !warehouses.length || (!pickup && customerMode && !deliveryCustomerId)) return;
     const controller = new AbortController();
     const query = new URLSearchParams({ supplierId, deliveryTermId, combined: '1' });
+    if (source) query.set('foreignStock', source);
     if (pickup && warehouseId) query.set('selectedWarehouseId', warehouseId);
     if (deliveryCustomerId) query.set('addressCustomerId', deliveryCustomerId);
     setLoading(true);
@@ -90,7 +93,7 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [supplierId, deliveryTermId, pickup, warehouseId, deliveryCustomerId, customerMode, warehouses, update]);
+  }, [supplierId, deliveryTermId, pickup, warehouseId, deliveryCustomerId, customerMode, source, warehouses, update]);
 
   const selectedKey = order.addressId ? choiceKey(order) : '';
   const selected = choices.find(item => choiceKey(item) === selectedKey);

@@ -286,7 +286,7 @@ export default function OfferPositionEditor({
       </AccordionSummary>
       <AccordionDetails sx={{ display: 'grid', gap: 1.1, minWidth: 0 }}>
         <OfferPositionFields position={p} onChange={onChange} fieldErrors={fieldErrors} />
-        <FormControlLabel
+        {!p.foreignStock && <FormControlLabel
           sx={{ m: 0 }}
           control={
             <Checkbox
@@ -305,7 +305,7 @@ export default function OfferPositionEditor({
               ? 'Reserve quantity for this offer'
               : 'Menge für dieses Angebot reservieren'
           }
-        />
+        />}
         {p.reserve && (
           <>
             {error && <Alert severity="error">{error}</Alert>}

@@ -23,7 +23,7 @@ import { BackAwareAccordion as Accordion } from './DisclosureBack.jsx';
 import ExpandCollapseIndicator from './ExpandCollapseIndicator.jsx';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
-export default function OfferArticlePicker({ open, onClose, onAdd }) {
+export default function OfferArticlePicker({ open, onClose, onAdd, single = false }) {
   const { lang } = useI18n();
   const en = lang === 'en';
   const [search, setSearch] = React.useState('');
@@ -71,7 +71,7 @@ export default function OfferArticlePicker({ open, onClose, onAdd }) {
   }, [open, q, page]);
   const toggle = (a) =>
     setSelected((prev) => {
-      const next = { ...prev };
+      const next = single && !prev[a.articleIndex] ? {} : { ...prev };
       if (next[a.articleIndex]) delete next[a.articleIndex];
       else next[a.articleIndex] = a;
       return next;

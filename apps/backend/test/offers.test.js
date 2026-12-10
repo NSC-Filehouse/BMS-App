@@ -537,7 +537,12 @@ async function fixture(t) {
     }
     throw new Error(`Unexpected SQL: ${sql}`);
   };
+  const foreignStock = {
+    ...require('../src/db/foreign-stock-purchase'),
+    loadForeignStock: async (_req, source) => ({ source, supplier: { id: 'DK1111' }, availableAmount: 25000 }),
+  };
   const conversion = loadWithMocks(path.resolve(__dirname, '../src/offers/order-conversion.js'), {
+    '../db/foreign-stock-purchase': foreignStock,
     '../db/access': { runSQLQueryAccess: async (_database, sql, params) =>
       sql.includes('FROM OPENJSON(?)') ? (state.resolveSuppliers?.(JSON.parse(params[0])) || []) : state.stock },
     '../db/temp-order-planning': {
@@ -651,6 +656,7 @@ async function fixture(t) {
         }),
       },
       '../offers/order-conversion': conversion,
+      '../db/foreign-stock-purchase': foreignStock,
       '../db/delivery-addresses': {
         loadCustomerDeliveryAddresses: async () => [{ id: 357, text: 'Werkstraße 2' }],
       },
@@ -802,6 +808,26 @@ test('manual release enqueues a verified recipient and the detail serves only th
   assert.equal(conversion.json.code, 'OFFER_ORDER_NOT_INTERESTED');
   assert.deepEqual((await call(`${url}/pdf`)).pdf, pdf);
 });
+test('a foreign VL offer preserves its source and requires purchase even when TES has the article', async (t) => {
+  const { call, state } = await fixture(t);
+  const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
+  const payload = input();
+  payload.positions[0].foreignStock = source;
+  const created = await call('/temp-offers', 'POST', payload);
+  assert.equal(created.status, 201);
+  const offer = created.json.data;
+  assert.deepEqual(JSON.parse(offer.positions[0].foreignStock), source);
+  assert.equal(offer.positions[0].beNumber, null);
+  state.schemaReady = true;
+  state.headers[0].tag_status = 2;
+  state.stock = [{ articleIndex: 'A', beNumber: '0-02-26-001-01', warehouseId: 'A1', amount: 25000 }];
+  const draft = await call(`/temp-offers/${offer.id}/order-draft`);
+  assert.equal(draft.status, 200);
+  assert.equal(draft.json.data.positions[0].requiresPurchase, true);
+  assert.deepEqual(draft.json.data.positions[0].candidates, []);
+  assert.equal(draft.json.data.positions[0].optionSupplier.id, 'DK1111');
+});
+
 test('authorized purchasers can open a scoped order draft, which retains prices and leaves insufficient stock unresolved', async (t) => {
   const { state, call } = await fixture(t);
   const body = input();

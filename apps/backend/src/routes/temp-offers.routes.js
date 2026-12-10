@@ -44,7 +44,8 @@ const { synchronizeReservations } = require('../offers/reservations');
 const { pilotFeaturesForIdentity, canReadProcurement } = require('../pilot-features');
 const { procurementSchemaReady, loadOrderProcurement } = require('../db/linked-procurement');
 const { includeOrderConfirmation } = require('../offers/confirmed-orders');
-const { canConvertSentOffer, readOfferForOrder, prepareOfferOrder, assertOfferPositionsEditable, loadOfferOrderIds, hasOfferOrderSchema } = require('../offers/order-conversion');
+const { foreignStockReference, loadForeignStock, assertForeignStockQuantity } = require('../db/foreign-stock-purchase');
+const { offerKilogramsPerUnit, canConvertSentOffer, readOfferForOrder, prepareOfferOrder, assertOfferPositionsEditable, loadOfferOrderIds, hasOfferOrderSchema } = require('../offers/order-conversion');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
@@ -577,6 +578,21 @@ async function save(req) {
       );
     header.deliveryAddress = address.text;
   } else header.deliveryAddress = '';
+  const foreignStocks = new Map();
+  for (const position of positions.filter(p => p.foreignStock)) {
+    if (position.reserve || position.optionPositionId) throw createHttpError(400, 'Für fremde VL-Ware bitte ein Angebot ohne Reservierung erstellen.');
+    const source = foreignStockReference(position.foreignStock);
+    const key = JSON.stringify(source);
+    if (!foreignStocks.has(key)) foreignStocks.set(key, { stock: await loadForeignStock(req, source), amount: 0 });
+    const { stock, amount } = foreignStocks.get(key);
+    const kg = offerKilogramsPerUnit(position.unit);
+    const requested = amount + Number(position.quantity) * kg;
+    assertForeignStockQuantity(stock, kg ? requested : 0);
+    foreignStocks.set(key, { stock, amount: requested });
+    position.foreignStock = key;
+    position.sourceBeNumber = null;
+    position.sourceSupplierId = null;
+  }
   const indexes = [...new Set(positions.map((p) => p.articleIndex))];
   const masters = await runSQLQueryAccess(
     req.database,

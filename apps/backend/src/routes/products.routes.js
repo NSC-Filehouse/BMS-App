@@ -45,6 +45,7 @@ function asText(value) {
 }
 
 const { resolveVlDatabase } = require('../vl-source');
+const { loadForeignStock, defaultForeignArticle } = require('../db/foreign-stock-purchase');
 
 function buildVlMeta(req, database) {
   return {
@@ -561,6 +562,12 @@ async function loadProductDetail(req, viewDatabase, { includeStockOfferCost = fa
 }
 
 require('./product-offers.routes')(router, loadProductDetail);
+
+router.get('/products/foreign-stock', requireMandant, asyncHandler(async (req, res) => {
+  const stock = await loadForeignStock(req, { ...req.query, group: req.query.group === '1' }, { requireSupplier: false });
+  const article = await defaultForeignArticle(req.database, stock);
+  sendEnvelope(res, { data: { ...stock, articleIndex: article?.articleIndex || '', masterName: article?.article || '' } });
+}));
 
 router.get('/products/:id', requireMandant, asyncHandler(async (req, res) => {
   const viewDatabase = await resolveVlDatabase(req, req.query?.vlMandantId);

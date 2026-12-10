@@ -49,6 +49,7 @@ const { canReadProcurement } = require('../pilot-features');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const PROCUREMENT_PURCHASE_POSITIONS = appTableSql('tempPurchaseOrderPosition');
 const PROCUREMENT_PURCHASES = appTableSql('tempPurchaseOrder');
+const { sameForeignStock, foreignStockReference } = require('../db/foreign-stock-purchase');
 const { orderConversionInput, assertOrderConversion, linkOfferPosition, markOfferConverted, unlinkOfferPositions, prepareOfferOrder } = require('../offers/order-conversion');
 const { loadCustomerDeliveryAddresses } = require('../db/delivery-addresses');
 const { isFcaIncoterm } = require('../incoterm');
@@ -1800,7 +1801,7 @@ async function lockSavedPurchase(query, position, companyId, user) {
   const [purchase] = (await query(`
     SELECT pp.tbp_id AS id, pp.tbp_order_position_id AS linkedOrderPositionId,
       pp.tbp_article_index AS articleIndex, pp.tbp_amount AS amount, pp.tbp_unit AS unit, pp.tbp_purchase_price AS purchasePrice,
-      pp.OptionPositionID AS optionPositionId, b.tb_packaging_type AS packagingType, b.tb_packaging_type_id AS packagingTypeId,
+      pp.tbp_foreign_stock AS foreignStock,pp.OptionPositionID AS optionPositionId, b.tb_packaging_type AS packagingType, b.tb_packaging_type_id AS packagingTypeId,
       COALESCE(b.tb_currency,pp.tbp_currency,N'EUR') AS currency, reserved.ta_id AS reservedOrderId
     FROM ${PROCUREMENT_PURCHASES} b WITH (UPDLOCK,HOLDLOCK)
     JOIN ${PROCUREMENT_PURCHASE_POSITIONS} pp WITH (UPDLOCK,HOLDLOCK) ON pp.tbp_tb_id=b.tb_id
@@ -1813,6 +1814,7 @@ async function lockSavedPurchase(query, position, companyId, user) {
   `, [position.savedPurchasePositionId, companyId, user, position.purchaseRequestId])).rows;
   if (!purchase || (purchase.linkedOrderPositionId != null && !purchase.reservedOrderId)
     || (!purchase.reservedOrderId && !position.offerPositionId && !purchase.optionPositionId)
+    || !sameForeignStock(purchase.foreignStock, position.foreignStock)
     || asText(purchase.articleIndex).toLowerCase() !== position.articleIndex.toLowerCase()
     || asText(purchase.unit).toLowerCase() !== 'kg' || Number(purchase.amount) !== position.amountInKg
     || asInt(purchase.purchasePrice, 0) <= 0) {
@@ -2034,6 +2036,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
       normalizedPositions.push({
         offerPositionId: conversion ? Number(raw.offerPositionId) || null : null,
         purchaseRequestId: asText(raw.purchaseRequestId || procurementRequestId).toLowerCase(),
+        foreignStock: foreignStockReference(raw.foreignStock),
         savedPurchasePositionId, beNumber: '', warehouseId: '', articleIndex,
         deliveryDate: deliveryDate.toISOString(), valutaDate: valutaDateState.storedDate,
         amountInKg, salePricePerKg, costPricePerKg, reservationInKg: null, reservationDate: null,

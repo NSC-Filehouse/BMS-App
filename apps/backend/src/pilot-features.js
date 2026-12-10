@@ -19,6 +19,12 @@ function hasDocumentAccess(identity, mandant) {
     && config.featureFlags.documentMandants.includes(mandant.shortName);
 }
 
+function canBuyForeignStock(identity, mandant) {
+  return mandant?.firmaId != null && Number(mandant.firmaId) === 0
+    && String(mandant.shortName || '').toUpperCase() === 'TES' && !mandant.readOnly
+    && PILOT_USERS.some(account => matchesActiveIdentity(identity, account));
+}
+
 function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const matches = account => matchesActiveIdentity(identity, account);
   const enabled = hasExecutiveAccess(identity) || PILOT_USERS.some(matches);
@@ -28,6 +34,7 @@ function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const orderPurchasingEnabled = PILOT_USERS.some(matches) || matches(KMU);
   const documentAccess = hasDocumentAccess(identity, mandant) && (readOnly || !mandant.readOnly);
   return {
+    ...(canBuyForeignStock(identity, mandant) && { foreignStockPurchase: true }),
     offers: visibleFeatures || orderPurchasingEnabled || (documentAccess && (readOnly || Boolean(identity.shortCode))),
     offerToOrder: orderPurchasingEnabled,
     linkedProcurement: orderPurchasingEnabled,
@@ -49,4 +56,4 @@ function optionSourceMandant(identity, mandant) {
   return pilotFeaturesForIdentity(identity, { readOnly: false }).options ? null : Number(mandant.firmaId);
 }
 
-module.exports = { pilotFeaturesForIdentity, canReadProcurement, hasDocumentAccess, optionSourceMandant };
+module.exports = { pilotFeaturesForIdentity, canReadProcurement, canBuyForeignStock, hasDocumentAccess, optionSourceMandant };

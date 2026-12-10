@@ -12,6 +12,7 @@ const { appTableSql } = require('../db/app-tables');
 const { attachmentUploadMiddleware, parsePurchaseBody, normalizeAttachmentInput, buildContentDisposition,
   loadPurchaseOrderAttachments, withPurchaseOrderAttachments, savePurchaseOrderAttachments, syncPurchaseOptionPdf } = require('../db/purchase-order-attachments');
 const { purchaseOrderOwnerFilter } = require('../db/purchase-order-access');
+const { sameForeignStock, loadForeignStock, assertForeignStockQuantity } = require('../db/foreign-stock-purchase');
 const { rememberFirstContact } = require('../db/customer-contact-ranking');
 const { getCustomerAccessScope, loadVisibleCustomer } = require('../db/customer-access');
 const { loadPurchaseOptions, loadSupplierTerms, loadPurchaseWarehouses, loadPurchasePaymentText, loadLatestPurchase, loadPurchaseLocations, findPackaging, packagingKey, enrichPurchaseArticleNames } = require('../db/purchase-order-values');
@@ -135,6 +136,7 @@ function mapOrder(row, positions = []) {
       originalPackagingType: asText(position.originalPackagingType),
       originalPackagingTypeId: asNumber(position.originalPackagingTypeId),
       packagingTypeChanged: Boolean(position.packagingTypeChanged),
+      foreignStock: position.foreignStock || null,
       optionId: asNumber(position.optionId),
       optionPositionId: asNumber(position.optionPositionId),
       supplierConfirmed: position.optionId != null,
@@ -210,7 +212,7 @@ async function loadPositions(orderId, query = null) {
       [tbp_original_packaging_type] AS originalPackagingType,
       [tbp_original_packaging_type_id] AS originalPackagingTypeId,
       [tbp_packaging_type_changed] AS packagingTypeChanged,
-      [OptionID] AS optionId,[OptionPositionID] AS optionPositionId,
+      [tbp_foreign_stock] AS foreignStock,[OptionID] AS optionId,[OptionPositionID] AS optionPositionId,
       [tbp_option_mfi_acknowledged] AS acknowledgeUnverifiedMfi, ${delivery.loadingLocation} AS optionLoadingLocationText
     FROM ${TEMP_PURCHASE_POSITION_TABLE} p
     LEFT JOIN ${appTableSql('options')} o ON o.op_id=p.OptionID
@@ -294,9 +296,15 @@ async function validateWorkingDates(positions, address) {
   }
 }
 
-async function assertSupplier(database, supplierId, accessScope) {
+async function assertSupplier(req, supplierId, accessScope, foreignStock) {
+  const { database } = req;
   const customer = await loadVisibleCustomer(database, supplierId, accessScope);
   if (!customer) throw createHttpError(404, `Lieferant nicht gefunden: ${supplierId}`, { code: 'SUPPLIER_NOT_FOUND' });
+  if (foreignStock) {
+    const source = await loadForeignStock(req, foreignStock);
+    assertForeignStockSupplier(source, supplierId);
+    return customer;
+  }
   const rows = await runSQLQueryAccess(database, `
     SELECT TOP 1 1 AS ok
     FROM [dbo].[tblKunden] k
@@ -308,6 +316,12 @@ async function assertSupplier(database, supplierId, accessScope) {
   if (!rows?.length && !accounts.length)
     throw createHttpError(400, 'Der ausgewählte Kunde ist kein verfügbarer Lieferant.', { code: 'CUSTOMER_NOT_SUPPLIER' });
   return customer;
+}
+
+function assertForeignStockSupplier(source, supplierId) {
+  if (asText(source.supplier.id).toUpperCase() !== supplierId.toUpperCase()) {
+    throw createHttpError(422, 'Der Lieferant passt nicht zur gewählten VL-Quelle.', { code: 'FOREIGN_STOCK_SUPPLIER_MISMATCH' });
+  }
 }
 
 function purchaseText(value, maxLength, field) {
@@ -415,6 +429,7 @@ function normalizePositions(rawPositions) {
       reservedFor: null,
       comment: null,
       copyOfPositionId: asNumber(item?.copyOfPositionId),
+      foreignStock: item?.foreignStock || null,
       optionId: item?.optionId == null ? null : Number(item.optionId),
       optionPositionId: item?.optionPositionId == null ? null : Number(item.optionPositionId),
       supplierConfirmed: item?.supplierConfirmed === true,
@@ -474,7 +489,7 @@ async function deletePurchaseForUser(id, companyId, userShortCode, isFullAccess)
 router.get('/purchase-order-loading-locations', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplierId = asText(req.query?.supplierId);
-  await assertSupplier(req.database, supplierId, accessScope);
+  await assertSupplier(req, supplierId, accessScope, req.query?.foreignStock);
   const ids = Array.isArray(req.query?.articleIndex) ? req.query.articleIndex : [req.query?.articleIndex].filter(Boolean);
   const context = await loadPurchaseLoadingContext(req.database, supplierId, ids);
   sendEnvelope(res, { data: context.addresses, meta: { count: context.addresses.length, source: context.source } });
@@ -483,7 +498,7 @@ router.get('/purchase-order-loading-locations', requireMandant, requirePurchaseO
 router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const supplierId = asText(req.query?.supplierId);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
-  const supplier = await assertSupplier(req.database, supplierId, scope);
+  const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
   const [options, defaults, warehouses] = await Promise.all([
     loadPurchaseOptions(req.database, lang), loadSupplierTerms(req.database, supplierId, lang), loadPurchaseWarehouses(req.database, supplierId),
@@ -501,7 +516,7 @@ router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asy
 router.get('/purchase-order-addresses', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplierId = asText(req.query?.supplierId);
-  await assertSupplier(req.database, supplierId, scope);
+  await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const { incoterms } = await loadPurchaseOptions(req.database, req.header('x-lang') === 'en' ? 'en' : 'de');
   const incoterm = incoterms.find(item => item.id === Number(req.query?.deliveryTermId));
   if (!incoterm) throw createHttpError(400, 'Bitte eine gültige Lieferbedingung auswählen.', { code: 'PURCHASE_HEADER_INVALID' });
@@ -549,7 +564,7 @@ router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defa
   const supplierId = asText(req.params.supplierId);
   const articleIndex = asText(req.params.articleIndex);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
-  const supplier = await assertSupplier(req.database, supplierId, scope);
+  const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const source = await loadLatestPurchase(req.database, supplierId, articleIndex);
   if (!source) throw createHttpError(404, 'Für diesen Artikel gibt es keinen Einkauf bei diesem Lieferanten.', { code: 'PURCHASE_ARTICLE_NOT_FOUND' });
   sendEnvelope(res, { data: {
@@ -572,7 +587,18 @@ async function preparePurchase(req, supplierId, rawPositions, existing = null, s
   const latestByArticle = new Map();
   for (const position of positions) {
     if (!position.articleIndex) throw createHttpError(400, 'Artikelindex fehlt.', { code: 'PURCHASE_POSITION_INVALID' });
-    const stored = storedPositions.find((p) => p.id === (position.id || position.copyOfPositionId) && p.articleIndex === position.articleIndex);
+    const previousPosition = storedPositions.find(p => p.id === (position.id || position.copyOfPositionId));
+    const stored = previousPosition?.articleIndex === position.articleIndex ? previousPosition : null;
+    if (position.foreignStock || previousPosition?.foreignStock) {
+      if ((previousPosition && (!stored || !sameForeignStock(position.foreignStock, previousPosition.foreignStock)))
+        || positions.length !== 1 || position.optionId != null || position.optionPositionId != null) {
+        throw createHttpError(422, 'Die VL-Quelle der Bestellung darf nicht geändert oder mit Optionen kombiniert werden.');
+      }
+      const source = await loadForeignStock(req, position.foreignStock);
+      assertForeignStockSupplier(source, supplierId);
+      if (!stored || position.amount !== stored.amount) assertForeignStockQuantity(source, position.amount);
+      position.foreignStock = JSON.stringify(source.source);
+    }
     if (stored?.optionId != null && (position.optionId!==stored.optionId || position.optionPositionId!==stored.optionPositionId))
       throw createHttpError(422,'Die Optionsherkunft einer gespeicherten Position kann nicht geändert werden.',{code:'OPTION_REFERENCE_CHANGED'});
     if (position.optionId != null || position.optionPositionId != null) {
@@ -645,11 +671,11 @@ async function insertPurchasePositions(query, id, positions, currency, user, now
       [tbp_tb_id],[tbp_line_no],[tbp_article_index],[tbp_article],[tbp_amount],[tbp_unit],[tbp_purchase_price],[tbp_currency],
       [tbp_requested_delivery_date],[tbp_reserved_for],[tbp_comment],[tbp_original_packaging_type],[tbp_original_packaging_type_id],[tbp_packaging_type_changed],
       [tbp_created_by],[tbp_create_date],[tbp_last_modified_by],[tbp_last_modified_date],
-      [OptionID],[OptionPositionID],[tbp_option_mfi_acknowledged],[tbp_place_at_supplier],[tbp_pickup_reference],[tbp_availability_note])
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [OptionID],[OptionPositionID],[tbp_option_mfi_acknowledged],[tbp_place_at_supplier],[tbp_pickup_reference],[tbp_availability_note],[tbp_foreign_stock])
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id, i + 1, p.articleIndex, p.article, p.amount, p.unit, p.purchasePrice, currency, p.requestedDeliveryDate, p.reservedFor, p.comment,
       p.originalPackagingType, p.originalPackagingTypeId, p.packagingTypeChanged ? 1 : 0, createdBy, createdAt, user, now,
-      p.optionId,p.optionPositionId,p.acknowledgeUnverifiedMfi ? 1 : 0,p.placeAtSupplier,p.pickupReference,p.availabilityNote]);
+      p.optionId,p.optionPositionId,p.acknowledgeUnverifiedMfi ? 1 : 0,p.placeAtSupplier,p.pickupReference,p.availabilityNote,p.foreignStock]);
   }
 }
 
@@ -745,7 +771,7 @@ router.get('/temp-purchase-orders/:id/attachments/:attachmentId', requireMandant
 async function preparePurchaseDraft(req) {
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
   const supplierId = asText(req.body?.supplierId);
-  const supplier = await assertSupplier(req.database, supplierId, scope);
+  const supplier = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
   const companyId = Number(req.database?.firmaId || 0);
   const user = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
   const clientRequestId = isUuid(req.body?.clientRequestId) ? asText(req.body.clientRequestId) : crypto.randomUUID();
@@ -800,7 +826,7 @@ router.post('/temp-purchase-orders', requireMandant, requirePurchaseOrders, atta
   }
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
   const supplierId = asText(req.body?.supplierId);
-  const supplier = await assertSupplier(req.database, supplierId, scope);
+  const supplier = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
   const companyId = Number(req.database?.firmaId || 0);
   const user = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
   const clientRequestId = isUuid(req.body?.clientRequestId) ? asText(req.body.clientRequestId) : crypto.randomUUID();
@@ -846,8 +872,8 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
     sendEnvelope(res, { data: deleted, meta: { mandant: req.mandant } });
     return;
   }
-  await assertSupplier(req.database, existing.supplierId, scope);
   const storedPositions = await loadPositions(id);
+  await assertSupplier(req, existing.supplierId, scope, storedPositions[0]?.foreignStock);
   const { positions, loading, packaging, incoterm, payment, currency, reference, contact } =
     await preparePurchase(req, existing.supplierId, req.body?.positions, existing, storedPositions);
   const attachmentInput = normalizeAttachmentInput(req);

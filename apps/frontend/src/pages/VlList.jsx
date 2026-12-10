@@ -35,6 +35,7 @@ import {
   ORDER_CART_CHANGED,
   removeOrderCartProduct,
 } from '../utils/orderCart.js';
+import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { addProductsToOrderCart } from '../utils/orderCartProducts.js';
 import { getSelectedCustomer } from '../utils/customerSelection.js';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
@@ -143,6 +144,7 @@ function SwipeableProductRow({
   onEmployeeClick,
   inCart,
   readOnly,
+  buyOnly,
   foreign,
   showSource,
   lang,
@@ -295,7 +297,7 @@ function SwipeableProductRow({
           >
             {selected ? t('vl_deselect') : t('vl_select')}
           </Button>
-          <Button
+          {!buyOnly && <Button
             size="small"
             sx={{ color: '#fff', minWidth: 0, px: 0.55, fontSize: '0.7rem' }}
             onClick={(event) => {
@@ -304,7 +306,7 @@ function SwipeableProductRow({
             }}
           >
             {t('product_reserve_swipe')}
-          </Button>
+          </Button>}
         </Box>
       )}
 
@@ -399,7 +401,7 @@ function SwipeableProductRow({
           </IconButton>
         )}
 
-        {(isFinePointer || !swipeEnabled) && !readOnly && (
+        {(isFinePointer || !swipeEnabled) && !readOnly && !buyOnly && (
           <IconButton
             className="vl-row-action"
             size="small"
@@ -437,7 +439,7 @@ function SwipeableProductRow({
 }
 
 function StockPositionListCard({
-  item, selected, inCart, readOnly, showSource, onOpen, onSelect, onReserve, onCart, onEmployeeClick, t, lang,
+  item, selected, inCart, readOnly, buyOnly, showSource, onOpen, onSelect, onReserve, onCart, onEmployeeClick, t, lang,
 }) {
   const available = getAvailableAmount(item);
   const unit = item.unit || 'kg';
@@ -476,9 +478,9 @@ function StockPositionListCard({
       {match && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{match}</Typography>}
     </>}
     actions={!readOnly && <Box sx={{ display: 'flex', flexShrink: 0, ml: 0.5 }}>
-      <IconButton size="small" color="warning" aria-label={t('product_reserve_submit')} title={t('product_reserve_submit')} onClick={onReserve}>
+      {!buyOnly && <IconButton size="small" color="warning" aria-label={t('product_reserve_submit')} title={t('product_reserve_submit')} onClick={onReserve}>
         <EventAvailableIcon fontSize="small" />
-      </IconButton>
+      </IconButton>}
       <IconButton size="small" color={inCart ? 'error' : 'primary'} disabled={!inCart && available <= 0}
         aria-label={t(inCart ? 'vl_cart_remove' : 'cart_add')} title={t(inCart ? 'vl_cart_remove' : 'cart_add')} onClick={onCart}>
         {inCart ? <ShoppingCartIcon fontSize="small" /> : <AddShoppingCartIcon fontSize="small" />}
@@ -554,6 +556,7 @@ export default function VlList({ redesigned = false }) {
     const timer = window.setTimeout(() => setDebouncedSearch(normalizedSearch), 300);
     return () => window.clearTimeout(timer);
   }, [normalizedSearch, debouncedSearch]);
+  const { features } = useFeatureAccess();
   const activeVlMandantId = vlMandants.find((mandant) => mandant.name.toLowerCase() === activeMandantName)?.id;
   const isGroupVl = vlMandantId === FRUPACK_GROUP_SCOPE;
   const isForeignVl = Boolean(
@@ -563,6 +566,18 @@ export default function VlList({ redesigned = false }) {
   );
   const isItemReadOnly = React.useCallback((item) => isVlPositionReadOnly(item, activeVlMandantId, isForeignVl),
     [activeVlMandantId, isForeignVl]);
+  const purchaseSource = React.useCallback((item) => {
+    const mandantId = Number(item.sourceMandantId);
+    const warehouseId = item.storageId || item.warehouseId;
+    if (!features.foreignStockPurchase || item.kind === 'option' || !isItemReadOnly(item)
+      || !(mandantId > 0) || !item.beNumber || !warehouseId || !/^kg$/i.test(item.unit)) return null;
+    return { mandantId, beNumber: item.beNumber, warehouseId, group: isGroupVl };
+  }, [features.foreignStockPurchase, isGroupVl, isItemReadOnly]);
+  const cannotSelect = React.useCallback(item => isItemReadOnly(item) && !purchaseSource(item), [isItemReadOnly, purchaseSource]);
+  const cartId = React.useCallback(item => {
+    const source = purchaseSource(item);
+    return source ? `foreign:${source.mandantId}:${getItemId(item)}:${source.warehouseId}` : getItemId(item);
+  }, [purchaseSource]);
   const cartIds = React.useMemo(
     () => new Set(cartItems.map((item) => getItemId(item))),
     [cartItems],
@@ -580,8 +595,8 @@ export default function VlList({ redesigned = false }) {
 
   React.useEffect(() => {
     if (!vlMandantsLoaded) return;
-    setSelectedItems((items) => items.filter((item) => !isItemReadOnly(item)));
-  }, [isItemReadOnly, vlMandantsLoaded]);
+    setSelectedItems((items) => items.filter((item) => !cannotSelect(item)));
+  }, [cannotSelect, vlMandantsLoaded]);
 
   React.useEffect(() => {
     let alive = true;
@@ -739,7 +754,7 @@ export default function VlList({ redesigned = false }) {
   }, [loadNextPage]);
 
   const toggleSelection = React.useCallback((item) => {
-    if (isItemReadOnly(item)) return;
+    if (cannotSelect(item)) return;
     const itemId = getVlPositionKey(item);
     if (!itemId) return;
     setSelectedItems((previous) => {
@@ -751,12 +766,12 @@ export default function VlList({ redesigned = false }) {
       return [...previous, { ...item, groupKey: group.key, groupName: group.name }];
     });
     setBatchCartSuccess('');
-  }, [isItemReadOnly, lang]);
+  }, [cannotSelect, lang]);
 
   const addItemsToCart = React.useCallback(async (items) => {
-    if (isForeignVl || cartAddingRef.current) return;
+    if (cartAddingRef.current) return;
     const sourceItems = (Array.isArray(items) ? items : [])
-      .filter((item) => !isItemReadOnly(item) && !cartIds.has(getItemId(item)) && getAvailableAmount(item) > 0);
+      .filter((item) => !cannotSelect(item) && !cartIds.has(cartId(item)) && getAvailableAmount(item) > 0);
     if (!sourceItems.length) return;
     const selectedIds = new Set(sourceItems.map((item) => getVlPositionKey(item)));
     cartAddingRef.current = true;
@@ -766,7 +781,8 @@ export default function VlList({ redesigned = false }) {
       setBatchCartSuccess('');
       await addProductsToOrderCart(sourceItems.map((item) => ({
         ...item,
-        id: getItemId(item),
+        id: cartId(item),
+        foreignStock: purchaseSource(item),
         storageId: item.storageId || item.warehouseId,
       })), { vlMandantId: String(activeVlMandantId) });
       setCartItems(getOrderCartItems());
@@ -792,23 +808,23 @@ export default function VlList({ redesigned = false }) {
       cartAddingRef.current = false;
       setBatchCartAdding(false);
     }
-  }, [activeVlMandantId, cartIds, getVlReturnState, isForeignVl, isItemReadOnly, navigate, t]);
+  }, [activeVlMandantId, cartId, cartIds, cannotSelect, getVlReturnState, navigate, purchaseSource, t]);
 
   const getAddableSelectedItems = React.useCallback((item) => {
     const itemId = getVlPositionKey(item);
     const itemIsSelected = selectedItems.some((entry) => getVlPositionKey(entry) === itemId);
     if (!itemIsSelected) return [item];
-    return selectedItems.filter((entry) => !isItemReadOnly(entry) && !cartIds.has(getItemId(entry)));
-  }, [cartIds, isItemReadOnly, selectedItems]);
+    return selectedItems.filter((entry) => !cannotSelect(entry) && !cartIds.has(cartId(entry)));
+  }, [cartId, cartIds, cannotSelect, selectedItems]);
 
   const requestProductAction = React.useCallback((action, item) => {
-    if (isItemReadOnly(item)) return;
+    if (cannotSelect(item) || (action === 'reserve' && isItemReadOnly(item))) return;
     const vlReturnState = getVlReturnState();
-    const itemId = getItemId(item);
+    const itemId = cartId(item);
     if (action === 'cart' && cartIds.has(itemId)) {
       removeOrderCartProduct(itemId);
       setCartItems(getOrderCartItems());
-      setSelectedItems((previous) => previous.filter((entry) => getItemId(entry) !== itemId));
+      setSelectedItems((previous) => previous.filter((entry) => cartId(entry) !== itemId));
       setBatchCartSuccess('');
       return;
     }
@@ -831,11 +847,10 @@ export default function VlList({ redesigned = false }) {
       },
     });
     else if (action === 'cart') void addItemsToCart(sourceItems);
-  }, [addItemsToCart, cartIds, getAddableSelectedItems, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId]);
+  }, [addItemsToCart, cartId, cartIds, cannotSelect, getAddableSelectedItems, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId]);
 
   const requestBatchCart = React.useCallback(() => {
-    if (isForeignVl) return;
-    const sourceItems = selectedItems.filter((item) => !isItemReadOnly(item) && !cartIds.has(getItemId(item)));
+    const sourceItems = selectedItems.filter((item) => !cannotSelect(item) && !cartIds.has(cartId(item)));
     if (!sourceItems.length) return;
     if (!getSelectedCustomer()?.id) {
       setPendingCustomerAction({ type: 'batchCart', items: sourceItems });
@@ -843,7 +858,7 @@ export default function VlList({ redesigned = false }) {
       return;
     }
     void addItemsToCart(sourceItems);
-  }, [addItemsToCart, cartIds, isForeignVl, isItemReadOnly, selectedItems]);
+  }, [addItemsToCart, cartId, cartIds, cannotSelect, selectedItems]);
 
   const chooseCustomer = React.useCallback(() => {
     if (!pendingCustomerAction) return;
@@ -861,7 +876,7 @@ export default function VlList({ redesigned = false }) {
 
   React.useEffect(() => {
     const pending = location.state?.pendingCustomerAction;
-    if (!vlMandantsLoaded || isForeignVl || !pending || !getSelectedCustomer()?.id) return;
+    if (!vlMandantsLoaded || !pending || !getSelectedCustomer()?.id) return;
     const nextState = { ...(location.state || {}) };
     delete nextState.pendingCustomerAction;
     navigate(location.pathname, {
@@ -869,7 +884,7 @@ export default function VlList({ redesigned = false }) {
       state: Object.keys(nextState).length ? nextState : null,
     });
     if (pending.type === 'batchCart' && Array.isArray(pending.items)) {
-      setSelectedItems(pending.items.filter((item) => !isItemReadOnly(item)));
+      setSelectedItems(pending.items.filter((item) => !cannotSelect(item)));
       void addItemsToCart(pending.items);
     } else if (pending.type === 'reserve' && pending.product && !isItemReadOnly(pending.product)) {
       const vlReturnState = pending.vlReturnState || getVlReturnState();
@@ -885,7 +900,7 @@ export default function VlList({ redesigned = false }) {
     } else if (pending.type === 'cart' && pending.product) {
       void addItemsToCart([pending.product]);
     }
-  }, [addItemsToCart, getVlReturnState, isForeignVl, isItemReadOnly, location, navigate, reservationPath, vlMandantId, vlMandantsLoaded]);
+  }, [addItemsToCart, cannotSelect, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId, vlMandantsLoaded]);
 
   const handleAction = React.useCallback((action, item) => {
     setRevealedRow({ id: '', side: '' });
@@ -957,9 +972,10 @@ export default function VlList({ redesigned = false }) {
     const group = byReceivedDate ? (item.receivedDate ?? '') : buildGroupTitle(item, lang);
     const showHeader = group !== lastGroup;
     lastGroup = group;
-    const readOnly = isItemReadOnly(item);
+    const readOnly = cannotSelect(item);
+    const buyOnly = Boolean(purchaseSource(item));
     const selected = selectedItems.some((entry) => getVlPositionKey(entry) === getVlPositionKey(item));
-    const inCart = !readOnly && cartIds.has(getItemId(item));
+    const inCart = !readOnly && cartIds.has(cartId(item));
     const openEmployee = (shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, {
       state: { returnTo: redesigned ? createVlReturnTo(location, getVlReturnState()) : createReturnTo(location) },
     });
@@ -983,6 +999,7 @@ export default function VlList({ redesigned = false }) {
           selected={selected}
           inCart={inCart}
           readOnly={readOnly}
+          buyOnly={buyOnly}
           showSource={isGroupVl || isForeignVl}
           onOpen={() => openProductDetail(item)}
           onSelect={() => toggleSelection(item)}
@@ -1005,8 +1022,9 @@ export default function VlList({ redesigned = false }) {
           onEmployeeClick={openEmployee}
           inCart={inCart}
           readOnly={readOnly}
-          foreign={isGroupVl && readOnly}
-          showSource={isGroupVl}
+          buyOnly={buyOnly}
+          foreign={(isGroupVl || isForeignVl) && isItemReadOnly(item)}
+          showSource={isGroupVl || isForeignVl}
           t={t}
           lang={lang}
         />)}
@@ -1068,7 +1086,7 @@ export default function VlList({ redesigned = false }) {
           </Typography>
         )}
 
-        {!isForeignVl && selectedCount > 0 && (
+        {selectedCount > 0 && (
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5, minWidth: 0, mt: 0.25, pl: 0.25 }}>
             <Typography variant="body2" sx={{ minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' }}>
               {t('vl_selected', { count: selectedCount })}

@@ -348,6 +348,7 @@ BEGIN TRY
     [tagp_be_number] [nvarchar](17) COLLATE Latin1_General_CI_AS NULL,
     [tagp_warehouse_id] [nvarchar](6) COLLATE Latin1_General_CI_AS NULL,
     [tagp_source_supplier_id] [nvarchar](50) COLLATE Latin1_General_CI_AS NULL,
+    [tagp_foreign_stock] [nvarchar](160) COLLATE Latin1_General_CI_AS NULL,
     [tagp_source_be_number] [nvarchar](17) COLLATE Latin1_General_CI_AS NULL,
     [tagp_reserve_quantity] [decimal](18,3) NULL,
     [tagp_reserve_until] [date] NULL,
@@ -539,6 +540,7 @@ BEGIN TRY
     [tbp_article_index] [nvarchar](100) COLLATE Latin1_General_CI_AS NULL,
     [tbp_article] [nvarchar](75) COLLATE Latin1_General_CI_AS NOT NULL,
     [tbp_place_at_supplier] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL,
+    [tbp_foreign_stock] [nvarchar](160) COLLATE Latin1_General_CI_AS NULL,
     [tbp_pickup_reference] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL,
     [tbp_availability_note] [nvarchar](255) COLLATE Latin1_General_CI_AS NULL,
     [tbp_amount] [decimal](18,3) NOT NULL,
@@ -1171,6 +1173,8 @@ BEGIN TRY
  -- Add optional position links to existing installations before checking their columns.
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_source_supplier_id') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [tagp_source_supplier_id] [nvarchar](50) COLLATE Latin1_General_CI_AS NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_foreign_stock') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [tagp_foreign_stock] [nvarchar](160) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_source_be_number') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [tagp_source_be_number] [nvarchar](17) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_bms_position_id') IS NULL
@@ -1211,6 +1215,8 @@ BEGIN TRY
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Bestellung] ADD [tb_currency] [nvarchar](3) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_place_at_supplier') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_place_at_supplier] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL;');
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_foreign_stock') IS NULL
+  EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_foreign_stock] [nvarchar](160) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_pickup_reference') IS NULL
   EXEC(N'ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_pickup_reference] [nvarchar](25) COLLATE Latin1_General_CI_AS NULL;');
  IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_availability_note') IS NULL
@@ -1743,6 +1749,7 @@ END;
 {"table":"tbl_Temp_Ang_Position","column":"tagp_be_number","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_warehouse_id","type":"nvarchar","length":12,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_source_supplier_id","type":"nvarchar","length":100,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Ang_Position","column":"tagp_foreign_stock","type":"nvarchar","length":320,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_source_be_number","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_reserve_quantity","type":"decimal","length":9,"precision":18,"scale":3,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"tbl_Temp_Ang_Position","column":"tagp_reserve_until","type":"date","length":3,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
@@ -1884,6 +1891,7 @@ END;
 {"table":"tbl_Temp_Best_Position","column":"tbp_article_index","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_article","type":"nvarchar","length":150,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_place_at_supplier","type":"nvarchar","length":50,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Best_Position","column":"tbp_foreign_stock","type":"nvarchar","length":320,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_pickup_reference","type":"nvarchar","length":50,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_availability_note","type":"nvarchar","length":510,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"tbl_Temp_Best_Position","column":"tbp_amount","type":"decimal","length":9,"precision":18,"scale":3,"nullable":false,"identity":false,"computed":false,"collation":null},

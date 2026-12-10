@@ -4,6 +4,10 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import UndoIcon from '@mui/icons-material/Undo';
 import PurchaseOrderSummary from './PurchaseOrderSummary.jsx';
 import PurchaseOrderActions from './PurchaseOrderActions.jsx';
+import AddIcon from '@mui/icons-material/Add';
+import ContactCreateDialog from './ContactCreateDialog.jsx';
+import { getSelectableContactRankings } from '../utils/contactRanking.js';
+import { getMandant } from '../utils/mandant.js';
 import PurchaseOrderDeliveryFields from './PurchaseOrderDeliveryFields.jsx';
 import PurchaseDeliverySplitDialog from './PurchaseDeliverySplitDialog.jsx';
 import { apiRequest } from '../api/client.js';
@@ -41,10 +45,14 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const update = React.useCallback((fn) => setOrder((previous) => typeof fn === 'function' ? fn(previous) : { ...previous, ...fn }), []);
   React.useEffect(() => { onChange?.(order); }, [order, onChange]);
 
+  const [contactDialogOpen, setContactDialogOpen] = React.useState(false);
+  const foreignStock = initialOrder.positions?.[0]?.foreignStock;
+  const sourceParam = foreignStock ? '&foreignStock=' + encodeURIComponent(typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock)) : '';
+
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
-    apiRequest(`/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}`).then((response) => {
+    apiRequest(`/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}${sourceParam}`).then((response) => {
       if (!alive) return;
       const data = response.data;
       setOptions(data);
@@ -72,7 +80,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       });
     }).catch((e) => alive && setError(e.message)).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [initialOrder.supplierId, isNew, lang, locked, update]);
+  }, [initialOrder.supplierId, isNew, lang, locked, sourceParam, update]);
 
   React.useEffect(() => {
     if (loading || locked || !selectPayment) return;
@@ -94,7 +102,8 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     Promise.all(ids.map(async (id) => {
       if(order.positions.some(p=>p.articleIndex===id && p.optionId!=null))return;
       try {
-        const response = await apiRequest(`/customers/${encodeURIComponent(order.supplierId)}/procured-articles/${encodeURIComponent(id)}/purchase-defaults`);
+        const query = sourceParam ? '?' + sourceParam.slice(1) : '';
+        const response = await apiRequest(`/customers/${encodeURIComponent(order.supplierId)}/procured-articles/${encodeURIComponent(id)}/purchase-defaults${query}`);
         initialHistory[id] = response.data.defaults;
       } catch (error) {
         if (error.code !== 'PURCHASE_ARTICLE_NOT_FOUND' || (!allowFirstPurchase && !order.positions.some((p) => p.articleIndex === id && p.firstPurchase))) throw error;
@@ -108,7 +117,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       })) }));
     }).catch((e) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [isNew, locationSignature, order.supplierId, locked, allowFirstPurchase, update]);
+  }, [isNew, locationSignature, order.supplierId, locked, allowFirstPurchase, sourceParam, update]);
 
   const patchPosition = (lineId, patch) => update((previous) => ({ ...previous, positions: previous.positions.map((p) => p.lineId === lineId ? { ...p, ...patch } : p) }));
   const missing = purchaseMissingFields(order);
@@ -133,6 +142,15 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     event.target.value = '';
   };
   const contacts = options.defaults?.contacts || [];
+  const selectContact = async (id) => {
+    setContactDialogOpen(false);
+    try {
+      const { data } = await apiRequest(`/purchase-order-options?supplierId=${encodeURIComponent(order.supplierId)}${sourceParam}`);
+      setOptions(data);
+      const selected = data.defaults.contacts.find(item => String(item.id) === String(id));
+      if (selected) update({ supplierContactId: selected.id, supplierContact: selected.name, supplierContactSelected: true });
+    } catch (cause) { setError(cause.message); }
+  };
   const removePosition = (lineId) => {
     if (disabled) return;
     if (order.positions.length === 1 && onDelete) { void onDelete(); return; }
@@ -213,7 +231,8 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       </Box>
       <Typography variant="h6" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{order.supplierName || order.supplierId}</Typography>
       {supplierSelection}
-      <Autocomplete options={contacts} value={contacts.find(item => String(item.id) === String(order.supplierContactId)) || null}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+      <Autocomplete sx={{ flex: 1 }} options={contacts} value={contacts.find(item => String(item.id) === String(order.supplierContactId)) || null}
         disabled={disabled || loading} noOptionsText={t('purchase_no_contact')}
         getOptionLabel={item => item.name} isOptionEqualToValue={(a, b) => a.id === b.id}
         renderOption={(props, item) => <li {...props} key={item.id}>
@@ -224,6 +243,12 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
         </li>}
         onChange={(_event, value) => update({ supplierContactId: value?.id ?? '', supplierContact: value?.name || '', supplierContactSelected: true })}
         renderInput={params=><TextField {...params} label={t('contact_label')} size="small" />} />
+        {foreignStock && <IconButton size="small" color="primary" disabled={disabled || loading}
+          aria-label={t('contact_create')} onClick={() => setContactDialogOpen(true)}><AddIcon /></IconButton>}
+      </Box>
+      {contactDialogOpen && <ContactCreateDialog customerId={order.supplierId} customerName={order.supplierName}
+        mandant={getMandant()} rankings={getSelectableContactRankings(contacts)} onClose={() => setContactDialogOpen(false)}
+        onCreated={selectContact} onExisting={selectContact} />}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 1, minWidth: 0 }}>
         {selectPayment ? <TextField label={t('payment_terms_label')} select size="small" value={order.paymentConditionId || ''}
           disabled={disabled || loading || paymentTextsLoading || Boolean(paymentTextsError)}

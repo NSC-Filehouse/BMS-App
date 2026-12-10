@@ -11,7 +11,7 @@ export function recoverOrderPositionSource(position, sources = []) {
   const id = productId(position);
   // Product IDs contain article, warehouse label, BE, plastic and subcategory.
   // The warehouse label is not a technical warehouse ID and must not be used as one.
-  const parts = id.split('||');
+  const parts = position.foreignStock ? [] : id.split('||');
   const beNumber = text(position.beNumber) || (parts.length === 5 ? text(parts[2]) : '');
   const warehouseId = text(position.warehouseId || position.storageId);
   const matches = id ? sources.filter((source) => productId(source) === id

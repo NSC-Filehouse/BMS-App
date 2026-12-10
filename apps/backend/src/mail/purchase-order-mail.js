@@ -45,11 +45,13 @@ function formatPurchaseOrderCsMailBody({ order, positions, mandantName, mandantS
     `POSITIONEN (${Array.isArray(positions) ? positions.length : 0})`,
   ];
   (Array.isArray(positions) ? positions : []).forEach((position, index) => {
+    const source = position.foreignStock ? JSON.parse(position.foreignStock) : null;
     lines.push(
       '',
       `Position ${position?.lineNo || index + 1}`,
       line('Material', position?.article),
       line('Artikelindex', position?.articleIndex),
+      ...(source ? [line('BE-Position beim internen Lieferanten', source.beNumber), line('Lager der Quellposition', source.warehouseId)] : []),
       ...(position?.optionId != null ? [line('Option-ID',position.optionId),line('Optionsposition',position.optionPositionId)] : []),
       line('Menge', `${number(position?.amount)} ${text(position?.unit) || 'kg'}`),
       line('EK', `${number(position?.purchasePrice)} ${text(order?.currency || position?.currency) || 'EUR'}`),
