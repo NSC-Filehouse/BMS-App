@@ -189,9 +189,9 @@ function readTempOfferDocument(row, offer) {
   };
 }
 
-async function createSampleOfferPdf(offer, confirmation = '') {
+async function createSampleOfferPdf(offer) {
   const document = await PDFDocument.create();
-  const title = confirmation || (offer.bmsOfferNumber ? 'MUSTER - TESTANGEBOT' : 'MUSTER - Kundenangebot');
+  const title = offer.bmsOfferNumber ? 'MUSTER - TESTANGEBOT' : 'MUSTER - Kundenangebot';
   document.setTitle([title, offer.bmsOfferNumber].filter(Boolean).join(' '));
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
@@ -224,7 +224,7 @@ async function createSampleOfferPdf(offer, confirmation = '') {
       const y = 618 - lines.length * 43;
       const net = offer.subtotal ?? offer.netAmount
         ?? offer.positions.reduce((sum, line) => sum + line.quantity * line.price / line.priceBasis, 0);
-      draw(page, `${confirmation ? 'Auftragssumme' : 'Angebotssumme'} netto ${prices.format(net)}`, y, 12, bold);
+      draw(page, `Angebotssumme netto ${prices.format(net)}`, y, 12, bold);
       const notes = [
         offer.batch && `Charge ${offer.batch}`,
         offer.batch && offer.availableQuantityKg > offer.quantityKg && `Verfügbare Menge dieser Charge bis zu ${amounts.format(offer.availableQuantityKg)} kg`,
@@ -251,10 +251,6 @@ async function sampleOfferEml(offer) {
     number: 'MUSTER-001', subject: 'Muster - Ihr Angebot',
     isBodyHtml: false, pdf: await createSampleOfferPdf(sample),
   });
-  return sampleMailContent(mail);
-}
-
-function sampleMailContent(mail) {
   const boundary = randomUUID();
   const encoded = bytes => Buffer.from(bytes).toString('base64').match(/.{1,76}/g).join('\r\n');
   const parts = ['From: aussendienst@example.invalid', 'To: kunde@example.invalid', `Subject: ${mail.subject}`,
@@ -267,4 +263,4 @@ function sampleMailContent(mail) {
   return parts.concat(`--${boundary}--`, '').join('\r\n');
 }
 
-module.exports = { assembleOfferMail, offerXml, readBmsOfferDocument, readTempOfferDocument, createSampleOfferPdf, sampleOfferEml, sampleMailContent, singleEmail };
+module.exports = { assembleOfferMail, offerXml, readBmsOfferDocument, readTempOfferDocument, createSampleOfferPdf, sampleOfferEml, singleEmail };

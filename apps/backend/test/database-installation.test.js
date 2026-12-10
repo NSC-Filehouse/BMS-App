@@ -5,7 +5,6 @@ const sqlDirectory=path.resolve(__dirname,'../sql');
 const sql=fs.readFileSync(path.join(sqlDirectory,'install_BMSApp.sql'),'utf8');
 const tables=[...sql.matchAll(/CREATE TABLE \[BMSApp\]\.\[([^\]]+)\]/g)].map(m=>m[1]);
 const requiredTables=[
- 'IntercompanyDocument','IntercompanyLine',
  'ContactCreationOperation','CreditLimitMailOutbox','CreditLimitRequestState','CustomerCreation','CustomerCreationMandant','CustomerCreationRollback','CustomerCreationSnapshot','DailyVlMailOutbox','DeliveryAddressOperation',
  'OfferCustomerReply','OfferReplyNotification','OfferErpRollback','OfferErpSubmission','OptionArticleNameRule','OptionArticleNameRuleMandant','OptionOfferDocument','OptionOfferMailOutbox','OrderMailOutbox','OrderReminderState','PurchaseOrderCsMailOutbox','PurchaseOrderMailOutbox','PushMandantSetting','PushSubscription',
  'tbl_Temp_Aktivitaet','tbl_Temp_Ang_Position','tbl_Temp_Angebot','tbl_Temp_Auf_Position','tbl_Temp_Auftrag','tbl_Temp_Auftrag_Anhang','tbl_Temp_Best_Position','tbl_Temp_Bestellung','tbl_Temp_Bestellung_Anhang',
@@ -54,7 +53,7 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,971);
+ assert.equal(manifest.length,939);
  const durationColumns = manifest.filter(c => c.table === 'tbl_Temp_Angebot' && c.column.startsWith('tag_duration_'));
  assert.deepEqual(durationColumns.map(c => [c.column, c.type, c.nullable]), [
   ['tag_duration_workdays', 'tinyint', true], ['tag_duration_until', 'date', true],
@@ -62,7 +61,7 @@ test('incompatible installations abort atomically instead of altering or deletin
  assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_client_request_id').type,'uniqueidentifier');
  assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_client_request_hash').length,64);
  assert.match(sql,/CREATE UNIQUE INDEX \[UX_Temp_Auftrag_ClientRequest\].*WHERE \[ta_client_request_id\] IS NOT NULL/);
- assert.equal(new Set(manifest.map(c=>c.table)).size,53);
+ assert.equal(new Set(manifest.map(c=>c.table)).size,51);
  assert.equal(manifest.find(c=>c.table==='tbl_Temp_Auftrag' && c.column==='ta_delivery_address_id').type,'int');
  const purchaseOrderColumns = manifest.filter(c => ['tb_supplier_contact_id','tb_warehouse_id','tb_address_customer_id',
   'tb_address_id','tb_reference','tb_currency','tbp_place_at_supplier','tbp_pickup_reference','tbp_availability_note'].includes(c.column));
@@ -117,8 +116,9 @@ test('new and existing installations have the same MAJA rollback schema',()=>{
 test('new and existing databases expose the same typed BMS offer columns',()=>{
  const native=require('../scripts/temp-offer-erp-schema.cjs');
  const upgrade=fs.readFileSync(path.join(sqlDirectory,'upgrades/temp-offer-erp-schema.sql'),'utf8');
- assert.ok(sql.includes(native.installColumns()));
- assert.ok(upgrade.includes(native.installColumns()));
+ const expected = native.installColumns().replaceAll('\r\n', '\n');
+ assert.ok(sql.replaceAll('\r\n', '\n').includes(expected));
+ assert.ok(upgrade.replaceAll('\r\n', '\n').includes(expected));
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
  const headers=manifest.filter(c=>c.table==='tbl_Temp_Angebot');
  const positions=manifest.filter(c=>c.table==='tbl_Temp_Ang_Position');

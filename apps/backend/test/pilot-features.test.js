@@ -1,29 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pilotFeaturesForIdentity, canUseIntercompanyPilot } = require('../src/pilot-features');
+const { pilotFeaturesForIdentity } = require('../src/pilot-features');
 const { canViewAllOffers, canEditAllOffers, canRollbackOwnOffer } = require('../src/offers/read-access');
-
-test('intercompany requires writable TES and the verified NSC, AKI or MFR identity', () => {
-  const testMandant = { firmaId: 0, shortName: 'TES' };
-  for (const [shortCode, personNumber, userId] of [
-    ['NSC', 227, 'n.schroeder'], ['AKI', 1, 'kimaz'], ['MFR', 130, 'm.frank'],
-  ]) {
-    const user = { active: true, shortCode, personNumber, userId };
-    assert.equal(canUseIntercompanyPilot(user, testMandant), true);
-    for (const wrong of [undefined, {}, { firmaId: null, shortName: 'TES' },
-      { firmaId: 3, shortName: 'FRU' }, { firmaId: 10, shortName: 'TES' },
-      { firmaId: 0, shortName: 'FNO' }, { ...testMandant, readOnly: true }]) {
-      assert.equal(canUseIntercompanyPilot(user, wrong), false);
-    }
-    assert.equal(canUseIntercompanyPilot({ ...user, active: false }, testMandant), false);
-    assert.equal(canUseIntercompanyPilot({ ...user, userId: 'other' }, testMandant), false);
-  }
-  for (const [shortCode, personNumber, userId] of [
-    ['KMU', 126, 'musah'], ['PBO', 81, 'bohmbach'], ['DME', 2, 'meyer'],
-  ]) {
-    assert.equal(canUseIntercompanyPilot({ active: true, shortCode, personNumber, userId }, testMandant), false);
-  }
-});
 
 test('pilot features belong to the three verified employee identities', () => {
   for (const [shortCode, personNumber, userId] of [

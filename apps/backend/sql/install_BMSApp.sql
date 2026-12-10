@@ -1498,69 +1498,6 @@ BEGIN
         WHERE CompletedAt IS NULL;
 END;
 
- IF OBJECT_ID(N'BMSApp.IntercompanyDocument', N'U') IS NULL
- BEGIN
-  CREATE TABLE [BMSApp].[IntercompanyDocument] (
-    Id int IDENTITY PRIMARY KEY,
-    CompanyId int NOT NULL CHECK (CompanyId=0),
-    RequestId uniqueidentifier NULL,
-    CreatedBy nvarchar(20) NOT NULL,
-    CreatedAt datetime2(7) NOT NULL DEFAULT SYSUTCDATETIME(),
-    Kind varchar(16) NOT NULL CHECK (Kind IN ('offer','sale','purchase','counterSale')),
-    ParentId int NULL REFERENCES BMSApp.IntercompanyDocument(Id),
-    CustomerId nvarchar(50) NOT NULL,
-    CustomerName nvarchar(255) NOT NULL,
-    Status smallint NOT NULL DEFAULT 0 CHECK (Status IN (0,1,2,3)),
-    ConfirmedBy nvarchar(20) NULL,
-    ConfirmedAt datetime2(7) NULL,
-    CancelledAt datetime2(7) NULL
-  );
-  CREATE UNIQUE INDEX UX_IntercompanyDocument_Request ON BMSApp.IntercompanyDocument(CreatedBy,RequestId) WHERE RequestId IS NOT NULL;
-  CREATE UNIQUE INDEX UX_IntercompanyDocument_Child ON BMSApp.IntercompanyDocument(ParentId,Kind) WHERE ParentId IS NOT NULL;
- END;
- IF OBJECT_ID(N'BMSApp.IntercompanyLine', N'U') IS NULL
- BEGIN
-  CREATE TABLE [BMSApp].[IntercompanyLine] (
-    Id int IDENTITY PRIMARY KEY,
-    DocumentId int NOT NULL REFERENCES BMSApp.IntercompanyDocument(Id),
-    ParentLineId int NULL REFERENCES BMSApp.IntercompanyLine(Id),
-    InternalPurchase bit NOT NULL,
-    SourceBe nvarchar(17) NOT NULL,
-    WarehouseId nvarchar(6) NOT NULL,
-    ArticleIndex nvarchar(50) NOT NULL,
-    Article nvarchar(255) NOT NULL,
-    QuantityKg int NOT NULL CHECK (QuantityKg>0),
-    PurchasePrice decimal(17,4) NOT NULL,
-    SalePrice decimal(17,4) NOT NULL,
-    ReserveUntil date NULL,
-    TempPurchasePositionId int NULL CONSTRAINT FK_IntercompanyLine_TempPurchase
-      REFERENCES BMSApp.tbl_Temp_Best_Position(tbp_id) ON DELETE SET NULL,
-    ErpPurchasePositionId nvarchar(17) NULL,
-    ErpSalesPositionId nvarchar(17) NULL,
-    MatchedPurchaseLineId int NULL REFERENCES BMSApp.IntercompanyLine(Id),
-    MatchedSaleLineId int NULL REFERENCES BMSApp.IntercompanyLine(Id)
-  );
-  CREATE INDEX IX_IntercompanyLine_Stock ON BMSApp.IntercompanyLine(SourceBe,WarehouseId,DocumentId);
-  CREATE INDEX IX_IntercompanyLine_Document ON BMSApp.IntercompanyLine(DocumentId,Id);
-  CREATE UNIQUE INDEX UX_IntercompanyLine_TempPurchase ON BMSApp.IntercompanyLine(TempPurchasePositionId) WHERE TempPurchasePositionId IS NOT NULL;
-  CREATE UNIQUE INDEX UX_IntercompanyLine_Child ON BMSApp.IntercompanyLine(DocumentId,ParentLineId) WHERE ParentLineId IS NOT NULL;
- END;
- IF COL_LENGTH(N'BMSApp.IntercompanyDocument',N'ErpBuyerId') IS NULL
-   ALTER TABLE BMSApp.IntercompanyDocument ADD ErpBuyerId nvarchar(50) NULL;
- IF COL_LENGTH(N'BMSApp.IntercompanyLine',N'ErpWarehouseId') IS NULL
-   ALTER TABLE BMSApp.IntercompanyLine ADD ErpWarehouseId nvarchar(6) NULL;
- -- Release an optional pilot link when the existing purchase editor replaces a draft line.
- DECLARE @oldPilotLink sysname=(SELECT name FROM sys.foreign_keys
-   WHERE parent_object_id=OBJECT_ID('BMSApp.IntercompanyLine')
-   AND referenced_object_id=OBJECT_ID('BMSApp.tbl_Temp_Best_Position') AND delete_referential_action=0);
- IF @oldPilotLink IS NOT NULL
- BEGIN
-   DECLARE @dropPilotLink nvarchar(300)=N'ALTER TABLE BMSApp.IntercompanyLine DROP CONSTRAINT '+QUOTENAME(@oldPilotLink);
-   EXEC sys.sp_executesql @dropPilotLink;
-   ALTER TABLE BMSApp.IntercompanyLine WITH CHECK ADD CONSTRAINT FK_IntercompanyLine_TempPurchase
-     FOREIGN KEY (TempPurchasePositionId) REFERENCES BMSApp.tbl_Temp_Best_Position(tbp_id) ON DELETE SET NULL;
- END;
-
  -- Fail before adding constraints/indexes to incompatible existing tables.
  IF OBJECT_ID(N'BMSApp.OptionArticleNameRule', N'U') IS NULL
    CREATE TABLE [BMSApp].[OptionArticleNameRule] (
@@ -2530,39 +2467,7 @@ END;
 {"table":"OfferReplyNotification","column":"ServiceId","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"OfferReplyNotification","column":"CompletedAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
 {"table":"OfferReplyNotification","column":"LastError","type":"nvarchar","length":1000,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"tbl_Temp_Angebot","column":"tag_customer_reply_id","type":"bigint","length":8,"precision":19,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"Id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"CompanyId","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"RequestId","type":"uniqueidentifier","length":16,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"CreatedBy","type":"nvarchar","length":40,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyDocument","column":"CreatedAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"Kind","type":"varchar","length":16,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyDocument","column":"ParentId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"CustomerId","type":"nvarchar","length":100,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyDocument","column":"CustomerName","type":"nvarchar","length":510,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyDocument","column":"Status","type":"smallint","length":2,"precision":5,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"ConfirmedBy","type":"nvarchar","length":40,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyDocument","column":"ConfirmedAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"CancelledAt","type":"datetime2","length":8,"precision":27,"scale":7,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyDocument","column":"ErpBuyerId","type":"nvarchar","length":100,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"Id","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"DocumentId","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"ParentLineId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"InternalPurchase","type":"bit","length":1,"precision":1,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"SourceBe","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"WarehouseId","type":"nvarchar","length":12,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"ArticleIndex","type":"nvarchar","length":100,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"Article","type":"nvarchar","length":510,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"QuantityKg","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"PurchasePrice","type":"decimal","length":9,"precision":17,"scale":4,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"SalePrice","type":"decimal","length":9,"precision":17,"scale":4,"nullable":false,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"ReserveUntil","type":"date","length":3,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"TempPurchasePositionId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"ErpPurchasePositionId","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"ErpSalesPositionId","type":"nvarchar","length":34,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
-{"table":"IntercompanyLine","column":"MatchedPurchaseLineId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"MatchedSaleLineId","type":"int","length":4,"precision":10,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null},
-{"table":"IntercompanyLine","column":"ErpWarehouseId","type":"nvarchar","length":12,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"}
+{"table":"tbl_Temp_Angebot","column":"tag_customer_reply_id","type":"bigint","length":8,"precision":19,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":null}
 ]';
  IF EXISTS (
   SELECT e.tableName,e.columnName,e.typeName,e.maxLength,e.precisionValue,e.scaleValue,e.nullableValue,e.identityValue,e.computedValue,e.collationName
@@ -2867,7 +2772,7 @@ END;
 
 
  COMMIT TRANSACTION;
- SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,53 AS expectedTables,N'installed' AS result;
+ SELECT DB_NAME() AS databaseName,N'BMSApp' AS schemaName,51 AS expectedTables,N'installed' AS result;
 END TRY
 BEGIN CATCH
  IF @@TRANCOUNT>0 ROLLBACK TRANSACTION;

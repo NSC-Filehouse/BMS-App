@@ -1,33 +1,5 @@
 # Lieferantenartikel und Bestellungen
 
-## Intercompany-Pilot im Testmandanten
-
-NSC, AKI und MFR erreichen **Intercompany · TES** aus der VL und dem
-Auftragswarenkorb. Beide Rollen verwenden dieselbe TES-VL. Für jede Zeile
-lassen sich Menge, EK, VK und die Bezugsseite wählen. Ein Angebot bindet nur
-die ausdrücklich bis zu einem Datum reservierten Mengen. Die Übernahme prüft
-den Bestand erneut. Reservierungen und Verkäufe des Piloten werden im
-Pilotwarenkorb über beide Rollen gemeinsam abgezogen.
-
-Ein Kundenauftrag mit internen Zeilen erzeugt eine verknüpfte Testbestellung
-und einen Gegenauftrag für die Lieferseite. Die übrigen Zeilen bleiben im
-Kundenauftrag. Die Eingangsbestätigung lässt sich sofort erstellen. Nach
-Bestätigung beider interner Belege und erneuter Mengenprüfung ist die
-Auftragsbestätigung verfügbar. PDF, XML und EML des Angebots verwenden die
-Kundenpreise. Die EML ist eine Testdatei mit Musterempfängern.
-
-Für einen Abgleich mit bereits vorhandenen TES-Belegen kann CS in der
-Testbestellung das interne TES-Kundenkonto der Einkaufsseite angeben. Der
-Worker ordnet über die angezeigte Bestellreferenz und den Positionshinweis zu.
-Alternativ kann CS die passende vorhandene TES-App-Bestellposition auswählen.
-Der Abgleich wartet auf Bestellstatus 2, die lokale BMS-BE-Position, eine
-eindeutige Gegenauftragsposition und den verfügbaren Bestand im Eingangslager.
-Gebuchte Chargenmengen werden beim Öffnen gelesen. Die manuelle Bestätigung
-in beiden Testrollen funktioniert auch ohne ERP-Vorgang.
-
-Alle Schreibzugriffe dieses Ablaufs gehen in `BMSApp.IntercompanyDocument`
-und `BMSApp.IntercompanyLine`. Die ERP-Tabellen werden ausschließlich gelesen.
-
 Die Lieferantendetailansicht zeigt eine gemeinsame, alphabetisch sortierte Liste
 „Bereits eingekaufte Artikel“. Artikel werden je Lieferant über den Artikelindex
 zusammengefasst. In der Liste steht nur die eigene Artikelbezeichnung aus dem
