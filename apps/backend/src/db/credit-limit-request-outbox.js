@@ -1,4 +1,5 @@
 const config = require('../config');
+const { localRecordFilter } = require('./local-test-records');
 const logger = require('../logger');
 const { runSQLQueryAccess, runSQLQuerySqlServer } = require('./access');
 const { getDatabaseConnectionForCompanyId } = require('./databases');
@@ -379,7 +380,7 @@ async function claimSpecificOutboxItem(outboxId) {
       INSERTED.[clm_ClientMessageID] AS clientMessageId,
       INSERTED.[clm_Status] AS status,
       INSERTED.[clm_AttemptCount] AS attemptCount
-    WHERE [clm_ID] = ?
+    WHERE [clm_ID] = ?${localRecordFilter('order', '[clm_OrderID]')}
       AND [clm_Type] IN (N'${CREDIT_LIMIT_TYPE}', N'${BANK_DETAILS_TYPE}')
       AND [clm_AttemptCount] < ?
       AND (
@@ -395,7 +396,7 @@ async function findNextOutboxId() {
   const rows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT TOP 1 [clm_ID] AS id
     FROM ${OUTBOX_TABLE} WITH (READPAST)
-    WHERE [clm_AttemptCount] < ?
+    WHERE [clm_AttemptCount] < ?${localRecordFilter('order', '[clm_OrderID]')}
       AND [clm_Type] IN (N'${CREDIT_LIMIT_TYPE}', N'${BANK_DETAILS_TYPE}')
       AND (
         [clm_Status] IN (N'pending', N'failed')

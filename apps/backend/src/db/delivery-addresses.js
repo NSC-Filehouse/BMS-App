@@ -1,3 +1,4 @@
+const config = require('../config');
 const { runSQLQueryAccess } = require('./access');
 const { buildDeliveryAddressText } = require('../delivery-address');
 const { createHttpError } = require('../utils');
@@ -110,7 +111,7 @@ async function loadCustomerDeliveryAddresses(database, customerId) {
     SELECT
       ${DELIVERY_ADDRESS_COLUMNS}
     FROM [dbo].[tblKun_LiefAdress] AS [deliveryAddress]
-    LEFT JOIN [BMS].[dbo].[tblLand] AS [land]
+    LEFT JOIN ${config.catalogs.centralSql}.[dbo].[tblLand] AS [land]
       ON [land].[la_LandISO] = [deliveryAddress].[kdL_LK]
     WHERE COALESCE([deliveryAddress].[kdL_KdNR], '') = ?
     ORDER BY [deliveryAddress].[kdL_Lieferanschrift_Nr] ASC

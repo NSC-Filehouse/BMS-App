@@ -13,6 +13,7 @@ function fixture({ failAttachments = false } = {}) {
     '../config': { sql: { database: 'BMS', columns: { firmaId: 'id', firmaKurz: 'short', firma: 'name' }, tables: {} },
       purchaseOrderMail: { enabled: true }, orderMail: { maxAttempts: 5 }, mailService: {} },
     '../logger': { warn() {}, error() {} },
+    './local-test-records': require('../src/db/local-test-records'),
     './app-tables': { appTableSql: (name) => name },
     './access': { runSQLQuerySqlServer: async (_db, sql) => {
       calls.push(sql);

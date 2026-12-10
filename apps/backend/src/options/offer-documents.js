@@ -1,3 +1,5 @@
+const config = require('../config');
+const { nsc } = require('../local-test-policy');
 const { PDFDocument, StandardFonts } = require('pdf-lib');
 const { randomUUID } = require('node:crypto');
 const { readFileSync } = require('node:fs');
@@ -43,10 +45,10 @@ function singleEmail(value) {
 
 function responseLinks(offer, number, sender) {
   const en = offer.language === 'en';
-  const replyAddress = singleEmail(offer.testReply?.address || offer.replyAddress);
+  const replyAddress = config.localTest ? nsc.email : singleEmail(offer.testReply?.address || offer.replyAddress);
   const marker = offer.testReply?.marker;
   const address = encodeURIComponent(replyAddress || sender).replace('%40', '@');
-  const cc = replyAddress ? `cc=${encodeURIComponent(sender)}&` : '';
+  const cc = replyAddress && !config.localTest ? `cc=${encodeURIComponent(sender)}&` : '';
   const mailto = (subject, body) =>
     `mailto:${address}?${cc}subject=${encodeURIComponent(marker ? `${marker} ${subject}` : subject)}&body=${encodeURIComponent(body)}`;
   const decline = en ? 'Offer not of interest' : 'Angebot nicht interessant';

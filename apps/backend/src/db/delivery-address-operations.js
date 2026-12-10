@@ -1,7 +1,8 @@
+const config = require('../config');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('./access');
 const { createHttpError } = require('../utils');
 
-const DATABASE = 'BMS';
+const DATABASE = config.sql.database;
 function schemaError(error) {
   if (error?.number === 208 || error?.originalError?.info?.number === 208) {
     throw createHttpError(503, 'Die Datenbankmigration für Lieferadress-Vorgänge fehlt.', { code: 'DELIVERY_ADDRESS_SCHEMA_MISSING' });

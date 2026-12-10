@@ -54,7 +54,7 @@ function isFilehouseEmail(email) {
 
 function buildTenantDatabaseName(shortName) {
   const normalized = String(shortName || '').trim().toUpperCase();
-  return normalized ? `BMS.${normalized}` : '';
+  return normalized ? config.catalogs.tenant(normalized) : '';
 }
 
 function escIdentifier(value) {

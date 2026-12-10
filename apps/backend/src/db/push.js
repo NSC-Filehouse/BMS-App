@@ -1,5 +1,6 @@
 const webpush = require('web-push');
 const config = require('../config');
+const { nsc } = require('../local-test-policy');
 const logger = require('../logger');
 const { runSQLQuerySqlServer } = require('./access');
 const { appTableName, appTableSql } = require('./app-tables');
@@ -141,6 +142,7 @@ function buildPushBody(entry, lang) {
 
 async function upsertPushSubscription({ email, subscription, userAgent, language }) {
   const normalizedEmail = normalizeEmail(email);
+  if (config.localTest && normalizedEmail !== nsc.email) throw Error('Test-Push ist nur für NSC freigegeben.');
   const endpoint = asText(subscription?.endpoint);
   const p256dh = asText(subscription?.keys?.p256dh);
   const auth = asText(subscription?.keys?.auth);
@@ -336,6 +338,16 @@ async function sendPushNotificationsForTimelineEntries(entries) {
 
   for (const entry of list) {
     try {
+      if (config.localTest) {
+        const sent = await sendDirectPushNotificationToUser({
+          email: nsc.email, bodyByLanguage: lang => buildPushBody(entry, lang),
+          tag: 'local-timeline-' + entry.companyId + '-' + entry.referenceId,
+        });
+        summary.delivered += sent.delivered;
+        summary.subscriptions += sent.subscriptions;
+        summary.failed += sent.failed;
+        continue;
+      }
       const companyId = Number(entry.companyId);
       if (!Number.isFinite(companyId)) continue;
 
@@ -415,7 +427,7 @@ async function sendDirectPushNotificationToUser({
   tag,
   data = {},
 } = {}) {
-  const normalizedEmail = normalizeEmail(email);
+  const normalizedEmail = config.localTest ? nsc.email : normalizeEmail(email);
   if (!normalizedEmail) {
     return { delivered: 0, subscriptions: 0, failed: 0, reason: 'missing_user_email' };
   }

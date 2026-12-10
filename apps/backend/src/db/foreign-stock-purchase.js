@@ -14,10 +14,10 @@ function foreignStockReference(value) {
   if (typeof value === 'string') {
     try { source = JSON.parse(value); } catch { source = null; }
   }
-  const mandantId = Number(source?.mandantId);
+  const mandantId = /^\d+$/.test(String(source?.mandantId ?? '')) ? Number(source.mandantId) : NaN;
   const beNumber = text(source?.beNumber).toUpperCase();
   const warehouseId = text(source?.warehouseId).toUpperCase();
-  if (!Number.isSafeInteger(mandantId) || mandantId <= 0 || !beNumber || beNumber.length > 17
+  if (!Number.isSafeInteger(mandantId) || (mandantId === 0 && !config.localTest) || !beNumber || beNumber.length > 17
     || !warehouseId || warehouseId.length > 6) {
     throw createHttpError(400, 'Ungültige VL-Quelle.', { code: 'FOREIGN_STOCK_INVALID' });
   }
@@ -35,6 +35,9 @@ async function loadForeignStock(req, input, { requireSupplier = true } = {}) {
     throw createHttpError(403, 'Der Fremd-VL-Einkauf ist hier nicht freigegeben.', { code: 'FOREIGN_VL_READ_ONLY' });
   }
   const source = foreignStockReference(input);
+  if (source && Number(req.database.firmaId) === source.mandantId) {
+    throw createHttpError(400, 'Bitte einen anderen VL-Mandanten auswählen.', { code: 'FOREIGN_STOCK_INVALID' });
+  }
   if (!source) throw createHttpError(400, 'Bitte eine VL-Quelle angeben.', { code: 'FOREIGN_STOCK_INVALID' });
   const database = await resolveVlDatabase({ ...req, query: { vlScope: source.group ? 'frupack-group' : undefined } }, source.mandantId);
   const [accounts, stock, planning] = await Promise.all([
@@ -51,7 +54,7 @@ async function loadForeignStock(req, input, { requireSupplier = true } = {}) {
   const [supplier] = supplierId ? await runSQLQueryAccess(req.database, `SELECT kd_KdNR AS id,kd_Name1 AS name,kd_Ort AS city
     FROM dbo.tblKunden WHERE kd_KdNR=? AND kd_geloescht=0`, [supplierId]) : [];
   if (requireSupplier && !supplier) {
-    throw createHttpError(422, `Für ${database.name} fehlt das aktive Firmenkonto ${supplierId || 'im Mandantenstamm'} in TES.`,
+    throw createHttpError(422, `Für ${database.name} fehlt das aktive Firmenkonto ${supplierId || 'im Mandantenstamm'} in ${req.database.name}.`,
       { code: 'FOREIGN_STOCK_SUPPLIER_MISSING' });
   }
   const row = stock[0];

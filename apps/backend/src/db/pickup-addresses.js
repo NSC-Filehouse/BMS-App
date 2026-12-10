@@ -1,3 +1,4 @@
+const config = require('../config');
 const { runSQLQueryAccess } = require('./access');
 const { createHttpError } = require('../utils');
 
@@ -45,7 +46,7 @@ async function loadPositionPickupAddress(database, position, query = runSQLQuery
     )
     LEFT JOIN [dbo].[tblKun_LiefAdress] d
       ON d.[kdL_ID] = b.[be_KdNrLI] AND d.[kdL_KdNR] = b.[be_KundenNrKunde]
-    LEFT JOIN [BMS].[dbo].[tblLand] land
+    LEFT JOIN ${config.catalogs.centralSql}.[dbo].[tblLand] land
       ON land.[la_LandISO] = CASE WHEN w.[kdLa_Strecke] = 1 THEN d.[kdL_LK] ELSE w.[kdLa_LK] END
     WHERE p.[beP_BEposID] = ?
   `, [text(position.beNumber)]);

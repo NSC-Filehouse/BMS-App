@@ -1,3 +1,4 @@
+import { contactMailLink } from '../config.js';
 import React from 'react';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import {
@@ -169,7 +170,7 @@ export default function EmployeeDetail() {
             <Divider sx={{ my: 2 }} />
             <DetailRow icon={<PersonIcon fontSize="small" />} label={t('employee_first_name_label')} value={givenName} />
             <DetailRow icon={<PersonIcon fontSize="small" />} label={t('employee_last_name_label')} value={surname} />
-            <DetailRow icon={<EmailIcon fontSize="small" />} label={t('employee_email_label')} value={email} link={email ? `mailto:${email}` : undefined} />
+            <DetailRow icon={<EmailIcon fontSize="small" />} label={t('employee_email_label')} value={email} link={contactMailLink(email)} />
             <DetailRow icon={<PhoneIcon fontSize="small" />} label={t('employee_phone_label')} value={phone} link={phone ? `tel:${phone}` : undefined} />
             {customerId && mandantText && (
               <DetailRow
@@ -184,7 +185,7 @@ export default function EmployeeDetail() {
                 variant="contained"
                 startIcon={<EmailIcon />}
                 component={email ? 'a' : 'button'}
-                href={email ? `mailto:${email}` : undefined}
+                href={contactMailLink(email)}
                 disabled={!email}
               >
                 {t('employee_mail_action')}

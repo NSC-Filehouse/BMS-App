@@ -1,4 +1,5 @@
 const config = require('../config');
+const { localRecordFilter } = require('./local-test-records');
 const logger = require('../logger');
 const { runSQLQueryAccess, runSQLQuerySqlServer } = require('./access');
 const { appTableSql } = require('./app-tables');
@@ -112,7 +113,7 @@ async function claimSpecificOutboxItem(outboxId) {
         INSERTED.[om_Body] AS body,
         INSERTED.[om_Status] AS status,
         INSERTED.[om_AttemptCount] AS attemptCount
-      WHERE [om_ID] = ?
+      WHERE [om_ID] = ?${localRecordFilter('order', '[om_OrderID]')}
         AND [om_AttemptCount] < ?
         AND (
           [om_Status] IN (N'pending', N'failed')
@@ -165,7 +166,7 @@ async function findNextOutboxId() {
   const rows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT TOP 1 [om_ID] AS id
     FROM ${OUTBOX_TABLE} WITH (READPAST)
-    WHERE [om_AttemptCount] < ?
+    WHERE [om_AttemptCount] < ?${localRecordFilter('order', '[om_OrderID]')}
       AND (
         [om_Status] IN (N'pending', N'failed')
         OR ([om_Status] = N'sending' AND [om_LockedAt] < DATEADD(MINUTE, -10, SYSUTCDATETIME()))
@@ -254,7 +255,7 @@ async function releaseReservationsForSentOrders(limit = 25) {
     INNER JOIN ${OUTBOX_TABLE} AS m
       ON m.[om_OrderID] = o.[ta_id]
      AND m.[om_Status] = N'sent'
-    WHERE o.[ta_Status] IN (1, 2)
+    WHERE o.[ta_Status] IN (1, 2)${localRecordFilter('order', 'o.ta_id')}
       AND p.[tap_reservation_in_kg] > 0
     ORDER BY o.[ta_id] ASC
   `);

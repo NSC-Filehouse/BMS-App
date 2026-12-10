@@ -1,14 +1,14 @@
 const config = require('../config');
 const { runSQLQuerySqlServer } = require('../db/access');
 const { appTableSql } = require('../db/app-tables');
-const { P, dbIdentifier } = require('./storage');
+const { P } = require('./storage');
 
 // A temp order may still be a draft or in rework. Each linked position must
 // belong to a completed order whose returned index exists in this tenant.
 async function confirmedOfferOrders(database, ids) {
   const relevant = [...new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
   if (!relevant.length) return new Set();
-  const erp = dbIdentifier(database.databaseName);
+  const erp = config.catalogs.databaseSql(database.databaseName);
   const rows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT p.tagp_offer_id AS id FROM ${P} p
     LEFT JOIN ${appTableSql('tempOrderPosition')} op ON op.tap_id=p.tagp_order_position_id AND op.tap_offer_position_id=p.tagp_id

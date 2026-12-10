@@ -1,10 +1,11 @@
+const config = require('../config');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('./access');
 const { createHttpError } = require('../utils');
 const { isCustomerRollbackPreviewExecutable } = require('../customer-creation-policy');
 const { hasExecutiveAccess, TEST_MANDANT_ID, TEST_MANDANT_CODE } = require('../executive-access');
 
 // Deliberately fixed to the authorized central database and app-owned schema.
-const DATABASE = 'BMS';
+const DATABASE = config.sql.database;
 function requireHistorySchema(error) {
   if (error?.number === 208 || error?.originalError?.info?.number === 208) {
     throw createHttpError(503, 'Die Datenbankmigration für die Kundenanlage-Historie fehlt.', { code: 'CUSTOMER_CREATION_SCHEMA_MISSING' });

@@ -178,7 +178,7 @@ async function loadGroupBuyers(database, userIdentity, article, localCustomers, 
     const local = Number(mandant.firmaId) === localId;
     const shortName = text(mandant.shortName || database.shortName || mandant.firmaId).toUpperCase();
     if (!local && !article.name) return [];
-    const target = local ? database : { firmaId: Number(mandant.firmaId), databaseName: `BMS.${shortName}` };
+    const target = local ? database : { firmaId: Number(mandant.firmaId), databaseName: config.catalogs.tenant(shortName) };
     const { customers } = await loadArticleCustomers(target, userIdentity, article.index,
       { mandants, articleName: local ? '' : article.name });
     const entries = local ? [...customers, ...recorded] : customers;

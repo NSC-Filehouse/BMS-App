@@ -2,7 +2,7 @@ const { createHttpError } = require('../utils');
 const { productAvailabilitySource } = require('../db/product-availability');
 const { buildTempOrderPlanningQuery } = require('../db/temp-order-planning');
 const { lockTempOrderAvailability } = require('../db/temp-order-availability');
-const { dbIdentifier } = require('./storage');
+const config = require('../config');
 const { parseMandantIdFromBeNumber } = require('../mandant-prefix');
 
 // Runs on the central transaction: stock claims and the offer commit atomically.
@@ -17,7 +17,7 @@ async function synchronizeReservations(
 ) {
   if (![...oldPositions, ...positions].some((p) => p.reserve)) return;
   await lockTempOrderAvailability(query, req.database.firmaId);
-  const db = dbIdentifier(req.database.databaseName);
+  const db = config.catalogs.databaseSql(req.database.databaseName);
   const table = `${db}.[dbo].[tblBest_Pos_Reserviert]`;
   const source = productAvailabilitySource('v').replaceAll(
     '[dbo].',

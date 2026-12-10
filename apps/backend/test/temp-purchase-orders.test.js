@@ -141,6 +141,7 @@ function fixture(options = {}) {
     packagingKey: (value) => value,
   };
   const dependencies = {
+    '../db/local-test-records': require('../src/db/local-test-records'),
     crypto: require('node:crypto'), express: { Router: () => router }, '../config': { sql: { database: 'mock' } }, '../logger': {}, '../utils': require('../src/utils'),
     '../middlewares/mandant.middleware': { requireMandant(req, res, next) { next(); } },
     '../middlewares/pilot-feature.middleware': options.routing ? require('../src/middlewares/pilot-feature.middleware') : { requirePilotFeature: () => () => {} },

@@ -1,3 +1,5 @@
+const { nsc } = require('../local-test-policy');
+const { localRecordFilter } = require('./local-test-records');
 const config = require('../config');
 const logger = require('../logger');
 const { runSQLQueryAccess, runSQLQueryFx, runSQLQuerySqlServer } = require('./access');
@@ -170,7 +172,7 @@ async function loadStatus2Candidates(limit = MAX_SCAN_COUNT) {
     FROM ${TEMP_ORDER_TABLE} AS o
     LEFT JOIN ${VL_MAIL_ORDER_STATE_TABLE} AS s
       ON [s].[vmos_OrderID] = [o].[ta_id]
-    WHERE [o].[ta_Status] = 2
+    WHERE [o].[ta_Status] = 2${localRecordFilter('order', 'o.ta_id')}
       AND (
         [s].[vmos_OrderID] IS NULL
         OR COALESCE([s].[vmos_LastStatus], -1) <> 2
@@ -337,6 +339,7 @@ async function loadExcelAdRows(companyId) {
 }
 
 async function getVlMailRecipients(companyId) {
+  if (config.localTest) return [{ address: nsc.email, source: 'local_test' }];
   const numericCompanyId = Number(companyId);
   if (numericCompanyId === TEST_MANDANT_ID) return [...TEST_MANDANT_RECIPIENTS];
 
@@ -537,7 +540,7 @@ async function claimSpecificVlMail(outboxId) {
       INSERTED.[vmo_Body] AS body,
       INSERTED.[vmo_Status] AS status,
       INSERTED.[vmo_AttemptCount] AS attemptCount
-    WHERE [vmo_ID] = ?
+    WHERE [vmo_ID] = ?${localRecordFilter('order', '[vmo_OrderID]')}
       AND [vmo_AttemptCount] < ?
       AND (
         [vmo_Status] IN (N'pending', N'failed')
@@ -552,7 +555,7 @@ async function findNextVlMailId() {
   const rows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT TOP 1 [vmo_ID] AS id
     FROM ${VL_MAIL_OUTBOX_TABLE} WITH (READPAST)
-    WHERE [vmo_AttemptCount] < ?
+    WHERE [vmo_AttemptCount] < ?${localRecordFilter('order', '[vmo_OrderID]')}
       AND (
         [vmo_Status] IN (N'pending', N'failed')
         OR ([vmo_Status] = N'sending' AND [vmo_LockedAt] < DATEADD(MINUTE, -10, SYSUTCDATETIME()))

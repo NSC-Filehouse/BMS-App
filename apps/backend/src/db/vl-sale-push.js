@@ -1,3 +1,4 @@
+const { localRecordFilter } = require('./local-test-records');
 const config = require('../config');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('./access');
 const { appTableSql } = require('./app-tables');
@@ -204,7 +205,7 @@ async function loadPendingVlSalePushes(limit = 10) {
       [vps_ID] AS stateId,
       [vps_OrderID] AS orderId
     FROM ${VL_SALE_PUSH_STATE_TABLE} WITH (READPAST)
-    WHERE [vps_AttemptCount] <= ?
+    WHERE [vps_AttemptCount] <= ?${localRecordFilter('order', '[vps_OrderID]')}
       AND (
         [vps_Status] IN (N'pending', N'failed')
         OR ([vps_Status] = N'sending' AND [vps_LockedAt] < DATEADD(MINUTE, -10, SYSUTCDATETIME()))

@@ -1,5 +1,7 @@
 const { MailServiceClient } = require('@filehouse/mailservice-client');
 const config = require('../config');
+const { localRecordFilter, markLocalRecord } = require('./local-test-records');
+const { mailForTransport } = require('../local-test-policy');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('./access');
 const { berlinDate } = require('../options/read');
@@ -82,6 +84,7 @@ async function writeOfferMail(query, offer, tempOfferId, existing, createdBy) {
     OUTPUT inserted.Id AS id
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS decimal(19,4)), N'EUR', ?, ?)
   `, [offer.companyId, offer.positionId ?? null, offer.stockPositionKey ?? null, tempOfferId, offer.customerId, ...fields])).rows[0].id;
+  await markLocalRecord(query, 'offerMail', id);
   const replyAddress = offerCustomerReplyAddress(offer);
   const sender = String(offer.senderCode ?? '').trim().toUpperCase();
   const ownTestOffer = offer.companyId === 0 && sender && sender === String(createdBy ?? '').trim().toUpperCase();
@@ -179,7 +182,7 @@ async function claimOffer() {
       FROM ${outbox} o WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
       JOIN ${documents} d ON d.OptionOfferMailId = o.Id
       LEFT JOIN ${H} h ON h.tag_id=o.TempOfferId AND h.tag_company_id=o.CompanyId
-      WHERE (o.NextAttemptAt IS NULL OR o.NextAttemptAt <= SYSUTCDATETIME())
+      WHERE (o.NextAttemptAt IS NULL OR o.NextAttemptAt <= SYSUTCDATETIME())${localRecordFilter('offerMail', 'o.Id')}
         AND (o.Status = N'submitted' OR (o.Status = N'unknown' AND o.MailServiceId IS NOT NULL)
           OR (o.Status IN (N'pending', N'sending') AND h.tag_id IS NOT NULL AND
             (h.tag_status IN (3,4,5) OR (${readyPdfSql})
@@ -308,7 +311,7 @@ async function deliverOffer(client, row) {
 
   let response;
   try {
-    response = row.status === 'submitted' ? await client.getMail(row.mailServiceId) : await client.submitMail(request);
+    response = row.status === 'submitted' ? await client.getMail(row.mailServiceId) : await client.submitMail(mailForTransport(request));
   } catch (error) {
     const rejected = row.status === 'sending' && row.attempt === 1 && [400, 401, 403, 422].includes(error.statusCode);
     const state = row.status === 'submitted' ? 'submitted' : rejected ? 'failed' : row.attempt >= 5 ? 'unknown' : 'sending';

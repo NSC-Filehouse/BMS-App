@@ -4,6 +4,28 @@ Installation, das einzige aktuelle SQL-Installationsskript und Schema-Prüfungen
 [INSTALLATION.md](docs/INSTALLATION.md).
 Tabellen mit Zweck und aktuellem Fehlbestand: [DATENBANKTABELLEN.md](docs/DATENBANKTABELLEN.md).
 
+## Lokale Testinstanz unter Windows
+
+`npm run start:local-test` baut die Oberfläche nach `dist-local-test` und öffnet
+die App für das ausführende Windows-Domänenkonto. Browser und API teilen sich
+`http://127.0.0.1:15173/bms-app/`. Der Start setzt `BMS_APP_MODE=test`. Zum
+erneuten Anmelden die Verknüpfung `%LOCALAPPDATA%\BMS-App-Test\BMS-App Test öffnen.url`
+im eigenen Profil öffnen. Sie enthält einen privaten Anmeldeschlüssel und gilt
+bis zum nächsten Start. Im Terminal beendet Strg+C die lokale Instanz.
+
+Die fachlichen Daten stammen aus `BMS.Entwicklung` und den Mandantenspiegeln.
+Nach einer neuen Spiegelung im Entwicklungskatalog die Upgrades
+`offer-duration.sql`, `foreign-stock-purchase.sql`, `intercompany-flags.sql`
+und anschließend [das lokale Schema](apps/backend/sql/local-test/schema.sql)
+per Windows-Anmeldung anwenden. Die Test-App prüft das Schema beim Start.
+
+App-Mails gehen an NSC. Push lässt sich unter Einstellungen im lokalen Browser
+für NSC aktivieren. Der lokale Versand verwendet separat registrierte Geräte.
+Testaufträge und Testbestellungen laufen über die regulären Belegmasken.
+ERP-HTTP-APIs, der produktive PDF-Dateipfad, die tägliche Rundmail und die
+allgemeine Erinnerung für offene Belege sind lokal deaktiviert. Der CS öffnet
+für die Gegenbuchung das Entwicklungs-ERP des Liefermandanten.
+
 ## App-Zugriff für die Geschäftsführung
 
 Dietmar Meyer, Stefan Göde, Mark Winkler und Olaf Bader erhalten App-Vollzugriff

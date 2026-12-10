@@ -162,7 +162,7 @@ function loadWithMocks(filename, mocks) {
 
 test('the shared MAJA queue freezes the selected Incoterm in the customer master language', async () => {
   const { queueErpSubmission } = loadWithMocks(path.resolve(__dirname, '../src/offers/erp-submission.js'), {
-    '../config': { sql: {}, offerApi: { baseAddress: 'https://erp.example.invalid', environment: 'produktiv' } },
+    '../config': { sql: {}, catalogs: require('../src/db/catalogs').createCatalogs({}), offerApi: { baseAddress: 'https://erp.example.invalid', environment: 'produktiv' } },
     './bms-offer-api': { ...require('../src/offers/bms-offer-api'), assertBmsOfferAvailable: () => {} },
   });
   const database = { shortName: 'FRU', databaseName: 'BMS.FRU' };

@@ -17,6 +17,7 @@ node_modules/
 
 # Build and bundler output
 dist/
+dist-local-test/
 build/
 out/
 coverage/

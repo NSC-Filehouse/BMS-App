@@ -1,3 +1,4 @@
+const { localRecordFilter } = require('./local-test-records');
 const config = require('../config');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('./access');
@@ -52,7 +53,7 @@ function buildReworkOrderScanSql(tableName = TEMP_ORDER_TABLE) {
       [ta_return_comment] AS returnComment,
       [ta_CreatedBy] AS createdBy
     FROM ${tableName}
-    WHERE COALESCE([ta_Status], 0) IN (0, 1, 2, 3)
+    WHERE COALESCE([ta_Status], 0) IN (0, 1, 2, 3)${localRecordFilter('order', '[ta_id]')}
     ORDER BY COALESCE([ta_LastModifiedDate], CONVERT(datetime2, '19000101')) ASC, [ta_id] ASC
   `;
 }

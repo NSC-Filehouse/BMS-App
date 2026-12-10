@@ -1,4 +1,5 @@
 const config = require('../config');
+const { localRecordFilter } = require('./local-test-records');
 const logger = require('../logger');
 const { runSQLQuerySqlServer } = require('./access');
 const { appTableSql } = require('./app-tables');
@@ -30,7 +31,7 @@ async function loadMandantDatabase(companyId) {
   `, [companyId]);
   const shortName = asText(rows?.[0]?.shortName).toUpperCase().replace(/[^A-Z0-9_]/g, '');
   return shortName ? {
-    databaseName: `BMS.${shortName}`,
+    databaseName: config.catalogs.tenant(shortName),
     name: asText(rows?.[0]?.name) || shortName,
     shortName,
   } : null;
@@ -73,7 +74,7 @@ async function claimCsOutbox(outboxId) {
     UPDATE ${CS_OUTBOX_TABLE} WITH (ROWLOCK, UPDLOCK, READPAST)
     SET [pcom_Status]=N'sending', [pcom_AttemptCount]=[pcom_AttemptCount]+1, [pcom_LockedAt]=SYSUTCDATETIME(), [pcom_LastModifiedDate]=SYSUTCDATETIME()
     OUTPUT INSERTED.[pcom_ID] AS id, INSERTED.[pcom_PurchaseOrderID] AS orderId, INSERTED.[pcom_Recipient] AS recipient, INSERTED.[pcom_Subject] AS subject, INSERTED.[pcom_Body] AS body, INSERTED.[pcom_AttemptCount] AS attemptCount
-    WHERE [pcom_ID]=? AND [pcom_AttemptCount] < ? AND ([pcom_Status] IN (N'pending',N'failed') OR ([pcom_Status]=N'sending' AND [pcom_LockedAt] < DATEADD(MINUTE,-10,SYSUTCDATETIME()))) AND ([pcom_NextAttemptAt] IS NULL OR [pcom_NextAttemptAt] <= SYSUTCDATETIME())
+    WHERE [pcom_ID]=?${localRecordFilter('purchase', '[pcom_PurchaseOrderID]')} AND [pcom_AttemptCount] < ? AND ([pcom_Status] IN (N'pending',N'failed') OR ([pcom_Status]=N'sending' AND [pcom_LockedAt] < DATEADD(MINUTE,-10,SYSUTCDATETIME()))) AND ([pcom_NextAttemptAt] IS NULL OR [pcom_NextAttemptAt] <= SYSUTCDATETIME())
   `, [outboxId, config.orderMail.maxAttempts]);
   return rows?.[0] || null;
 }
@@ -127,7 +128,7 @@ async function queueMissingCsMails(limit = 5) {
   const rows = await runSQLQuerySqlServer(config.sql.database, `
     SELECT TOP 50 o.[tb_id] AS id
     FROM ${ORDER_TABLE} o
-    WHERE o.[tb_status] IN (1,2)
+    WHERE o.[tb_status] IN (1,2)${localRecordFilter('purchase', 'o.tb_id')}
       AND NOT EXISTS (SELECT 1 FROM ${CS_OUTBOX_TABLE} c WHERE c.[pcom_PurchaseOrderID] = o.[tb_id])
     ORDER BY o.[tb_id] ASC
   `, []);
@@ -150,7 +151,7 @@ async function processPendingPurchaseOrderMails(limit = 5) {
   workerRunning = true;
   try {
     await queueMissingCsMails(limit);
-    const csRows = await runSQLQuerySqlServer(config.sql.database, `SELECT TOP 50 [pcom_ID] AS id FROM ${CS_OUTBOX_TABLE} WHERE [pcom_Status] IN (N'pending',N'failed') AND ([pcom_NextAttemptAt] IS NULL OR [pcom_NextAttemptAt] <= SYSUTCDATETIME()) ORDER BY [pcom_ID] ASC`, []);
+    const csRows = await runSQLQuerySqlServer(config.sql.database, `SELECT TOP 50 [pcom_ID] AS id FROM ${CS_OUTBOX_TABLE} WHERE [pcom_Status] IN (N'pending',N'failed')${localRecordFilter('purchase', '[pcom_PurchaseOrderID]')} AND ([pcom_NextAttemptAt] IS NULL OR [pcom_NextAttemptAt] <= SYSUTCDATETIME()) ORDER BY [pcom_ID] ASC`, []);
     for (const row of (csRows || []).slice(0, limit)) await processPurchaseOrderCsMailOutboxById(Number(row.id));
   } catch (error) {
     logger.warn(`Einkaufsmail-Outbox konnte nicht verarbeitet werden: ${error?.message || error}`);

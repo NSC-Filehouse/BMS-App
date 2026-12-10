@@ -30,7 +30,10 @@ function parseIntegerList(value, fallback = '') {
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
+const catalogs = require('./db/catalogs').createCatalogs(process.env);
 const config = {
+  catalogs,
+  localTest: catalogs.localTest,
   env: process.env.NODE_ENV || 'development',
 
   host: process.env.HOST || '0.0.0.0',
@@ -165,7 +168,7 @@ const config = {
     port: toInt(process.env.BMS_SQL_PORT, 1433),
     instanceName: (process.env.BMS_SQL_INSTANCE_NAME || '').trim(),
     instance: (process.env.BMS_SQL_INSTANCE || '').trim(),
-    database: (process.env.BMS_SQL_DATABASE || 'BMS').trim(),
+    database: catalogs.central,
     user: (process.env.BMS_SQL_USER || '').trim(),
     password: String(process.env.BMS_SQL_PASSWORD || '').trim(),
     encrypt: toBool(process.env.BMS_SQL_ENCRYPT, false),
@@ -227,10 +230,7 @@ const config = {
     encrypt: toBool(process.env.FX_SQL_ENCRYPT, false),
     trustServerCertificate: toBool(process.env.FX_SQL_TRUST_SERVER_CERTIFICATE, true),
     connectionTimeoutSec: toInt(process.env.FX_SQL_CONNECTION_TIMEOUT_SEC, 15),
-    databases: {
-      mandantManager: (process.env.FX_SQL_DATABASE_MANDANT_MANAGER || 'BMSFX_MandantManager_Entwicklung').trim(),
-      mlPlastics: (process.env.FX_SQL_DATABASE_ML_PLASTICS || 'BMSFX_MLPlastics_Entwicklung').trim(),
-    },
+    databases: catalogs.fx,
     views: {
       mitarbeiter: (process.env.FX_SQL_VIEW_MITARBEITER || 'vwtblMitarbeiter').trim(),
       mitarbeiterMandant: (process.env.FX_SQL_VIEW_MITARBEITER_MANDANT || 'vwtblMitarbeiterMandant').trim(),
@@ -281,5 +281,23 @@ const config = {
     },
   },
 };
+
+if (config.localTest) {
+  config.host = '127.0.0.1';
+  config.port = 15173;
+  config.apiBasePath = '/bms-app/api';
+  config.cors.enabled = false;
+  config.customerApi.enabled = false;
+  config.customerApi.writeEnabled = false;
+  config.customerApi.baseAddress = '';
+  config.offerApi.enabled = false;
+  config.offerApi.baseAddress = '';
+  config.orderMail.ewsFallback = false;
+  config.documents.baseFilePath = '';
+  config.documents.baseFilePathServer = '';
+  config.optionOfferMail.appUrl = `http://${config.host}:${config.port}/bms-app`;
+  config.sql.appTables.pushSubscription = 'LocalTestPushSubscription';
+  if (config.sql.appSchema !== 'BMSApp') throw Error('Local test requires the BMSApp schema');
+}
 
 module.exports = config;

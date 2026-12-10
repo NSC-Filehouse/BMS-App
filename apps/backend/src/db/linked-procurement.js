@@ -1,4 +1,5 @@
 const config = require('../config');
+const { localRecordFilter } = require('./local-test-records');
 const logger = require('../logger');
 const { runSQLQueryAccess, runSQLQuerySqlServer } = require('./access');
 const { appTableDisplayName, appTableSql } = require('./app-tables');
@@ -233,7 +234,7 @@ async function runLinkedProcurement(finalizePurchase) {
     const pending = await run(`
       SELECT o.ta_id AS id,o.ta_company_id AS companyId,o.ta_CreatedBy AS owner,o.ta_Status AS orderStatus
       FROM ${orders} o
-      WHERE o.ta_Status IN (0,1,3) AND o.ta_procurement_notified_at IS NULL
+      WHERE o.ta_Status IN (0,1,3)${localRecordFilter('order', 'o.ta_id')} AND o.ta_procurement_notified_at IS NULL
         AND EXISTS (SELECT 1 FROM ${positions} p JOIN ${purchasePositions} pp ON pp.tbp_id=p.tap_purchase_position_id
           JOIN ${purchases} b ON b.tb_id=pp.tbp_tb_id AND b.tb_company_id=o.ta_company_id
           WHERE p.tap_ta_id=o.ta_id AND (

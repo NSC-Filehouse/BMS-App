@@ -165,17 +165,34 @@ app.use(config.apiBasePath, vlMailRouter);
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(config.port, config.host, () => {
+function startWorkers() {
   logger.info(`BMS backend listening on http://${config.host}:${config.port}${config.apiBasePath}`);
   startOrderMailOutboxWorker();
   startCreditLimitMailOutboxWorker();
-  startUnfinalizedOrderReminderWorker();
+  if (!config.localTest) startUnfinalizedOrderReminderWorker();
   startLinkedProcurementWorker(tempPurchaseOrdersRouter.finalizePurchase);
   startTempOrderReworkPushWorker();
   startVlCompletionMailWorker();
-  startDailyVlMailWorker();
+  if (!config.localTest) startDailyVlMailWorker();
   startPurchaseOrderMailWorker();
   startOptionOfferMailWorker();
   startOfferReplyNotifications();
-  startOfferErpWorker();
-});
+  if (!config.localTest) startOfferErpWorker();
+}
+
+async function start() {
+  let server = app;
+  let local;
+  if (config.localTest) {
+    local = await require('./local-test-server').prepareLocalServer();
+    server = express();
+    local.authentication(server);
+    server.use((req, res, next) => req.path.startsWith(config.apiBasePath + '/') ? app(req, res, next) : next());
+    local.frontend(server);
+  }
+  server.listen(config.port, config.host, () => {
+    local?.open();
+    startWorkers();
+  });
+}
+start().catch(error => { console.error(error.message); process.exit(1); });

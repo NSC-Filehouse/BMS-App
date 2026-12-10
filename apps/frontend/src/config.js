@@ -22,6 +22,11 @@ function parseIntegerList(value) {
 export const MANDANT_EXCLUDE_IDS = parseIntegerList(runtimeEnv.VITE_MANDANT_EXCLUDE_IDS);
 MANDANT_EXCLUDE_IDS.add(18);
 
+// The local app exposes direct mail actions only through its NSC-only transport.
+export function contactMailLink(email) {
+  return email && runtimeEnv.VITE_LOCAL_TEST !== 'true' ? `mailto:${email}` : undefined;
+}
+
 export const RESOURCES = {
   customers: { key: 'customers', label: 'Kunden', pk: 'kd_KdNR' },
   products:  { key: 'products',  label: 'Produkte', pk: 'agA_Artikelindex' },

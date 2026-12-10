@@ -1,3 +1,4 @@
+const config = require('../config');
 const { runSQLQueryAccess, runSQLQuerySqlServer } = require('./access');
 const { isAppCreatedPrivateCustomer } = require('./customer-creation-history');
 const countryCache = new Map();
@@ -10,7 +11,7 @@ async function resolveCustomerOrderRequirements(database, customer) {
     const code = String(customer.kd_LK || '').trim().toUpperCase();
     let country = countryCache.get(code);
     if (code && (!country || country.until < Date.now())) {
-      const rows = await runSQLQuerySqlServer('BMS', `SELECT TOP (1) [la_ISOalpha2] AS [iso], [la_EU_Land] AS [euLand]
+      const rows = await runSQLQuerySqlServer(config.sql.database, `SELECT TOP (1) [la_ISOalpha2] AS [iso], [la_EU_Land] AS [euLand]
         FROM [dbo].[tblLand] WHERE [la_LandISO]=? OR [la_ISOalpha2]=?`, [code, code]);
       country = { value: rows[0] || null, until: Date.now() + 300000 };
       countryCache.set(code, country);

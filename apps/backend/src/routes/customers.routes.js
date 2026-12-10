@@ -1030,7 +1030,7 @@ router.get('/delivery-address-country-types', requireMandant, asyncHandler(async
       count: data.length,
       idField: 'la_LandISO',
       displayField: 'la_ISOalpha2',
-      databaseName: 'BMS',
+      databaseName: config.sql.database,
     },
     error: null,
   });

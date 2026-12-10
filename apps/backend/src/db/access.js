@@ -94,6 +94,7 @@ function bindQuestionParams(query, params) {
 
 async function getPool(databaseName, target = 'bms') {
   const dbName = sanitizeDatabaseName(databaseName);
+  config.catalogs.assertTarget(dbName, target);
   const poolKey = `${target}:${dbName}`;
   let poolPromise = pools.get(poolKey);
   if (!poolPromise) {

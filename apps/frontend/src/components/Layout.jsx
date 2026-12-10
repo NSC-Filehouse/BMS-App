@@ -321,7 +321,7 @@ export default function Layout() {
             sx={{ width: 48, height: 48, mr: 1 }}
           />
           <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-
+            {import.meta.env.VITE_LOCAL_TEST === 'true' && 'Lokales Testsystem'}
           </Typography>
           <Box
             sx={{

@@ -2,6 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { createHash } = require('node:crypto');
 const config = require('../config');
+const { markLocalRecord } = require('../db/local-test-records');
 const { loadPackagingTypes } = require('../db/packaging-types');
 const { asyncHandler, createHttpError, sendEnvelope, parseListParams } = require('../utils');
 const { requireMandant, requireMandantRead } = require('../middlewares/mandant.middleware');
@@ -2253,6 +2254,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
       throw createHttpError(500, 'Temp order create verification failed.', { code: 'TEMP_ORDER_CREATE_FAILED' });
     }
 
+    await markLocalRecord(query, 'order', createdRow.ta_id);
     if (hasProcurement) await query(`UPDATE ${TEMP_ORDER_TABLE} SET ta_procurement_request_id=? WHERE ta_id=?`,
       [procurementRequestId, createdRow.ta_id]);
     await insertTempOrderAttachments(query, {

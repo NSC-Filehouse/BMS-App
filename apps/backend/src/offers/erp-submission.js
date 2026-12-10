@@ -3,7 +3,7 @@ const config = require('../config');
 const logger = require('../logger');
 const { runSQLQuerySqlServer, withSqlTransaction } = require('../db/access');
 const { createHttpError } = require('../utils');
-const { H, P, bmsOfferNumberSql, dbIdentifier, read } = require('./storage');
+const { H, P, bmsOfferNumberSql, read } = require('./storage');
 const { incotermCode } = require('../incoterm');
 const { TEST_MANDANT_ID, TEST_MANDANT_CODE } = require('../executive-access');
 const { createSampleOfferPdf } = require('../options/offer-documents');
@@ -28,7 +28,7 @@ async function offerErpSendEnabled(database) {
 async function resolveErpDeliveryTerms(query, database, header) {
   const selected = String(header.deliveryTerms ?? '').trim();
   if (!selected) return undefined;
-  const db = dbIdentifier(database.databaseName);
+  const db = config.catalogs.databaseSql(database.databaseName);
   const { rows } = await query(`
     SELECT customerLanguage.code AS language, term.lib_Lieferbedingung AS text
     FROM ${db}.dbo.tblKunden k

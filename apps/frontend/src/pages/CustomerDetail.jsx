@@ -1,3 +1,4 @@
+import { contactMailLink } from '../config.js';
 import React from 'react';
 import { BackAwareAccordion as Accordion, DisclosureBackButton, useBackDisclosure } from '../components/DisclosureBack.jsx';
 import {
@@ -1884,7 +1885,7 @@ export default function CustomerDetail() {
                                 icon={<EmailIcon fontSize="small" />}
                                 label={t('email_label')}
                                 value={rep.email}
-                                link={`mailto:${rep.email}`}
+                                link={contactMailLink(rep.email)}
                               />
                             )}
                           </Box>

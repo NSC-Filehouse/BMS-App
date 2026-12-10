@@ -1,3 +1,5 @@
+const config = require('../config');
+const { mailForTransport, nsc } = require('../local-test-policy');
 const EWS = require('ews-javascript-api');
 const EWSAuth = require('ews-javascript-api-auth');
 const {
@@ -68,6 +70,7 @@ function resolveMandantMailDistributor(companyId, orderMailConfig) {
 }
 
 function resolveOrderMailRecipient(companyId, orderMailConfig) {
+  if (config.localTest) return { ok: true, address: nsc.email, source: 'local_test' };
   const mandantId = Number(companyId);
   if (mandantId === TEST_MANDANT_ID) {
     return {
@@ -323,6 +326,7 @@ async function sendOrderMailViaEws({
   attachment,
   isBodyHtml = false,
 }) {
+  if (config.localTest) throw Error('Exchange-Direktversand ist im lokalen Test deaktiviert.');
   const validation = validateEwsConfig(orderMailConfig);
   if (!validation.ok) {
     throw new Error(validation.missing?.length
@@ -445,7 +449,7 @@ async function sendOrderMail({
         apiKeyHeaderName: mailServiceConfig.apiKeyHeaderName,
         timeoutMs: mailServiceConfig.timeoutMs,
       });
-      const response = await client.submitMail({
+      const response = await client.submitMail(mailForTransport({
         clientMessageId,
         subject,
         body,
@@ -468,7 +472,7 @@ async function sendOrderMail({
           contentType: attachmentItem.mimeType,
           content: attachmentItem.buffer,
         })),
-      });
+      }));
       return { transport: 'mailservice', accepted: true, response };
     } catch (error) {
       mailServiceError = error;

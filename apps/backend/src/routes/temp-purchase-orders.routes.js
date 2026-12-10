@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const config = require('../config');
+const { markLocalRecord } = require('../db/local-test-records');
 const logger = require('../logger');
 const { asyncHandler, createHttpError, sendEnvelope, parseListParams } = require('../utils');
 const { requireMandant } = require('../middlewares/mandant.middleware');
@@ -804,6 +805,7 @@ async function savePurchaseDraft(query, req, draft) {
     contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency,
     positions.some(position => position.foreignStock)]);
   const id = result.rows[0].id;
+  await markLocalRecord(query, 'purchase', id);
   await insertPurchasePositions(query, id, positions, currency, user, now);
   if (reserveOrderPosition) {
     await reservePurchaseOrderPosition(query, { companyId, user, purchaseId: id, position: positions[0] });

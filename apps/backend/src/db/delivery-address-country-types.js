@@ -1,6 +1,7 @@
+const config = require('../config');
 const { runSQLQuerySqlServer } = require('./access');
 
-const COUNTRY_DATABASE = 'BMS';
+const COUNTRY_DATABASE = config.sql.database;
 
 function asText(value) {
   if (value === null || value === undefined) return '';
