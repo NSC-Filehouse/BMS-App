@@ -317,7 +317,7 @@ async function savePushSettingsForUser(identityOrEmail, settings) {
   return getPushSettingsForUser(identityOrEmail);
 }
 
-async function sendPushNotificationsForTimelineEntries(entries) {
+async function sendPushNotificationsForTimelineEntries(entries, { includeSender = false } = {}) {
   const list = Array.isArray(entries) ? entries : [];
   const summary = {
     delivered: 0,
@@ -359,7 +359,7 @@ async function sendPushNotificationsForTimelineEntries(entries) {
         if (!(await canUserReceivePushForCompany(targetEmail, companyId))) {
           continue;
         }
-        if (targetEmail && sourceEmail && targetEmail === sourceEmail && !isFilehouseEmail(sourceEmail)) {
+        if (!includeSender && targetEmail === sourceEmail && !isFilehouseEmail(sourceEmail)) {
           continue;
         }
         summary.subscriptions += 1;

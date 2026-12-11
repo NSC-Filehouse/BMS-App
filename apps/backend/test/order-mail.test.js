@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
 
 const {
   ORDER_MAIL_SUBJECT,
@@ -377,6 +379,53 @@ test('ERP sales representative is carried into the status-2 timeline push entry'
   assert.equal(entries[0].userShortCode, 'ETO');
   assert.equal(entries[0].userEmail, 'eto@example.test');
   assert.equal(entries[0].payloadJson.erpOrderIndex, '3-03-26-01731');
+});
+
+test('status-2 sales can notify the ERP sales representative through the mandant push', async () => {
+  const filename = require.resolve('../src/db/push');
+  const realRequire = createRequire(filename);
+  const companyId = 10;
+  const salesEmail = 'sales@example.test';
+  const otherEmail = 'colleague@example.test';
+  const sent = [];
+  const mocks = {
+    '../config': {
+      ...config,
+      localTest: false,
+      push: { vapidPublicKey: 'test', vapidPrivateKey: 'test', vapidSubject: 'mailto:test@example.test' },
+    },
+    './access': {
+      async runSQLQuerySqlServer(_database, sql, params) {
+        assert.match(sql, /ps_IsActive\] = 1/);
+        assert.match(sql, /pms_Enabled\] = 1/);
+        assert.deepEqual(params, [companyId]);
+        return [
+          { endpoint: 'sales-device', userEmail: salesEmail },
+          { endpoint: 'colleague-device', userEmail: otherEmail },
+        ];
+      },
+    },
+    './databases': { async getMandantsForUser() { return [{ firmaId: companyId }]; } },
+    './users': { async getUserIdentityByEmail(email) { return { email, mainCompanyId: companyId }; } },
+    'web-push': { setVapidDetails() {}, async sendNotification(device) { sent.push(device.endpoint); } },
+  };
+  const mod = { exports: {} };
+  new Function('module', 'require', readFileSync(filename, 'utf8'))(mod,
+    name => mocks[name] || realRequire(name));
+
+  const entries = buildSaleTimelineEntries({
+    order: { id: 151, companyId },
+    positions: [{ article: 'Artikel A', amountInKg: 1000 }],
+    salesRepresentative: 'ETO',
+    userEmail: salesEmail,
+  });
+  const normalPush = await mod.exports.sendPushNotificationsForTimelineEntries(entries);
+  assert.equal(normalPush.delivered, 1);
+  assert.deepEqual(sent.splice(0), ['colleague-device']);
+
+  const salePush = await mod.exports.sendPushNotificationsForTimelineEntries(entries, { includeSender: true });
+  assert.equal(salePush.delivered, 2);
+  assert.deepEqual(sent, ['sales-device', 'colleague-device']);
 });
 
 test('BMS can send an HTML VL completion body through MailService', async () => {

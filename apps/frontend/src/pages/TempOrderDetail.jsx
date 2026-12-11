@@ -416,12 +416,10 @@ export default function TempOrderDetail() {
             <InfoRow label={t('order_received_from')} value={item.receivedFrom} />
             <InfoRow label={t('order_completed')} value={orderIsFinalized ? t('yes_label') : t('no_label')} />
             <Box sx={{ py: 0.75 }}>
-              {!item.orderIndex && (
-                <InfoRow
-                  label={t('temp_order_status')}
-                  value={getTempOrderStatusLabel(t, orderStatus, item.completed)}
-                />
-              )}
+              <InfoRow
+                label={t('temp_order_status')}
+                value={getTempOrderStatusLabel(t, orderStatus, item.completed)}
+              />
               {orderHasEditableStatus && item.readOnly && (
                 <Alert severity="info" sx={{ mt: 0.75 }}>
                   {t('temp_order_read_only_hint')}
