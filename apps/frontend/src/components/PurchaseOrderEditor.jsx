@@ -60,7 +60,8 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       if (locked) return;
       update((previous) => {
         const original = [...new Set(previous.positions.map((p) => packagingKey(p.originalPackagingType)))];
-        const packageValue = previous.packagingType || (original.length === 1 ? original[0] : '');
+        const sourcePackaging = isNew && sourceParam ? data.foreignStockPackagingType : '';
+        const packageValue = previous.packagingType || (original.length === 1 ? original[0] : '') || sourcePackaging;
         const packaging = data.packagingTypes.find((p) => Number(previous.packagingTypeId) === p.id)
           || data.packagingTypes.find((p) => packageValue && p.aliases.some((alias) => packagingKey(alias) === packagingKey(packageValue)));
         const deliveryTermText = previous.deliveryTermText || (isOptionPurchase ? '' : data.defaults.deliveryTermText);
@@ -74,13 +75,16 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
             ? (data.defaults.paymentConditionText ? data.defaults.paymentConditionId : null) : previous.paymentConditionId,
           paymentConditionText: useDefaultPayment ? data.defaults.paymentConditionText : previous.paymentConditionText,
           packagingTypeId: packaging?.id || '', packagingType: packaging?.text || '',
+          positions: sourcePackaging ? previous.positions.map((position) => ({
+            ...position, originalPackagingType: position.originalPackagingType || sourcePackaging,
+          })) : previous.positions,
           deliveryTermId: incoterm?.id ?? previous.deliveryTermId ?? '',
           deliveryTermText: incoterm?.text || deliveryTermText || '',
         };
       });
     }).catch((e) => alive && setError(e.message)).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [isNew, isOptionPurchase, lang, locked, optionsPath, update]);
+  }, [isNew, isOptionPurchase, lang, locked, optionsPath, sourceParam, update]);
 
   React.useEffect(() => {
     if (loading || locked) return;
@@ -272,7 +276,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
             <MenuItem value={order.deliveryTermId} disabled>{order.deliveryTermText || t('purchase_saved_incoterm')}</MenuItem>}
           {options.incoterms.map((p) => <MenuItem key={p.id} value={p.id}>{p.text}</MenuItem>)}</TextField>
         <PurchaseOrderDeliveryFields order={order} warehouses={options.warehouses || []} supplierAddress={options.supplierAddress} update={update}
-          disabled={disabled || loading} attempted={attempted} />
+          disabled={disabled || loading} attempted={attempted} defaultSupplierAddress={isNew && Boolean(foreignStock)} />
         <TextField label={lang === 'en' ? 'Reference' : 'Referenz'} size="small" value={order.reference || ''}
           onChange={event => update({ reference: event.target.value })} disabled={disabled} inputProps={{ maxLength: 100 }} />
         <TextField label={lang === 'en' ? 'Currency' : 'Währung'} size="small" select value={order.currency}
@@ -304,6 +308,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     {splitAttempted && !splitFieldsMissing && !truckPlan && <Alert severity="error">{t('purchase_delivery_split_invalid_amount')}</Alert>}
     {order.positions.map((p, index) => {
       const last = history[p.articleIndex] || p;
+      const priceHint = p.foreignStock ? options.foreignStockPrice : last.lastPurchasePrice;
       const errors = fieldErrors.positions[index];
       const deliveryDate = String(p.requestedDeliveryDate || '').slice(0, 10);
       const isRejectedDate = rejectedDeliveryDate?.date === deliveryDate
@@ -320,7 +325,9 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
         {!isNew && p.optionId!=null && <Typography variant="caption" color="primary">{t('purchase_option_title')}{p.remainingKg!=null?` · ${t('purchase_available_at_selection')}: ${Number(p.remainingKg).toLocaleString(locale)} kg`:''}</Typography>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1, alignItems: 'end' }}>
           <TextField label={t('purchase_quantity_kg')} required type="number" size="small" error={showPositionErrors && errors.amount} value={p.amount} onChange={(e) => patchPosition(p.lineId, { amount: e.target.value, amountTouched: true })} disabled={disabled || linkedOrder} InputProps={{ readOnly: fixedQuantity }} helperText={stockHint} inputProps={{ min: fixedPosition ? 1 : 0.001, step: fixedPosition ? 1 : 0.001 }} />
-          <Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{t('purchase_last_price')}: {priceText(last.lastPurchasePrice, locale)}</Typography>
+          <Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+            {t(p.foreignStock ? 'purchase_current_vl_price' : 'purchase_last_price')}: {priceText(priceHint, locale)}
+          </Typography>
             <TextField fullWidth label={t('purchase_price_input', { currency: order.currency })} required type="number" size="small" error={showPositionErrors && errors.purchasePrice} value={p.purchasePrice ?? ''} onChange={(e) => patchPosition(p.lineId, { purchasePrice: e.target.value })} disabled={disabled} inputProps={{ min: 0, step: 0.01 }} /></Box>
           <Box><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>{t('purchase_last_delivery')}: {formatDate(last.lastDeliveryDate, lang)}</Typography>
             <TextField fullWidth label={t('purchase_delivery_date')} required type="date" size="small" error={isRejectedDate || (attempted && errors.requestedDeliveryDate)} value={deliveryDate} onChange={(e) => patchPosition(p.lineId, { requestedDeliveryDate: e.target.value })} disabled={disabled} InputLabelProps={{ shrink: true }} /></Box>

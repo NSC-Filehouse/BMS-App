@@ -233,7 +233,8 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
       onSend={(values) => submit(values, true)} savedForHandoff={Boolean(savedPurchase)}
       stockHint={stockHint}
       initialOrder={{
-        packagingTypeId: defaultPackaging?.id, packagingType: defaultPackaging?.text,
+        packagingTypeId: option.foreignStock ? option.originalPackagingTypeId : defaultPackaging?.id,
+        packagingType: option.foreignStock ? option.originalPackagingType : defaultPackaging?.text,
         deliveryTermText: availability.deliveryTermText || availability.sourceIncoterm || state.incoterm,
         optionLoadingLocationText: loadingLocation,
         loadingLocationText: loadingLocation,
@@ -246,7 +247,7 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
           supplierConfirmed: true, articleConfirmed: true, unit: 'kg',
           amount: offerPosition?.amountInKg ?? directPosition?.amountInKg ?? (initialRemainingKg > 0 ? Math.floor(initialRemainingKg) : ''), amountTouched: true,
           purchasePrice: directPosition && !base ? '' : option.costPrice ?? '', requestedDeliveryDate: directPosition?.deliveryDate || offerPosition?.deliveryDate || '',
-          originalPackagingType: optionPackagingText({
+          originalPackagingType: option.foreignStock ? option.originalPackagingType : optionPackagingText({
             packagingDisplay: availability.sourcePackagingDisplay, packagingText: availability.sourcePackaging,
           }, lang),
           ...directPosition?.procurement?.position,

@@ -127,7 +127,8 @@ function fixture(options = {}) {
   };
   const paymentTexts = { 17: '30 Tage', 19: '14 Tage netto' };
   const values = {
-    loadPurchaseOptions: async () => ({ packagingTypes: [{ id: 79, text: 'Siloware', aliases: ['Siloware'] }],
+    loadPurchaseOptions: async () => ({ packagingTypes: [{ id: 79, text: 'Siloware', aliases: ['Siloware'] },
+      { id: 78, text: 'Sackware', aliases: ['Sackware'] }],
       incoterms: [{ id: 1, text: 'FCA' }, { id: 2, text: 'DAP' }] }),
     loadSupplierTerms: async (_database, _supplierId, _lang, { customerPaymentId } = {}) => {
       return {
@@ -142,7 +143,7 @@ function fixture(options = {}) {
     loadLatestPurchase: async (_db, _supplier, article) => article === 'A' ? { article: 'Neuester Name', originalPackagingType: 'Sackware' } : null,
     enrichPurchaseArticleNames: async (_db, _supplier, positions) => positions.map(p => ({ ...p, article: p.article === 'Unsere Bezeichnung' ? 'Neuester Name' : p.article, masterArticleName: 'Unsere Bezeichnung' })),
     loadPurchaseLocations: async () => options.locations || [{ id: 'Hamburg', text: 'Hamburg' }],
-    findPackaging: (options, value, id) => options.find((p) => p.id === Number(id) || p.text === value),
+    findPackaging: (options, value, id) => options.find((p) => p.id === Number(id)) || options.find((p) => p.text === value),
     packagingKey: (value) => value,
   };
   const dependencies = {
@@ -155,7 +156,7 @@ function fixture(options = {}) {
       ...require('../src/db/foreign-stock-purchase'),
       loadForeignStock: async (_req, source) => ({
         source: require('../src/db/foreign-stock-purchase').foreignStockReference(source),
-        supplier: { id: '42' }, availableAmount: 25000,
+        supplier: { id: '42' }, availableAmount: 25000, acquisitionPrice: 1320, packagingType: 'Siloware',
       }),
     },
     '../db/customer-contact-ranking': { rememberFirstContact: async (...args) => { options.rememberContact?.(...args); } },
@@ -334,6 +335,7 @@ test('verified pilot users can still load purchase options', async () => {
     shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true,
   });
   assert.equal(result.data.defaults.paymentConditionId, null);
+  assert.equal(result.data.foreignStockPrice, null);
   assert.deepEqual(result.data.supplierAddress, {
     name: 'Lieferant', street: 'Plant 1', postalCode: '01234', city: 'Werkstadt', countryCode: 'D',
   });
@@ -354,6 +356,8 @@ test('a foreign VL purchase uses the local supplier account and keeps its source
     query: { supplierId: '42', foreignStock: JSON.stringify(source) },
   });
   assert.equal(defaults.data.defaults.paymentConditionId, 17);
+  assert.equal(defaults.data.foreignStockPrice, 1320);
+  assert.equal(defaults.data.foreignStockPackagingType, 'Siloware');
   input.paymentConditionId = '19';
   const saved = (await f.request(input)).data;
   assert.equal(saved.supplierId, '42');
@@ -361,13 +365,18 @@ test('a foreign VL purchase uses the local supplier account and keeps its source
   assert.equal(saved.positions[0].isIntercompany, true);
   assert.deepEqual(JSON.parse(saved.positions[0].foreignStock), source);
   assert.equal(saved.positions[0].optionId, null);
+  assert.equal(saved.positions[0].originalPackagingType, 'Siloware');
+  assert.equal(saved.positions[0].packagingTypeChanged, false);
   assert.equal(saved.paymentConditionText, '14 Tage netto');
   assert.equal(saved.paymentConditionChanged, true);
-  const edited = (await f.request({ ...saved, isIntercompany: false, paymentConditionId: '17' }, 'put', '/temp-purchase-orders/:id')).data;
+  const edited = (await f.request({ ...saved, isIntercompany: false, paymentConditionId: '17', packagingTypeId: 78 }, 'put', '/temp-purchase-orders/:id')).data;
   assert.equal(edited.isIntercompany, true);
   assert.equal(edited.positions[0].isIntercompany, true);
   assert.equal(edited.paymentConditionId, 17);
   assert.equal(edited.paymentConditionText, '30 Tage');
+  assert.equal(edited.packagingType, 'Sackware');
+  assert.equal(edited.positions[0].originalPackagingType, 'Siloware');
+  assert.equal(edited.positions[0].packagingTypeChanged, true);
 
   const ordinary = body();
   ordinary.isIntercompany = true;
@@ -762,6 +771,25 @@ test('combined address choices provide all ERP keys for pickup, warehouse delive
   assert.deepEqual(delivery.map(row => [row.warehouseId, row.addressCustomerId, row.addressId]), [['LG0001', '43', 13]]);
   const direct = await choices({ deliveryTermId: '2', addressCustomerId: '44' });
   assert.deepEqual(direct.map(row => [row.warehouseId, row.addressCustomerId, row.addressId]), [['LG0000', '44', 14]]);
+});
+
+test('foreign VL purchases only offer and accept addresses of the Intercompany supplier', async () => {
+  const f = fixture();
+  const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
+  const query = { supplierId: '42', combined: '1', deliveryTermId: '2', foreignStock: JSON.stringify(source) };
+  const choices = await f.request({}, 'get', '/purchase-order-addresses', { query });
+  assert.deepEqual(choices.data.map(row => [row.warehouseId, row.addressCustomerId, row.addressId]),
+    [['LG0000', '42', 11], ['LG0000', '42', 12]]);
+  assert.equal(choices.meta.canDeliverToCustomer, false);
+  const other = await f.request({}, 'get', '/purchase-order-addresses', { query: { ...query, addressCustomerId: '44' } });
+  assert.deepEqual(other.data, choices.data);
+  const input = { ...body(), deliveryTermId: 2, warehouseId: 'LG0000' };
+  input.positions[0].foreignStock = source;
+  await assert.rejects(f.request({ ...input, addressCustomerId: '44', addressId: 14 }), /Adressinhaber/);
+  const saved = (await f.request(input)).data;
+  assert.equal(saved.loadingLocationText, 'Hamburg');
+  const edited = (await f.request({ ...saved, addressId: 12 }, 'put', '/temp-purchase-orders/:id')).data;
+  assert.equal(edited.loadingLocationText, 'Werk B');
 });
 
 test('the pickup city is derived in the background and a stored pickup reference survives an edit', async () => {

@@ -40,8 +40,9 @@ async function loadForeignStock(req, input, { requireSupplier = true } = {}) {
   const [accounts, stock, planning] = await Promise.all([
     runSQLQuerySqlServer(config.sql.database, 'SELECT md_KdNR AS id FROM dbo.tblMandant WHERE md_FirmaID=?', [source.mandantId]),
     runSQLQueryAccess(database, `SELECT TOP 1 v.Artikel AS article, v.beP_Artikelindex AS articleIndex, v.Menge AS amount,
-      v.bePR_Anzahl AS reserved, v.Lagerort AS warehouse, a.agA_Artikelname AS masterName
-      FROM ${productAvailabilitySource('v')}
+      v.bePR_Anzahl AS reserved, v.Lagerort AS warehouse, v.EP AS acquisitionPrice, v.purchasePackaging AS packagingType,
+      a.agA_Artikelname AS masterName
+      FROM ${productAvailabilitySource('v', { includePurchasePackaging: true })}
       LEFT JOIN dbo.tblArt_Artikel a ON a.agA_Artikelindex=v.beP_Artikelindex
       WHERE v.[Bestell-Pos]=? AND v.bePL_LagerID=? AND UPPER(LTRIM(RTRIM(v.Einheit)))=N'KG'`,
     [source.beNumber, source.warehouseId]),
@@ -58,7 +59,8 @@ async function loadForeignStock(req, input, { requireSupplier = true } = {}) {
   const availableAmount = Math.max(0, (Number(row?.amount) || 0) - (Number(row?.reserved) || 0)
     - getTempOrderPlanningEntry(planning, source.beNumber, source.warehouseId).totalAmountKg);
   return { source, sourceName: database.name, supplier, availableAmount, article: row?.article,
-    warehouse: row?.warehouse, masterName: row?.masterName };
+    warehouse: row?.warehouse, acquisitionPrice: row?.acquisitionPrice ?? null, packagingType: text(row?.packagingType),
+    masterName: row?.masterName };
 }
 
 async function defaultForeignArticle(database, stock) {
