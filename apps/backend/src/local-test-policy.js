@@ -8,12 +8,7 @@ function verifyRecipient(identity) {
   }
 }
 function mailForTransport(mail) {
-  if (!config.localTest) return mail;
-  // Build an envelope from allowed fields; omit CC, BCC and delegated senders.
-  return {
-    clientMessageId: 'local-test:' + mail.clientMessageId,
-    to: [{ address: nsc.email }], fromAddress: nsc.email, subject: '[Lokaler Test] ' + mail.subject,
-    isBodyHtml: mail.isBodyHtml, body: mail.body, attachments: mail.attachments,
-  };
+  if (config.localTest) throw Error('Mailversand ist im lokalen Test deaktiviert.');
+  return mail;
 }
 module.exports = { nsc, origin, verifyRecipient, mailForTransport };

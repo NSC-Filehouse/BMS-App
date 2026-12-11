@@ -215,7 +215,7 @@ async function notifyReady(identity, companyId, orderId) {
       ? 'The linked purchase is available. You can now review and send the sales order.' : body,
     data: { path: 'temp-orders/' + orderId },
   });
-  if (push.delivered > 0) return;
+  if (push.delivered > 0 || config.localTest) return;
   if (!identity.email || !validateOrderMailConfig(config.orderMail, config.mailService).ok) {
     throw new Error('Kein Benachrichtigungskanal für den Auftragsinhaber verfügbar.');
   }

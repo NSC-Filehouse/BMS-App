@@ -229,6 +229,28 @@ test('direct finalize POST completes internal orders without credit inserts, inc
   }
 });
 
+test('local finalization completes an intercompany order without writing or processing mail', async () => {
+  const { localTest, orderMail, creditLimitMail } = config;
+  const previous = { orderMailEnabled: orderMail.enabled, creditLimitMailEnabled: creditLimitMail.enabled };
+  try {
+    config.localTest = true;
+    orderMail.enabled = false;
+    creditLimitMail.enabled = false;
+    reset();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { data, meta } = await request('post', '/temp-orders/:id/finalize', { sendCreditLimitRequest: true });
+      assert.equal(data.orderStatus, 1);
+      assert.equal(meta.mailStatus, 'disabled');
+    }
+    assert.equal(calls.some(({ sql }) => /(?:INSERT INTO|UPDATE)\s+\[BMSApp\]\.\[(?:OrderMailOutbox|CreditLimitMailOutbox)\]/.test(sql)), false);
+    assert.deepEqual(orderMailCalls, []);
+  } finally {
+    config.localTest = localTest;
+    orderMail.enabled = previous.orderMailEnabled;
+    creditLimitMail.enabled = previous.creditLimitMailEnabled;
+  }
+});
+
 test('free samples have zero order value and finalize with an explicit zero VK in the order mail', async () => {
   for (const price of [0, '0.00']) {
     reset();

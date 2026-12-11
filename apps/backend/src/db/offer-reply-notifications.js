@@ -13,7 +13,7 @@ async function claim() {
   const [job] = await run(`
     ;WITH candidate AS (
       SELECT TOP (1) n.ReplyId, n.Channel FROM BMSApp.OfferReplyNotification n WITH (UPDLOCK,READPAST,READCOMMITTEDLOCK)
-      WHERE n.CompletedAt IS NULL ${config.localTest ? `AND EXISTS (SELECT 1 FROM BMSApp.OfferCustomerReply r JOIN BMSApp.OptionOfferMailOutbox o ON o.TempOfferId=r.TempOfferId JOIN BMSApp.LocalTestRecord scope ON scope.Kind='offerMail' AND scope.RecordId=o.Id WHERE r.Id=n.ReplyId)` : ''} AND n.AvailableAt<=SYSUTCDATETIME() ORDER BY n.AvailableAt,n.ReplyId,n.Channel
+      WHERE n.CompletedAt IS NULL ${config.localTest ? `AND n.Channel='push' AND EXISTS (SELECT 1 FROM BMSApp.OfferCustomerReply r JOIN BMSApp.OptionOfferMailOutbox o ON o.TempOfferId=r.TempOfferId JOIN BMSApp.LocalTestRecord scope ON scope.Kind='offerMail' AND scope.RecordId=o.Id WHERE r.Id=n.ReplyId)` : ''} AND n.AvailableAt<=SYSUTCDATETIME() ORDER BY n.AvailableAt,n.ReplyId,n.Channel
     )
     UPDATE n SET Lease=NEWID(), AvailableAt=DATEADD(MINUTE,5,SYSUTCDATETIME()), Attempts=Attempts+1
     OUTPUT inserted.ReplyId AS replyId,inserted.Channel AS channel,CONVERT(varchar(36),inserted.Lease) AS lease,

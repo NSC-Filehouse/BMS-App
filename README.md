@@ -19,8 +19,9 @@ Nach einer neuen Spiegelung im Entwicklungskatalog die Upgrades
 und anschließend [das lokale Schema](apps/backend/sql/local-test/schema.sql)
 per Windows-Anmeldung anwenden. Die Test-App prüft das Schema beim Start.
 
-App-Mails gehen an NSC. Push lässt sich unter Einstellungen im lokalen Browser
-für NSC aktivieren. Der lokale Versand verwendet separat registrierte Geräte.
+Der lokale Modus sperrt den Mailversand. Belege lassen sich weiterhin abschließen.
+Push lässt sich unter Einstellungen im lokalen Browser für NSC aktivieren und
+verwendet separat registrierte Geräte.
 Testaufträge und Testbestellungen laufen über die regulären Belegmasken.
 ERP-HTTP-APIs, der produktive PDF-Dateipfad, die tägliche Rundmail und die
 allgemeine Erinnerung für offene Belege sind lokal deaktiviert. Der CS öffnet

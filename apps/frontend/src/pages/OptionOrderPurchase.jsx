@@ -153,7 +153,7 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
         const result = await apiRequest(`/temp-purchase-orders/${encodeURIComponent(data.id)}/finalize`, { method: 'POST' });
         const mail = result.data?.csMail;
         if (Number(result.data?.status) !== 2
-          && (Number(result.data?.status) !== 1 || (!mail?.queued && !mail?.alreadyQueued))) {
+          && (Number(result.data?.status) !== 1 || (!mail?.queued && !mail?.alreadyQueued && mail?.status !== 'disabled'))) {
           throw new Error(t('purchase_bms_mail_pending'));
         }
       }

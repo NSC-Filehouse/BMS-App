@@ -292,7 +292,14 @@ if (config.localTest) {
   config.customerApi.baseAddress = '';
   config.offerApi.enabled = false;
   config.offerApi.baseAddress = '';
+  config.mailService.enabled = false;
+  config.mailService.baseAddress = '';
+  config.mailService.apiKey = '';
+  config.orderMail.enabled = false;
   config.orderMail.ewsFallback = false;
+  config.purchaseOrderMail.enabled = false;
+  config.creditLimitMail.enabled = false;
+  config.dailyVlMail.enabled = false;
   config.documents.baseFilePath = '';
   config.documents.baseFilePathServer = '';
   config.optionOfferMail.appUrl = `http://${config.host}:${config.port}/bms-app`;

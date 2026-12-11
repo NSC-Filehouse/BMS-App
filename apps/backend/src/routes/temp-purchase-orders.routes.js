@@ -954,10 +954,12 @@ async function finalizePurchase(req, id, { draftOnly = false, linkedOnly = false
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database);
   const companyId = Number(req.database?.firmaId || 0);
   const userShortCode = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
-  const mailValidation = validateOrderMailConfig(config.orderMail, config.mailService);
-  if (!mailValidation.ok) throw createHttpError(503, 'CS-Mail-Konfiguration fehlt.', { code: 'PURCHASE_CS_MAIL_CONFIG_MISSING', missing: mailValidation.missing || [] });
-  const csRecipient = resolveOrderMailRecipient(companyId, config.orderMail);
-  if (!csRecipient.ok) throw createHttpError(422, 'Kein CS-Mail-Empfänger für den Mandanten konfiguriert.', { code: 'PURCHASE_CS_MAIL_RECIPIENT_MISSING' });
+  if (!config.localTest) {
+    const mailValidation = validateOrderMailConfig(config.orderMail, config.mailService);
+    if (!mailValidation.ok) throw createHttpError(503, 'CS-Mail-Konfiguration fehlt.', { code: 'PURCHASE_CS_MAIL_CONFIG_MISSING', missing: mailValidation.missing || [] });
+    const csRecipient = resolveOrderMailRecipient(companyId, config.orderMail);
+    if (!csRecipient.ok) throw createHttpError(422, 'Kein CS-Mail-Empfänger für den Mandanten konfiguriert.', { code: 'PURCHASE_CS_MAIL_RECIPIENT_MISSING' });
+  }
   const now = new Date().toISOString();
   const checkProcurement = await procurementSchemaReady();
   const finalized = await withSqlTransaction(config.sql.database, async ({ query }) => {
@@ -1018,17 +1020,19 @@ async function finalizePurchase(req, id, { draftOnly = false, linkedOnly = false
   if (finalized.alreadyFinalized && (draftOnly || mapped.status !== STATUS.APP_FINALIZED)) {
     return { data: mapped, meta: { alreadyFinalized: true } };
   }
-  let csMail = { queued: false, reason: 'not_available' };
-  try {
-    csMail = await queuePurchaseOrderCsMail({
-      order: mapped,
-      positions: mapped.positions,
-      mandantName: req.mandant,
-      mandantShortName: req.database?.shortName || null,
-    });
-    if (csMail.outboxId) await processPurchaseOrderCsMailOutboxById(csMail.outboxId);
-  } catch (mailError) {
-    csMail = { queued: false, reason: mailError?.message || 'mail_failed' };
+  let csMail = { queued: false, status: 'disabled' };
+  if (!config.localTest) {
+    try {
+      csMail = await queuePurchaseOrderCsMail({
+        order: mapped,
+        positions: mapped.positions,
+        mandantName: req.mandant,
+        mandantShortName: req.database?.shortName || null,
+      });
+      if (csMail.outboxId) await processPurchaseOrderCsMailOutboxById(csMail.outboxId);
+    } catch (mailError) {
+      csMail = { queued: false, reason: mailError?.message || 'mail_failed' };
+    }
   }
   if (finalized.alreadyFinalized) {
     return { data: { ...mapped, csMail }, meta: { alreadyFinalized: true } };

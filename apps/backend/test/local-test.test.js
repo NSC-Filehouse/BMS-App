@@ -43,20 +43,36 @@ test('local push resolves only devices registered to NSC in the local test table
   assert.equal(queries.length, 2);
 });
 
-test('local delivery only addresses NSC and omits copied and delegated recipients', () => {
+test('local delivery rejects even messages addressed to the test account', () => {
   const config = require('../src/config');
   const { nsc, mailForTransport, verifyRecipient } = require('../src/local-test-policy');
   const prior = config.localTest;
   try {
     config.localTest = true;
-    const message = mailForTransport({ clientMessageId: 'purchase:42', to: ['supplier'], cc: ['cs'],
-      Bcc: ['other'], bcc: ['group'], onBehalfOfAddress: 'other', fromAddress: 'sales', subject: 'Bestellung' });
-    assert.deepEqual(message.to, [{ address: nsc.email }]);
-    assert.equal(message.fromAddress, nsc.email);
-    for (const key of ['cc','bcc','Bcc','onBehalfOfAddress']) assert.equal(key in message, false);
+    const message = { clientMessageId: 'purchase:42', to: [{ address: nsc.email }], subject: 'Bestellung' };
+    assert.throws(() => mailForTransport(message), /Mailversand ist im lokalen Test deaktiviert/);
     const { localRecordFilter } = require('../src/db/local-test-records');
     assert.match(localRecordFilter('purchase', 'p.tb_id'), /LocalTestRecord.*purchase.*p\.tb_id/);
-    assert.equal(message.clientMessageId, 'local-test:purchase:42');
     assert.throws(() => verifyRecipient({ ...nsc, active: true, email: 'different' }));
   } finally { config.localTest = prior; }
+});
+
+test('local configuration overrides enabled mail transports and ERP HTTP APIs', () => {
+  const { execFileSync } = require('node:child_process');
+  const filename = require.resolve('../src/config');
+  const config = JSON.parse(execFileSync(process.execPath, ['-e', `
+    const config = require(${JSON.stringify(filename)});
+    const { mailService, orderMail, creditLimitMail, purchaseOrderMail, dailyVlMail, customerApi, offerApi } = config;
+    process.stdout.write(JSON.stringify({ enabled: [mailService.enabled, orderMail.enabled, orderMail.ewsFallback,
+      creditLimitMail.enabled, purchaseOrderMail.enabled, dailyVlMail.enabled, customerApi.writeEnabled, offerApi.enabled],
+      mailEndpoint: mailService.baseAddress, mailKey: mailService.apiKey }));
+  `], { encoding: 'utf8', env: { ...process.env, BMS_APP_MODE: 'test', BMS_SQL_DATABASE: 'BMS',
+    FILEHOUSE_MAIL_SERVICE_ENABLED: 'true', FILEHOUSE_MAIL_SERVICE_BASE_ADDRESS: 'https://mail.example.invalid',
+    FILEHOUSE_MAIL_SERVICE_API_KEY: 'test', BMS_ORDER_MAIL_ENABLED: 'true', BMS_ORDER_MAIL_EWS_FALLBACK: 'true',
+    BMS_CREDIT_LIMIT_MAIL_ENABLED: 'true', BMS_PURCHASE_ORDER_MAIL_ENABLED: 'true', BMS_DAILY_VL_MAIL_ENABLED: 'true',
+    BMS_CUSTOMER_API_WRITE_ENABLED: 'true', BMS_OFFER_API_ENABLED: 'true',
+  } }));
+  assert.deepEqual(config.enabled, Array(8).fill(false));
+  assert.equal(config.mailEndpoint, '');
+  assert.equal(config.mailKey, '');
 });

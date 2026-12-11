@@ -2442,12 +2442,14 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
     throw createHttpError(403, 'Missing Mitarbeiterkuerzel (ma_Kuerzel) for current user.', { code: 'MISSING_USER_SHORT_CODE' });
   }
 
-  const mailConfigValidation = validateOrderMailConfig(config.orderMail, config.mailService);
-  if (!mailConfigValidation.ok) {
-    throw createHttpError(503, 'Order mail configuration is incomplete.', {
-      code: 'TEMP_ORDER_MAIL_CONFIG_MISSING',
-      missing: mailConfigValidation.missing || [],
-    });
+  if (!config.localTest) {
+    const mailConfigValidation = validateOrderMailConfig(config.orderMail, config.mailService);
+    if (!mailConfigValidation.ok) {
+      throw createHttpError(503, 'Order mail configuration is incomplete.', {
+        code: 'TEMP_ORDER_MAIL_CONFIG_MISSING',
+        missing: mailConfigValidation.missing || [],
+      });
+    }
   }
 
   const companyId = Number(req.database?.firmaId || 0);
@@ -2590,12 +2592,12 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
 
       const orderStatus = normalizeStoredTempOrderStatus(orderRow.ta_Status, orderRow.ta_completed);
 
-      const existingOutboxResult = await query(`
+      const existingOutboxResult = config.localTest ? null : await query(`
         SELECT TOP 1 [om_ID] AS id, [om_Status] AS status
         FROM ${ORDER_MAIL_OUTBOX_TABLE} WITH (UPDLOCK, HOLDLOCK)
         WHERE [om_OrderID] = ?
       `, [id]);
-      const existingOutbox = existingOutboxResult.rows[0] || null;
+      const existingOutbox = existingOutboxResult?.rows[0] || null;
       if (isTempOrderFinalizedStatus(orderStatus)) {
         return {
           alreadyFinalized: true,
@@ -2735,26 +2737,6 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
         query,
       });
 
-      const recipient = resolveOrderMailRecipient(companyId, config.orderMail);
-      if (!recipient.ok) {
-        throw createHttpError(422, 'No order mail recipient configured for mandant.', {
-          code: 'TEMP_ORDER_MAIL_RECIPIENT_MISSING',
-          companyId,
-          reason: recipient.reason,
-        });
-      }
-
-      const finalizedBy = [userIdentity.fullName, userShortCode, req.userEmail].filter(Boolean).join(' / ');
-      const mailBody = formatOrderMailBody({
-        order: { ...mappedOrder, createdByEmail: req.userEmail },
-        positions,
-        mandantName: req.mandant,
-        mandantShortName: req.database?.shortName || null,
-        finalizedBy,
-        finalizedAt: nowIso,
-        insolvent: Boolean(creditLimitContext?.customer?.insolvent),
-      });
-
       await query(`
         UPDATE ${TEMP_ORDER_TABLE}
         SET [ta_Status] = 1,
@@ -2769,73 +2751,95 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
       `, [nowIso, userShortCode, userShortCode, nowIso, id, companyId, ...ownerFilter.params]);
 
       let outboxId;
-      // The normal order mail belongs to the first hand-off of this order only.
-      // A later status-3 return must not send it again. Non-sent rows are still
-      // requeued so a failed first delivery can be retried.
-      if (shouldRetryExistingOrderMail(existingOutbox)) {
-        const requeuedOutboxResult = await query(`
-          UPDATE ${ORDER_MAIL_OUTBOX_TABLE}
-          SET [om_CompanyID] = ?,
-              [om_Recipient] = ?,
-              [om_RecipientSource] = ?,
-              [om_FromAddress] = ?,
-              [om_FromDisplayName] = ?,
-              [om_OnBehalfOfAddress] = ?,
-              [om_OnBehalfOfDisplayName] = ?,
-              [om_Subject] = ?,
-              [om_Body] = ?,
-              [om_Status] = N'pending',
-              [om_AttemptCount] = 0,
-              [om_NextAttemptAt] = NULL,
-              [om_LockedAt] = NULL,
-              [om_LastError] = NULL,
-              [om_SentAt] = NULL,
-              [om_LastModifiedDate] = ?
-          OUTPUT INSERTED.[om_ID] AS id
-          WHERE [om_ID] = ? AND [om_OrderID] = ?
-        `, [
-          companyId,
-          recipient.address,
-          recipient.source,
-          orderMailSender.fromAddress,
-          orderMailSender.fromDisplayName,
-          orderMailSender.onBehalfOfAddress,
-          orderMailSender.onBehalfOfDisplayName,
-          ORDER_MAIL_SUBJECT,
-          mailBody,
-          nowIso,
-          existingOutbox.id,
-          id,
-        ]);
-        outboxId = Number(requeuedOutboxResult.rows[0]?.id);
-      } else if (existingOutbox) {
-        outboxId = Number(existingOutbox.id);
-      } else {
-        const outboxResult = await query(`
-          INSERT INTO ${ORDER_MAIL_OUTBOX_TABLE} (
-            [om_OrderID], [om_CompanyID], [om_Recipient], [om_RecipientSource],
-            [om_FromAddress], [om_FromDisplayName], [om_OnBehalfOfAddress], [om_OnBehalfOfDisplayName],
-            [om_Subject], [om_Body], [om_Status], [om_AttemptCount],
-            [om_NextAttemptAt], [om_CreateDate], [om_LastModifiedDate]
-          )
-          OUTPUT INSERTED.[om_ID] AS id
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, N'pending', 0, ?, ?, ?)
-        `, [
-          id,
-          companyId,
-          recipient.address,
-          recipient.source,
-          orderMailSender.fromAddress,
-          orderMailSender.fromDisplayName,
-          orderMailSender.onBehalfOfAddress,
-          orderMailSender.onBehalfOfDisplayName,
-          ORDER_MAIL_SUBJECT,
-          mailBody,
-          nowIso,
-          nowIso,
-          nowIso,
-        ]);
-        outboxId = Number(outboxResult.rows[0]?.id);
+      if (!config.localTest) {
+        const recipient = resolveOrderMailRecipient(companyId, config.orderMail);
+        if (!recipient.ok) {
+          throw createHttpError(422, 'No order mail recipient configured for mandant.', {
+            code: 'TEMP_ORDER_MAIL_RECIPIENT_MISSING',
+            companyId,
+            reason: recipient.reason,
+          });
+        }
+
+        const finalizedBy = [userIdentity.fullName, userShortCode, req.userEmail].filter(Boolean).join(' / ');
+        const mailBody = formatOrderMailBody({
+          order: { ...mappedOrder, createdByEmail: req.userEmail },
+          positions,
+          mandantName: req.mandant,
+          mandantShortName: req.database?.shortName || null,
+          finalizedBy,
+          finalizedAt: nowIso,
+          insolvent: Boolean(creditLimitContext?.customer?.insolvent),
+        });
+
+        // The normal order mail belongs to the first hand-off of this order only.
+        // A later status-3 return must not send it again. Non-sent rows are still
+        // requeued so a failed first delivery can be retried.
+        if (shouldRetryExistingOrderMail(existingOutbox)) {
+          const requeuedOutboxResult = await query(`
+            UPDATE ${ORDER_MAIL_OUTBOX_TABLE}
+            SET [om_CompanyID] = ?,
+                [om_Recipient] = ?,
+                [om_RecipientSource] = ?,
+                [om_FromAddress] = ?,
+                [om_FromDisplayName] = ?,
+                [om_OnBehalfOfAddress] = ?,
+                [om_OnBehalfOfDisplayName] = ?,
+                [om_Subject] = ?,
+                [om_Body] = ?,
+                [om_Status] = N'pending',
+                [om_AttemptCount] = 0,
+                [om_NextAttemptAt] = NULL,
+                [om_LockedAt] = NULL,
+                [om_LastError] = NULL,
+                [om_SentAt] = NULL,
+                [om_LastModifiedDate] = ?
+            OUTPUT INSERTED.[om_ID] AS id
+            WHERE [om_ID] = ? AND [om_OrderID] = ?
+          `, [
+            companyId,
+            recipient.address,
+            recipient.source,
+            orderMailSender.fromAddress,
+            orderMailSender.fromDisplayName,
+            orderMailSender.onBehalfOfAddress,
+            orderMailSender.onBehalfOfDisplayName,
+            ORDER_MAIL_SUBJECT,
+            mailBody,
+            nowIso,
+            existingOutbox.id,
+            id,
+          ]);
+          outboxId = Number(requeuedOutboxResult.rows[0]?.id);
+        } else if (existingOutbox) {
+          outboxId = Number(existingOutbox.id);
+        } else {
+          const outboxResult = await query(`
+            INSERT INTO ${ORDER_MAIL_OUTBOX_TABLE} (
+              [om_OrderID], [om_CompanyID], [om_Recipient], [om_RecipientSource],
+              [om_FromAddress], [om_FromDisplayName], [om_OnBehalfOfAddress], [om_OnBehalfOfDisplayName],
+              [om_Subject], [om_Body], [om_Status], [om_AttemptCount],
+              [om_NextAttemptAt], [om_CreateDate], [om_LastModifiedDate]
+            )
+            OUTPUT INSERTED.[om_ID] AS id
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, N'pending', 0, ?, ?, ?)
+          `, [
+            id,
+            companyId,
+            recipient.address,
+            recipient.source,
+            orderMailSender.fromAddress,
+            orderMailSender.fromDisplayName,
+            orderMailSender.onBehalfOfAddress,
+            orderMailSender.onBehalfOfDisplayName,
+            ORDER_MAIL_SUBJECT,
+            mailBody,
+            nowIso,
+            nowIso,
+            nowIso,
+          ]);
+          outboxId = Number(outboxResult.rows[0]?.id);
+        }
       }
 
       const creditNotificationOptions = creditLimitContext && config.creditLimitMail.enabled
@@ -2938,7 +2942,7 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
 
   const mailResult = finalized.outboxId
     ? await processOrderMailOutboxById(finalized.outboxId)
-    : { processed: false, status: 'not_available' };
+    : { processed: false, status: config.localTest ? 'disabled' : 'not_available' };
   // Optional notifications use their own transaction after the order and its
   // outbox have committed. Even an aborted SQL transaction cannot undo the order.
   let creditNotifications = { outboxIds: [] };

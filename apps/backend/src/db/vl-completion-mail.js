@@ -1,4 +1,3 @@
-const { nsc } = require('../local-test-policy');
 const { localRecordFilter } = require('./local-test-records');
 const config = require('../config');
 const logger = require('../logger');
@@ -339,7 +338,7 @@ async function loadExcelAdRows(companyId) {
 }
 
 async function getVlMailRecipients(companyId) {
-  if (config.localTest) return [{ address: nsc.email, source: 'local_test' }];
+  if (config.localTest) return [];
   const numericCompanyId = Number(companyId);
   if (numericCompanyId === TEST_MANDANT_ID) return [...TEST_MANDANT_RECIPIENTS];
 
@@ -489,7 +488,7 @@ async function processStatus2Order(candidate) {
     for (const recipient of recipients) {
       await queueVlMail({ order, eventKey, recipient, body, fromAddress });
     }
-  } else {
+  } else if (!config.localTest) {
     logger.warn(`Keine aktiven AD-Empfaenger fuer VL-Mail von Mandant ${order.companyId}; Auftrag ${order.id} wird als verarbeitet markiert.`);
   }
 
@@ -680,7 +679,7 @@ async function processPendingVlSalePushes(limit = MAX_SEND_COUNT) {
 
 async function processPendingVlMails(limit = MAX_SEND_COUNT) {
   if (workerRunning) return;
-  if (!validateOrderMailConfig(config.orderMail, config.mailService).ok) return;
+  if (!config.localTest && !validateOrderMailConfig(config.orderMail, config.mailService).ok) return;
   workerRunning = true;
   try {
     const candidates = await loadStatus2Candidates();
@@ -696,10 +695,12 @@ async function processPendingVlMails(limit = MAX_SEND_COUNT) {
       }
     }
 
-    for (let i = 0; i < limit; i += 1) {
-      const id = await findNextVlMailId();
-      if (!id) break;
-      await processVlMailOutboxById(id);
+    if (!config.localTest) {
+      for (let i = 0; i < limit; i += 1) {
+        const id = await findNextVlMailId();
+        if (!id) break;
+        await processVlMailOutboxById(id);
+      }
     }
 
     await processPendingVlSalePushes(limit);
@@ -711,17 +712,21 @@ async function processPendingVlMails(limit = MAX_SEND_COUNT) {
 }
 
 function startVlCompletionMailWorker() {
-  if (workerTimer || !config.vlCompletionMail.enabled || !config.orderMail.enabled) return;
-  const validation = validateOrderMailConfig(config.orderMail, config.mailService);
-  if (!validation.ok) {
-    logger.warn(`VL-Mail-Worker nicht gestartet: ${validation.reason}.`);
-    return;
+  if (workerTimer || !config.vlCompletionMail.enabled) return;
+  if (!config.localTest) {
+    if (!config.orderMail.enabled) return;
+    const validation = validateOrderMailConfig(config.orderMail, config.mailService);
+    if (!validation.ok) {
+      logger.warn(`VL-Mail-Worker nicht gestartet: ${validation.reason}.`);
+      return;
+    }
   }
   const intervalMs = Math.max(10, config.vlCompletionMail.intervalSeconds) * 1000;
   void processPendingVlMails();
   workerTimer = setInterval(() => void processPendingVlMails(), intervalMs);
   if (typeof workerTimer.unref === 'function') workerTimer.unref();
-  logger.info(`VL-Mail-Worker gestartet (Intervall ${Math.round(intervalMs / 1000)}s).`);
+  const workerName = config.localTest ? 'VL-Verkaufs-Push' : 'VL-Mail-Worker';
+  logger.info(`${workerName} gestartet (Intervall ${Math.round(intervalMs / 1000)}s).`);
 }
 
 module.exports = {

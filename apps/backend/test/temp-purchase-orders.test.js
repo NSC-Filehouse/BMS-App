@@ -148,7 +148,7 @@ function fixture(options = {}) {
   };
   const dependencies = {
     '../db/local-test-records': require('../src/db/local-test-records'),
-    crypto: require('node:crypto'), express: { Router: () => router }, '../config': { sql: { database: 'mock' } }, '../logger': {}, '../utils': require('../src/utils'),
+    crypto: require('node:crypto'), express: { Router: () => router }, '../config': { sql: { database: 'mock' }, localTest: options.localTest }, '../logger': {}, '../utils': require('../src/utils'),
     '../middlewares/mandant.middleware': { requireMandant(req, res, next) { next(); } },
     '../middlewares/pilot-feature.middleware': options.routing ? require('../src/middlewares/pilot-feature.middleware') : { requirePilotFeature: () => () => {} },
     '../options/delivery-data': require('../src/options/delivery-data'),
@@ -639,6 +639,18 @@ test('finalization blocks a supplier marked deleted after the purchase draft was
   assert.equal(f.headers[0].tb_status, 0);
   assert.equal(mailAttempts.length, 0);
   assert.equal(f.timeline.length, 0);
+});
+
+test('local finalization publishes the purchase without queuing a CS mail', async () => {
+  const f = fixture({ localTest: true, queueCsMail: async () => assert.fail('Unexpected CS mail') });
+  await f.request(body());
+  const path = '/temp-purchase-orders/:id/finalize';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data } = await f.request({}, 'post', path);
+    assert.equal(data.status, 1);
+    assert.deepEqual(data.csMail, { queued: false, status: 'disabled' });
+  }
+  assert.equal(f.timeline.length, 1);
 });
 
 test('finalize retries missing mail for the same status-1 purchase without publishing twice', async () => {
