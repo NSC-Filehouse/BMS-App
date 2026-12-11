@@ -2,7 +2,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { optionDate, optionPrice, optionQuantity, optionPackaging, optionPositionTitle, optionDeliveryTerm } from '../utils/optionDisplay.js';
 
-export default function OptionVlRow({ item, onOpen, showSource, t, lang }) {
+export default function OptionVlRow({ item, onOpen, source, t, lang }) {
   const p = item.option;
   const en = lang === 'en';
   return <Box role="button" tabIndex={0} onClick={() => onOpen(item)}
@@ -11,7 +11,7 @@ export default function OptionVlRow({ item, onOpen, showSource, t, lang }) {
       cursor: 'pointer', overflowWrap: 'anywhere', '&:hover': { bgcolor: '#DCEDC8' },
       '&:focus-visible': { outline: '2px solid #2E7D32' } }}>
     <Typography variant="caption" sx={{ display: 'block', color: '#23752A', fontWeight: 800 }}>
-      {en ? 'Option' : 'Option'}{showSource ? ` · ${item.sourceMandantName}` : ''}{p.isDemo ? ' · Demo' : ''}
+      {en ? 'Option' : 'Option'}{p.isDemo ? ' · Demo' : ''}
     </Typography>
     <Typography variant="body2">
       {optionPositionTitle({...p,articleName:p.articleName || item.article})}
@@ -31,5 +31,6 @@ export default function OptionVlRow({ item, onOpen, showSource, t, lang }) {
     </Typography>}
     {p.singleCandidateName && <Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>{p.singleCandidateName}</Typography>}
     {p.mfiTestCondition && <Typography variant="caption" sx={{display:'block',color:'text.secondary'}}>{en?'Test method':'Messmethode'}: {p.mfiTestCondition}</Typography>}
+    {source && <Typography variant="caption" color="primary.main" sx={{ display: 'block' }}>{source}</Typography>}
   </Box>;
 }
