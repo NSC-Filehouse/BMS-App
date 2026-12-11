@@ -37,7 +37,8 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const [paymentTexts, setPaymentTexts] = React.useState([]);
   const [paymentTextsLoading, setPaymentTextsLoading] = React.useState(false);
   const [paymentTextsError, setPaymentTextsError] = React.useState('');
-  const selectPayment = !order.paymentConditionText || order.paymentConditionChanged === true;
+  const isOptionPurchase = order.positions.some((position) => position.optionId != null);
+  const selectPayment = isOptionPurchase || !order.paymentConditionText || order.paymentConditionChanged === true;
   const [attempted, setAttempted] = React.useState(false);
   const [rejectedDeliveryDate, setRejectedDeliveryDate] = React.useState(null);
   const editorRef = React.useRef(null);
@@ -48,11 +49,12 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const [contactDialogOpen, setContactDialogOpen] = React.useState(false);
   const foreignStock = initialOrder.positions?.[0]?.foreignStock;
   const sourceParam = foreignStock ? '&foreignStock=' + encodeURIComponent(typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock)) : '';
+  const optionsPath = `/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}${sourceParam}${isOptionPurchase ? '&optionPurchase=1' : ''}`;
 
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
-    apiRequest(`/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}${sourceParam}`).then((response) => {
+    apiRequest(optionsPath).then((response) => {
       if (!alive) return;
       const data = response.data;
       setOptions(data);
@@ -62,7 +64,6 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
         const packageValue = previous.packagingType || (original.length === 1 ? original[0] : '');
         const packaging = data.packagingTypes.find((p) => Number(previous.packagingTypeId) === p.id)
           || data.packagingTypes.find((p) => packageValue && p.aliases.some((alias) => packagingKey(alias) === packagingKey(packageValue)));
-        const isOptionPurchase = previous.positions.some((position) => position.optionId != null);
         const deliveryTermText = previous.deliveryTermText || (isOptionPurchase ? '' : data.defaults.deliveryTermText);
         const incoterm = data.incoterms.find((p) => Number(previous.deliveryTermId) === p.id)
           || data.incoterms.find((p) => same(p.text, deliveryTermText))
@@ -80,7 +81,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       });
     }).catch((e) => alive && setError(e.message)).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [initialOrder.supplierId, isNew, lang, locked, sourceParam, update]);
+  }, [isNew, isOptionPurchase, lang, locked, optionsPath, update]);
 
   React.useEffect(() => {
     if (loading || locked || !selectPayment) return;
@@ -145,7 +146,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const selectContact = async (id) => {
     setContactDialogOpen(false);
     try {
-      const { data } = await apiRequest(`/purchase-order-options?supplierId=${encodeURIComponent(order.supplierId)}${sourceParam}`);
+      const { data } = await apiRequest(optionsPath);
       setOptions(data);
       const selected = data.defaults.contacts.find(item => String(item.id) === String(id));
       if (selected) update({ supplierContactId: selected.id, supplierContact: selected.name, supplierContactSelected: true });

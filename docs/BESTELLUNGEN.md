@@ -28,8 +28,11 @@ auf eine Artikelart reduziert werden. Erneutes Hinzufügen desselben Artikels
 Am Bestellkopf stehen Lieferant, Ansprechpartner, Zahlungsziel, Incoterm,
 gemeinsamer Ladeort, gewählte Verpackung und Sonstiges. Die Verpackungs- und
 Incotermoptionen stammen aus denselben SQL-Katalogen wie bei Aufträgen.
-Das Zahlungsziel wird bei der Anlage aus der letzten Lieferantenbestellung
-serverseitig ermittelt; beim Bearbeiten bleibt der gespeicherte Wert erhalten.
+Bei Bestellungen aus Optionen wird das Standard-Zahlungsziel des gewählten
+Lieferanten aus dem Kundenstamm des aktiven Mandanten vorbelegt. Das Zahlungsziel
+ist bei der Anlage und beim Bearbeiten eines Optionsentwurfs per Dropdown änderbar.
+Ohne Standard ist die Auswahl zunächst leer. Bei Bestellungen ohne Option dient
+weiterhin die letzte Lieferantenbestellung als Vorlage für das Zahlungsziel.
 Der Ansprechpartner mit Rang 1 wird vorbelegt; gibt es nur einen benannten
 Kontakt, wird wie beim Auftrag dieser verwendet.
 

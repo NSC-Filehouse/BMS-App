@@ -125,15 +125,21 @@ function fixture(options = {}) {
     }
     throw new Error(`Unexpected SQL ${sql}`);
   };
+  const paymentTexts = { 17: '30 Tage', 19: '14 Tage netto' };
   const values = {
     loadPurchaseOptions: async () => ({ packagingTypes: [{ id: 79, text: 'Siloware', aliases: ['Siloware'] }],
       incoterms: [{ id: 1, text: 'FCA' }, { id: 2, text: 'DAP' }] }),
-    loadSupplierTerms: async () => options.supplierTerms || ({ paymentConditionId: 17, paymentConditionText: '30 Tage' }),
+    loadSupplierTerms: async (_database, _supplierId, _lang, { customerPaymentId } = {}) => {
+      const terms = options.supplierTerms || { paymentConditionId: 17, paymentConditionText: paymentTexts[17] };
+      return customerPaymentId === undefined ? terms : {
+        ...terms, paymentConditionId: customerPaymentId, paymentConditionText: paymentTexts[customerPaymentId] || '',
+      };
+    },
     loadPurchaseWarehouses: async (_database, supplierId, id) => [
       { id: 'LG0001', isDirect: false, owners: [{ id: '43', name: 'Lagerkunde' }] },
       { id: 'LG0000', isDirect: true, owners: [] },
     ].filter(warehouse => !id || warehouse.id === id),
-    loadPurchasePaymentText: async (id) => ({ 17: '30 Tage', 19: '14 Tage netto' })[id] || '',
+    loadPurchasePaymentText: async (id) => paymentTexts[id] || '',
     loadLatestPurchase: async (_db, _supplier, article) => article === 'A' ? { article: 'Neuester Name', originalPackagingType: 'Sackware' } : null,
     enrichPurchaseArticleNames: async (_db, _supplier, positions) => positions.map(p => ({ ...p, article: p.article === 'Unsere Bezeichnung' ? 'Neuester Name' : p.article, masterArticleName: 'Unsere Bezeichnung' })),
     loadPurchaseLocations: async () => options.locations || [{ id: 'Hamburg', text: 'Hamburg' }],
@@ -245,9 +251,9 @@ function fixture(options = {}) {
   return { router, request, headers, lines, calls, timeline, mails, csMails, attachments, reservations, attachmentModule: attachmentModule.exports, failAttachmentRead: () => { failAttachmentRead = true; }, failDelete: () => { failDelete = true; }, buildCreatedPeriodFilter: mod.exports.buildPurchaseCreatedPeriodFilter, normalizePositions: mod.exports.normalizePositions, failRead: () => { failRead = true; } };
 }
 
-function routedRequest(router, method, url, userIdentity, { body, companyId = 1, shortName } = {}) {
+function routedRequest(router, method, url, userIdentity, { body, companyId = 1, shortName, query } = {}) {
   return new Promise((resolve, reject) => {
-    const req = { method, url, userIdentity, body, headers: {}, query: { supplierId: '42' }, params: {},
+    const req = { method, url, userIdentity, body, headers: {}, query: { supplierId: '42', ...query }, params: {},
       database: { firmaId: companyId, shortName }, header: () => 'de' };
     const res = { status() { return this; }, json: resolve };
     router.handle(req, res, (error) => error ? reject(error) : resolve({ next: true }));
@@ -301,20 +307,25 @@ for (const identity of [
 ]) test(`${identity.shortCode} can load supplier defaults, save and hand off purchases from ERP history and options in FRU`, async () => {
   const fru = { companyId: 3, shortName: 'FRU' };
   for (const fromOption of [false, true]) {
-    const f = fixture({ routing: true });
+    const f = fixture({ routing: true, supplier: { kd_Name1: 'Lieferant', kd_Zahltext: 19 } });
     const input = body();
     if (fromOption) {
       input.addressId = 12;
       Object.assign(input.positions[0], { articleIndex: 'NEW', optionId: 7, optionPositionId: 11,
         supplierConfirmed: true, articleConfirmed: true, amount: 1000 });
     }
-    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, fru);
-    assert.equal(defaults.data.defaults.paymentConditionId, 17);
+    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, {
+      ...fru, query: fromOption ? { optionPurchase: '1' } : undefined,
+    });
+    assert.equal(defaults.data.defaults.paymentConditionId, fromOption ? 19 : 17);
     const post = (url, body) => routedRequest(f.router, 'POST', url, identity, { ...fru, body });
     const { data: draft } = await post('/temp-purchase-orders', input);
     assert.equal(draft.status, 0);
     assert.equal(draft.createdBy, identity.shortCode);
     assert.equal(draft.positions[0].optionId, fromOption ? 7 : null);
+    assert.equal(draft.paymentConditionId, fromOption ? 19 : 17);
+    assert.equal(draft.paymentConditionText, fromOption ? '14 Tage netto' : '30 Tage');
+    assert.equal(draft.paymentConditionChanged, false);
     const { data: sent } = await post(`/temp-purchase-orders/${draft.id}/finalize`, {});
     assert.equal(sent.status, 1);
     assert.equal(sent.csMail.queued, true);
@@ -332,7 +343,7 @@ test('verified pilot users can still load purchase options', async () => {
   });
 });
 
-const body = () => ({ supplierId: '42', clientRequestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', packagingTypeId: 79, deliveryTermId: 1, paymentConditionText: 'Manipuliert', paymentConditionId: 999,
+const body = () => ({ supplierId: '42', clientRequestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', packagingTypeId: 79, deliveryTermId: 1,
   warehouseId: 'LG0001', addressCustomerId: '42', addressId: 11,
   positions: [{ articleIndex: 'A', article: 'Alter Name', amount: 25000, purchasePrice: 900, requestedDeliveryDate: '2026-11-05', sourceBestellindex: 'ALTE-BE' }] });
 
@@ -386,7 +397,8 @@ test('successful supplier contact selection is handed to the ranking helper afte
 
 test('a missing supplier payment term can be filled from the validated catalog on draft save and edit', async () => {
   const f = fixture({ supplierTerms: { paymentConditionId: null, paymentConditionText: '' } });
-  await assert.rejects(f.request(body()), (error) => error.details?.code === 'PURCHASE_PAYMENT_CONDITION_INVALID');
+  await assert.rejects(f.request({ ...body(), paymentConditionId: 999 }),
+    (error) => error.details?.code === 'PURCHASE_PAYMENT_CONDITION_INVALID');
   const saved = (await f.request({ ...body(), paymentConditionId: '19' })).data;
   assert.equal(saved.paymentConditionId, 19);
   assert.equal(saved.paymentConditionText, '14 Tage netto');
@@ -510,7 +522,8 @@ test('real multipart requests use the order picker formats and enforce file type
 
 test('create returns a valid mapped order after all reads; copies survive without historical BE references', async () => {
   const f = fixture();
-  const input = body(); input.positions.push({ ...input.positions[0], amount: 24750 });
+  const input = { ...body(), paymentConditionText: 'Manipuliert', paymentConditionId: 999 };
+  input.positions.push({ ...input.positions[0], amount: 24750 });
   const response = await f.request(input);
   assert.equal(response.status, 201);
   assert.equal(response.data.id, 1);
@@ -843,11 +856,16 @@ test('purchase creation period filters mirror today and Monday-based week filter
 });
 
 test('option reference survives create, copy, edit, detail and hand-off without a historical purchase',async()=>{
-  const options = {};
+  const options = { supplier: { kd_Name1: 'Lieferant', kd_Zahltext: 19 } };
   const f=fixture(options);const input=body();
+  input.paymentConditionId = '17';
+  input.paymentConditionText = 'Manipuliert';
   input.addressId=12;
   input.positions=[{...input.positions[0],articleIndex:'NEW',optionId:7,optionPositionId:11,supplierConfirmed:true,articleConfirmed:true,amount:1000}];
   const created=(await f.request(input, 'post', '/temp-purchase-orders', { files: [file()] })).data;
+  assert.equal(created.paymentConditionId, 17);
+  assert.equal(created.paymentConditionText, '30 Tage');
+  assert.equal(created.paymentConditionChanged, true);
   assert.equal(created.positions[0].optionId,7);assert.equal(created.positions[0].optionPositionId,11);
   assert.equal(created.positions[0].article,'Optionsmaterial');assert.equal(created.loadingLocationSource,'master');
   assert.equal(created.addressId,12);assert.equal(created.loadingLocationChanged,false);
@@ -859,7 +877,11 @@ test('option reference survives create, copy, edit, detail and hand-off without 
   assert.equal(f.attachments.length, 2);
   const original=created.positions[0];
   options.optionPrice = 1300;
-  const edited=(await f.request({...created,positions:[original,{...original,id:undefined,copyOfPositionId:original.id,amount:500}]},'put','/temp-purchase-orders/:id')).data;
+  await assert.rejects(f.request({ ...created, paymentConditionId: '999' }, 'put', '/temp-purchase-orders/:id'),
+    (error) => error.details.code === 'PURCHASE_PAYMENT_CONDITION_INVALID');
+  const edited=(await f.request({...created,paymentConditionId:'19',positions:[original,{...original,id:undefined,copyOfPositionId:original.id,amount:500}]},'put','/temp-purchase-orders/:id')).data;
+  assert.equal(edited.paymentConditionId, 19);
+  assert.equal(edited.paymentConditionText, '14 Tage netto');
   assert.equal(edited.positions.length,2);assert.ok(edited.positions.every(p=>p.optionId===7&&p.optionPositionId===11));
   assert.equal(edited.attachments[0].id, generated.id);
   assert.equal(JSON.parse(f.attachments[0].tba_OptionSnapshot)[11].price, '950,00 EUR/t');
@@ -872,6 +894,7 @@ test('option reference survives create, copy, edit, detail and hand-off without 
     (error) => error.details.code === 'PURCHASE_ORDER_ATTACHMENT_NOT_FOUND');
   await assert.rejects(f.request({...edited,positions:[{...edited.positions[0],optionId:null,optionPositionId:null}]},'put','/temp-purchase-orders/:id'),e=>e.details.code==='OPTION_REFERENCE_CHANGED');
   const sent=(await f.request({},'post','/temp-purchase-orders/:id/finalize')).data;
+  assert.equal(sent.paymentConditionText, '14 Tage netto');
   assert.equal(sent.status,1);assert.equal(sent.positions[1].optionPositionId,11);
   assert.equal(sent.attachments[0].id, generated.id);
   assert.equal(f.attachments.length, 2);
