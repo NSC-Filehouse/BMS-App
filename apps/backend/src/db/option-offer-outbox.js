@@ -200,6 +200,7 @@ async function claimOffer() {
       CASE WHEN h.tag_status IN (4,5) THEN CASE WHEN ${storedPdfSql} THEN 2 ELSE 3 END ELSE h.tag_status END AS erpStatus,
       ${bmsOfferNumberSql} AS offerNumber, h.tag_offer_pdf AS pdf,
       COALESCE(h.tag_offer_date, CONVERT(date, h.tag_created_at)) AS issueDate, h.tag_valid_until AS validUntil,
+      h.tag_duration_workdays AS durationWorkdays, h.tag_duration_until AS durationUntil,
       h.tag_currency AS currency, h.tag_customer_id AS customerId, h.tag_customer_name AS customerName,
       h.tag_customer_address AS customerAddress, h.tag_contact AS contact,
       h.tag_department AS department, h.tag_customer_reference AS customerReference,
@@ -266,10 +267,11 @@ async function deliverOffer(client, row) {
       const document = readTempOfferDocument(row, offer);
       if (offer.erpApi) {
         const [confirmation] = await run(`
-          SELECT JSON_VALUE(ResponseBody, '$.gueltigkeit.bis') AS confirmedValidUntil
+          SELECT JSON_VALUE(ResponseBody, '$.gueltigkeit.bis') AS confirmedValidUntil,
+            JSON_VALUE(ResponseBody, '$.gueltigkeit.text') AS confirmedValidityText
           FROM BMSApp.OfferErpSubmission WHERE TempOfferId=? AND State=N'done'
         `, [row.tempOfferId]);
-        row.confirmedValidUntil = confirmation?.confirmedValidUntil;
+        Object.assign(row, confirmation);
       }
       const positions = await run(`
         SELECT p.tagp_line_no AS [lineNo], p.tagp_article_index AS articleIndex, p.tagp_article AS article,

@@ -61,6 +61,8 @@ Im Dialog „Angebot vorbereiten“ steht sie je Kunde zwischen Kundenname und A
 Werktage werden als `gueltigkeit.werktage` übergeben und als Anzahl gedruckt.
 Ein Festdatum wird als `gueltigkeit.bis` übergeben und als einschließliches Enddatum
 gedruckt. MAJA liefert den übersetzten Satz und das Enddatum für den XML-Anhang.
+Die Angebotsmail verwendet den von MAJA bestätigten Gültigkeitssatz. Beim bisherigen
+Versandweg wird der Satz aus der am Angebotskopf gespeicherten Kundenfrist gebildet.
 Ein gespeichertes Angebot ohne Kundenfrist wird ohne Gültigkeitsblock übergeben.
 Die Migration für bestehende Installationen ist [offer-duration.sql](../apps/backend/sql/upgrades/offer-duration.sql).
 
