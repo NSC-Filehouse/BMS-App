@@ -389,21 +389,19 @@ export default function TempOrdersList() {
                         {orderPdfErrors[String(row.id || '')]}
                       </Typography>
                     )}
-                    {!row.orderIndex && (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }}>
-                        <Typography
-                          variant="caption"
-                          sx={{ color: getTempOrderStatusColor(row.orderStatus, row.completed), fontWeight: 600 }}
-                        >
-                          {getTempOrderStatusLabel(t, row.orderStatus, row.completed)}
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }}>
+                      <Typography
+                        variant="caption"
+                        sx={{ color: getTempOrderStatusColor(row.orderStatus, row.completed), fontWeight: 600 }}
+                      >
+                        {getTempOrderStatusLabel(t, row.orderStatus, row.completed)}
+                      </Typography>
+                      {!row.orderIndex && row.procurementStatus === 'purchase' && (
+                        <Typography variant="caption" sx={{ color: 'success.main', fontWeight: 700 }}>
+                          {t('procurement_status_purchase')}
                         </Typography>
-                        {row.procurementStatus === 'purchase' && (
-                          <Typography variant="caption" sx={{ color: 'success.main', fontWeight: 700 }}>
-                            {t('procurement_status_purchase')}
-                          </Typography>
-                        )}
-                      </Box>
-                    )}
+                      )}
+                    </Box>
                     {(Array.isArray(row.positions) && row.positions.length > 0
                       ? row.positions
                       : [{ article: row.article, amountInKg: row.amountInKg, price: row.price }]
