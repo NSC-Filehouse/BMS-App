@@ -4,13 +4,14 @@ import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import CompactAddressOption from './CompactAddressOption.jsx';
-import LoadingLocationDialog from './LoadingLocationDialog.jsx';
+import SupplierLoadingLocationDialog from './SupplierLoadingLocationDialog.jsx';
 import { loadingLocationParts } from '../utils/loadingLocationDisplay.js';
+import { getMandant } from '../utils/mandant.js';
 import { isManualPurchaseLocation } from '../utils/purchaseCart.js';
 
 const choiceKey = choice => JSON.stringify([choice.warehouseId, String(choice.addressCustomerId), String(choice.addressId)]);
 
-export default function PurchaseOrderDeliveryFields({ order, warehouses, update, disabled, attempted }) {
+export default function PurchaseOrderDeliveryFields({ order, warehouses, supplierAddress, update, disabled, attempted }) {
   const { lang, t } = useI18n();
   const en = lang === 'en';
   const pickup = /^(FCA|EXW)\b/i.test(order.deliveryTermText || '');
@@ -26,7 +27,7 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
   const [canDeliverToCustomer, setCanDeliverToCustomer] = React.useState(false);
-  const [locationDialogOpen, setLocationDialogOpen] = React.useState(false);
+  const [locationDialog, setLocationDialog] = React.useState(null);
   const { supplierId, deliveryTermId, warehouseId } = order;
   const foreignStock = order.positions?.[0]?.foreignStock;
   const source = foreignStock && (typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock));
@@ -37,6 +38,8 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
   const directWarehouses = warehouses.filter(item => item.isDirect);
   const pickupWarehouse = savedWarehouse || (directWarehouses.length === 1 ? directWarehouses[0] : null)
     || (warehouses.length === 1 ? warehouses[0] : null);
+  const showLocationDialog = pickup && locationDialog && locationDialog.supplierId === supplierId
+    && locationDialog.warehouseId === pickupWarehouse?.id && locationDialog.mandant === getMandant();
 
   React.useEffect(() => {
     if (!customerMode || customerQuery.trim().length < 2) return;
@@ -108,6 +111,12 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
     setChoices([]);
     update({ warehouseId: '', addressId: '', addressCustomerId: '', loadingLocationText: '', loadingLocationSource: '', loadingLocationChanged: false, loadingLocationCity: '', loadingLocationCountryCode: '' });
   };
+  const selectAddress = (choice) => {
+    update({ warehouseId: choice.warehouseId, addressCustomerId: choice.addressCustomerId,
+      addressId: choice.addressId, addressCustomerName: choice.name1 || '', loadingLocationText: choice.text,
+      loadingLocationSource: 'master', loadingLocationChanged: false, loadingLocationCity: '',
+      loadingLocationCountryCode: choice.countryCode || '' });
+  };
 
   return <Box sx={{ display: 'grid', gap: 0.5, minWidth: 0 }}>
     {!pickup && customerMode && <Autocomplete options={customers} value={customer}
@@ -132,12 +141,8 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
           PaperProps: { sx: { maxHeight: 320 } } } }}
       sx={{ flex: 1, minWidth: 0, '& .MuiSelect-select': { minWidth: 0, overflow: 'hidden' } }}
       onChange={event => {
-        if (event.target.value === 'manual' || event.target.value === 'suggested') return;
         const choice = choices.find(item => choiceKey(item) === event.target.value);
-        update({ warehouseId: choice?.warehouseId || '', addressCustomerId: choice?.addressCustomerId || '',
-          addressId: choice?.addressId || '', addressCustomerName: choice?.name1 || '', loadingLocationText: choice?.text || '',
-          loadingLocationSource: 'master', loadingLocationChanged: false, loadingLocationCity: '',
-          loadingLocationCountryCode: choice?.countryCode || '' });
+        if (choice) selectAddress(choice);
       }}>
       <MenuItem value="" disabled>{en ? 'Select address' : 'Adresse auswählen'}</MenuItem>
       {manual && <MenuItem value="manual"><CompactAddressOption {...loadingLocationParts(order.loadingLocationText)} /></MenuItem>}
@@ -146,20 +151,25 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, update,
         <CompactAddressOption {...parts(choice)} />
       </MenuItem>)}
     </TextField>
-    {pickup && <IconButton color="primary" size="small" disabled={disabled || !deliveryTermId}
-      aria-label={t('purchase_new_loading_location')} onClick={() => setLocationDialogOpen(true)}><AddCircleOutlineIcon fontSize="small" /></IconButton>}
+    {pickup && <IconButton color="primary" size="small" disabled={disabled || loading || !deliveryTermId || !supplierId || !pickupWarehouse}
+      aria-label={t('purchase_new_loading_location')}
+      onClick={() => setLocationDialog({ supplierId, warehouseId: pickupWarehouse.id, mandant: getMandant() })}>
+      <AddCircleOutlineIcon fontSize="small" />
+    </IconButton>}
     </Box>
-    {manual && warehouses.length > 1 && directWarehouses.length !== 1 && <TextField select required size="small" label={t('product_warehouse')}
+    {pickup && warehouses.length > 1 && directWarehouses.length !== 1 && <TextField select required size="small" label={t('product_warehouse')}
       disabled={disabled || loading} error={attempted && !warehouseId} value={savedWarehouse?.id || ''}
       onChange={event => update({ warehouseId: event.target.value })}>
       {warehouses.map(warehouse => <MenuItem key={warehouse.id} value={warehouse.id}>{warehouse.label}</MenuItem>)}
     </TextField>}
-    {locationDialogOpen && pickup && <LoadingLocationDialog onClose={() => setLocationDialogOpen(false)} onConfirm={(text, city, countryCode) => {
-      update({ warehouseId: pickupWarehouse?.id || '', addressCustomerId: '', addressId: '', addressCustomerName: '',
-        loadingLocationSource: 'manual', loadingLocationChanged: true, loadingLocationText: text, loadingLocationCity: city,
-        loadingLocationCountryCode: countryCode });
-      setLocationDialogOpen(false);
-    }} />}
+    {showLocationDialog && <SupplierLoadingLocationDialog supplierId={supplierId} supplierName={order.supplierName || supplierId}
+      mandant={locationDialog.mandant} initialAddress={choices.length ? undefined : supplierAddress}
+      onClose={() => setLocationDialog(null)} onAddress={(address) => {
+        const choice = { ...address, warehouseId: locationDialog.warehouseId, addressCustomerId: supplierId, addressId: Number(address.id) };
+        setChoices((previous) => [...previous.filter((item) => choiceKey(item) !== choiceKey(choice)), choice]);
+        selectAddress(choice);
+        setLocationDialog(null);
+      }} />}
     {!pickup && canDeliverToCustomer && <Button size="small" disabled={disabled || loading}
       sx={{ justifySelf: 'start', textTransform: 'none' }} onClick={changeCustomerMode}>
       {customerMode ? (en ? 'Choose warehouse address' : 'Lageradresse wählen')
