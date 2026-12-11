@@ -120,7 +120,6 @@ function OfferCustomerFields({ customer, draft, values, duration, incoterms, loa
   return <Stack spacing={1.25}>
     <Typography component="h3" variant="subtitle2">{customer.name}</Typography>
     {contactError && <Alert severity="error">{contactError}</Alert>}
-    {duration && <OfferDurationField options={duration} value={values} size="small" onChange={update} />}
     <TextField
       select size="small" fullWidth label={t('contact_label')} value={values.contactId ?? ''}
       InputLabelProps={{ shrink: true }} disabled={!draft.contacts?.length}
@@ -143,6 +142,7 @@ function OfferCustomerFields({ customer, draft, values, duration, incoterms, loa
         </MenuItem>
       ))}
     </TextField>
+    {duration && <OfferDurationField options={duration} value={values} size="small" onChange={update} />}
     <Stack direction="row" spacing={1}>
       <TextField fullWidth required size="small" type="number" label={t('order_sale_price_per_tonne')} value={values.salePrice}
         InputLabelProps={{ shrink: true }} placeholder={costHint}

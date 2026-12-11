@@ -523,6 +523,7 @@ export default function TempOfferEditor() {
               </MenuItem>
             ))}
           </TextField>
+          {options.duration && <OfferDurationField options={options.duration} value={form} onChange={patch} />}
           <TextField
             label={en ? 'Customer reference' : 'Kundenreferenz'}
             value={form.customerReference}
@@ -530,7 +531,6 @@ export default function TempOfferEditor() {
             inputProps={{ maxLength: 50 }}
             fullWidth
           />
-          {options.duration && <OfferDurationField options={options.duration} value={form} onChange={patch} />}
           <TextField
             select
             label={t('incoterm_label')}
