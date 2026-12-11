@@ -11,13 +11,14 @@ import { isManualPurchaseLocation } from '../utils/purchaseCart.js';
 
 const choiceKey = choice => JSON.stringify([choice.warehouseId, String(choice.addressCustomerId), String(choice.addressId)]);
 
-export default function PurchaseOrderDeliveryFields({ order, warehouses, supplierAddress, update, disabled, attempted }) {
+export default function PurchaseOrderDeliveryFields({ order, warehouses, supplierAddress, update, disabled, attempted, defaultSupplierAddress = false }) {
   const { lang, t } = useI18n();
   const en = lang === 'en';
   const pickup = /^(FCA|EXW)\b/i.test(order.deliveryTermText || '');
   const savedWarehouse = warehouses.find(item => item.id === order.warehouseId);
   const [requestedCustomerMode, setCustomerMode] = React.useState(null);
-  const customerMode = requestedCustomerMode ?? (!pickup && Boolean(order.addressId && savedWarehouse?.isDirect));
+  const foreignStock = order.positions?.[0]?.foreignStock;
+  const customerMode = !foreignStock && (requestedCustomerMode ?? (!pickup && Boolean(order.addressId && savedWarehouse?.isDirect)));
   const [customerQuery, setCustomerQuery] = React.useState('');
   const [customers, setCustomers] = React.useState([]);
   const [customer, setCustomer] = React.useState(order.addressCustomerId ? {
@@ -29,12 +30,12 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, supplie
   const [canDeliverToCustomer, setCanDeliverToCustomer] = React.useState(false);
   const [locationDialog, setLocationDialog] = React.useState(null);
   const { supplierId, deliveryTermId, warehouseId } = order;
-  const foreignStock = order.positions?.[0]?.foreignStock;
+  const addressLabel = pickup || foreignStock || !deliveryTermId ? 'purchase_loading_location' : 'delivery_address_label';
   const source = foreignStock && (typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock));
   const deliveryCustomerId = !pickup && customerMode ? customer?.id || '' : '';
-  const manual = pickup && isManualPurchaseLocation(order);
+  const manual = pickup && !source && isManualPurchaseLocation(order);
   const sourceLocation = order.optionLoadingLocationText || '';
-  const pickupSuggestion = pickup && !manual ? order.loadingLocationText || sourceLocation : '';
+  const pickupSuggestion = pickup && !manual && !source ? order.loadingLocationText || sourceLocation : '';
   const directWarehouses = warehouses.filter(item => item.isDirect);
   const pickupWarehouse = savedWarehouse || (directWarehouses.length === 1 ? directWarehouses[0] : null)
     || (warehouses.length === 1 ? warehouses[0] : null);
@@ -72,17 +73,17 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, supplie
       setChoices(entries);
       setCanDeliverToCustomer(Boolean(meta?.canDeliverToCustomer));
       update(previous => {
-        if (pickup && isManualPurchaseLocation(previous)) {
+        if (pickup && !source && isManualPurchaseLocation(previous)) {
           const warehouse = warehouses.find(item => item.id === previous.warehouseId);
           return { ...previous, warehouseId: warehouse?.id || meta?.pickupWarehouseId || (warehouses.length === 1 ? warehouses[0].id : '') };
         }
         const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
-        const suggested = pickup && !previous.addressId
+        const suggested = pickup && !source && !previous.addressId
           ? normalize(previous.optionLoadingLocationText || previous.loadingLocationText) : '';
         const matches = suggested ? entries.filter(item => normalize(item.text) === suggested) : [];
         const selected = entries.find(item => choiceKey(item) === choiceKey(previous))
           || (matches.length === 1 ? matches[0] : null)
-          || (!suggested && entries.length === 1 && !previous.addressId ? entries[0] : null);
+          || (!suggested && !previous.addressId && (defaultSupplierAddress || entries.length === 1) ? entries[0] : null);
         if (!selected) return previous;
         return { ...previous, warehouseId: selected.warehouseId,
           addressCustomerId: selected.addressCustomerId, addressId: selected.addressId,
@@ -96,7 +97,7 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, supplie
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [supplierId, deliveryTermId, pickup, warehouseId, deliveryCustomerId, customerMode, source, warehouses, update]);
+  }, [supplierId, deliveryTermId, pickup, warehouseId, deliveryCustomerId, customerMode, source, warehouses, update, defaultSupplierAddress]);
 
   const selectedKey = order.addressId ? choiceKey(order) : '';
   const selected = choices.find(item => choiceKey(item) === selectedKey);
@@ -131,7 +132,7 @@ export default function PurchaseOrderDeliveryFields({ order, warehouses, supplie
       }}
       renderInput={params => <TextField {...params} size="small" required label={en ? 'Delivery customer' : 'Lieferkunde'} />} />}
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-    <TextField select required size="small" label={t('purchase_loading_location')} value={manual ? 'manual' : selected ? selectedKey : pickupSuggestion ? 'suggested' : ''}
+    <TextField select required size="small" label={t(addressLabel)} value={manual ? 'manual' : selected ? selectedKey : pickupSuggestion ? 'suggested' : ''}
       disabled={disabled || !deliveryTermId || loading || (!pickup && customerMode && !customer)}
       error={attempted && !manual && (!selected || !order.addressId)}
       SelectProps={{ renderValue: () => manual ? <CompactAddressOption {...loadingLocationParts(order.loadingLocationText)} />

@@ -1109,7 +1109,7 @@ test('a saved direct customer delivery keeps its hidden warehouse and address ma
   await view.flush();
   assert.equal(order.addressId, 39);
   assert.equal(order.warehouseId, 'LG0000');
-  assert.equal(view.field('Ladeort').props.SelectProps.renderValue().props.primary, 'Customer');
+  assert.equal(view.field('Lieferadresse').props.SelectProps.renderValue().props.primary, 'Customer');
 });
 
 test('the loading location dialog still supports entering an optional offer loading location', async () => {
@@ -1163,6 +1163,80 @@ test('a server-rejected non-working delivery date marks the matching field until
 });
 
 const foreignStock = { mandantId: 10, beNumber: '10-02-26-00412-01', warehouseId: 'LG0000', group: true };
+test('a new Intercompany order selects the first supplier address and lets the user choose another', async () => {
+  let order = { supplierId: 'LF', deliveryTermId: 2, deliveryTermText: 'CPT', positions: [{ foreignStock }] };
+  const editor = await mount('../src/components/PurchaseOrderDeliveryFields.jsx', {
+    warehouses: [{ id: 'LG0000', isDirect: true }], defaultSupplierAddress: true,
+    order, update: patch => { order = typeof patch === 'function' ? patch(order) : { ...order, ...patch }; editor.updateProps({ order }); },
+  }, async path => {
+    const query = new URL(path, 'http://localhost').searchParams;
+    assert.equal(query.get('foreignStock'), JSON.stringify(foreignStock));
+    assert.equal(query.has('addressCustomerId'), false);
+    return { data: [41, 12].map(addressId => ({
+      addressCustomerId: 'LF', warehouseId: 'LG0000', addressId, text: 'Werk ' + addressId,
+    })), meta: { canDeliverToCustomer: false } };
+  });
+  await editor.flush();
+  assert.equal(order.addressId, 41);
+  assert.equal(editor.field('Ladeort').props.value, JSON.stringify(['LG0000', 'LF', '41']));
+  assert.equal(editor.field('Ladeort').props.disabled, false);
+  assert.doesNotMatch(editor.text(), /Direkt an Kunden liefern/);
+  editor.field('Ladeort').props.onChange({ target: { value: JSON.stringify(['LG0000', 'LF', '12']) } });
+  await editor.flush();
+  assert.equal(order.addressId, 12);
+});
+
+test('Intercompany carries the packaging of the order line into the purchase editor', async () => {
+  const line = { foreignStock, articleIndex: 'A', originalPackagingType: 'Sackware', originalPackagingTypeId: 78,
+    optionSupplier: { id: 'LF' } };
+  const view = await mount('../src/pages/OptionOrderPurchase.jsx', {
+    state: { procurementOption: line, clientRequestId: 'client-ref' }, directPosition: line,
+  }, async path => { throw new Error(path); }, {}, 'PurchaseForOrder');
+  await view.flush();
+  const initialOrder = view.find(node => node.props.fixedPosition && node.props.onSend).props.initialOrder;
+  const editor = await mount('../src/components/PurchaseOrderEditor.jsx', { initialOrder, isNew: true }, async (path, lang) => {
+    if (path.startsWith('/purchase-order-options')) return { data: {
+      packagingTypes: choices(lang), incoterms: [], defaults: {}, foreignStockPackagingType: 'Siloware',
+    } };
+    if (path.startsWith('/customers/LF/procured-articles/A/purchase-defaults')) return { data: { defaults: {} } };
+    if (path.startsWith('/purchase-order-loading-locations') || path === '/temp-orders/payment-texts') return { data: [] };
+    throw new Error(path);
+  });
+  await editor.flush();
+  assert.equal(editor.field('Verpackungsart').props.value, 78);
+  assert.equal(editor.field('Verpackungsart').props.disabled, false);
+  editor.field('Verpackungsart').props.onChange({ target: { value: 79 } });
+  await editor.flush();
+  assert.equal(editor.field('Verpackungsart').props.value, 79);
+});
+
+test('a foreign VL purchase displays the current VL price while the EK stays editable', async () => {
+  const view = await mount('../src/components/PurchaseOrderEditor.jsx', {
+    isNew: true,
+    initialOrder: { supplierId: 'LF', positions: [{ lineId: 'one', articleIndex: 'A', foreignStock }] },
+  }, async (path, lang) => {
+    if (path.startsWith('/purchase-order-options')) return { data: {
+      packagingTypes: choices(lang), incoterms: [], defaults: {}, foreignStockPrice: 1320, foreignStockPackagingType: 'Sackware',
+    } };
+    if (path.startsWith('/customers/LF/procured-articles/A/purchase-defaults')) {
+      return { data: { defaults: { lastPurchasePrice: 1410 } } };
+    }
+    if (path.startsWith('/purchase-order-loading-locations') || path === '/temp-orders/payment-texts') return { data: [] };
+    throw new Error(path);
+  });
+  await view.flush();
+  const hint = view.find(node => node.props?.variant === 'caption' && node.props.children?.includes('Aktueller EP'));
+  assert.ok(hint.props.children.includes('1.320,00 €/t'));
+  assert.equal(view.field('Verpackungsart').props.value, 78);
+  assert.doesNotMatch(view.text(), /Letzter EK|1\.410,00/);
+  const purchasePrice = view.field('EK (EUR/t)');
+  assert.equal(purchasePrice.props.value, '');
+  purchasePrice.props.onChange({ target: { value: '1350' } });
+  await view.flush();
+  assert.equal(view.field('EK (EUR/t)').props.value, '1350');
+  assert.match(view.text(), /1\.320,00 €\/t/);
+});
+
 for (const [mode, isNew, initialPayment, masterDefault, source] of [
   ['a new option purchase', true, null, 17, { optionId: 1 }],
   ['an option purchase without a supplier default', true, null, null, { optionId: 1 }],

@@ -6,7 +6,7 @@ function quoteAlias(alias) {
   return `[${value}]`;
 }
 
-function productAvailabilitySource(alias = 'availability', { includeSearchFields = false, includeOrderDate = false } = {}) {
+function productAvailabilitySource(alias = 'availability', { includeSearchFields = false, includeOrderDate = false, includePurchasePackaging = false } = {}) {
   const safeAlias = quoteAlias(alias);
   const searchFields = {
     masterArticleName: 'agA_Artikelname', supplierArticleName: 'agA_Artikelname_Lieferant',
@@ -35,6 +35,7 @@ function productAvailabilitySource(alias = 'availability', { includeSearchFields
       [base].[Lagerort] AS [Lagerort],
       [base].[Bestell-Pos] AS [Bestell-Pos],
       ${includeOrderDate ? '[base].[orderDate] AS [orderDate],' : ''}
+      ${includePurchasePackaging ? '[base].[purchasePackaging] AS [purchasePackaging],' : ''}
       [base].[beP_VLbemerkung] AS [beP_VLbemerkung],
       [base].[beP_MFI_Pruefmethode] AS [beP_MFI_Pruefmethode],
       [base].[bePR_reserviertVon] AS [bePR_reserviertVon],
@@ -46,6 +47,7 @@ function productAvailabilitySource(alias = 'availability', { includeSearchFields
       SELECT
         [best].[beP_BEposID] AS [Bestell-Pos],
         ${includeOrderDate ? 'CONVERT(char(10), [purchase].[be_Bestelldatum], 23) AS [orderDate],' : ''}
+        ${includePurchasePackaging ? '[purchase].[be_Verpackung] AS [purchasePackaging],' : ''}
         [best].[beP_VL] AS [beP_VL],
         [best].[beP_Artikelindex] AS [beP_Artikelindex],
         ${includeSearchFields ? Object.entries(searchFields).map(([name, column]) => `[article].[${column}] AS [${name}],`).join('\n        ') : ''}
@@ -82,7 +84,7 @@ function productAvailabilitySource(alias = 'availability', { includeSearchFields
           AS float
         ) AS [Menge]
       FROM [dbo].[tblBest_Position] AS [best]
-      ${includeOrderDate ? `LEFT JOIN [dbo].[tblBestellung] AS [purchase]
+      ${includeOrderDate || includePurchasePackaging ? `LEFT JOIN [dbo].[tblBestellung] AS [purchase]
         ON [purchase].[be_Bestellindex] = [best].[beP_Bestellindex]` : ''}
       INNER JOIN (
         SELECT

@@ -306,9 +306,9 @@ async function assertSupplier(req, supplierId, accessScope, foreignStock) {
   const customer = await loadVisibleCustomer(database, supplierId, accessScope);
   if (!customer) throw createHttpError(404, `Lieferant nicht gefunden: ${supplierId}`, { code: 'SUPPLIER_NOT_FOUND' });
   if (foreignStock) {
-    const source = await loadForeignStock(req, foreignStock);
-    assertForeignStockSupplier(source, supplierId);
-    return customer;
+    const stock = await loadForeignStock(req, foreignStock);
+    assertForeignStockSupplier(stock, supplierId);
+    return { supplier: customer, stock };
   }
   const rows = await runSQLQueryAccess(database, `
     SELECT TOP 1 1 AS ok
@@ -320,7 +320,7 @@ async function assertSupplier(req, supplierId, accessScope, foreignStock) {
     FROM BMSApp.tblOptionenLieferantenKonto WHERE olk_MandantID=? AND olk_LieferantenNummer=? AND olk_Aktiv=1`, [Number(database.firmaId),supplierId]);
   if (!rows?.length && !accounts.length)
     throw createHttpError(400, 'Der ausgewählte Kunde ist kein verfügbarer Lieferant.', { code: 'CUSTOMER_NOT_SUPPLIER' });
-  return customer;
+  return { supplier: customer };
 }
 
 function assertForeignStockSupplier(source, supplierId) {
@@ -349,13 +349,13 @@ function purchaseCurrency(value) {
   return currency;
 }
 
-async function loadPurchaseAddressChoices(req, { supplierId, warehouseId, addressCustomerId, deliveryTermText }, accessScope) {
+async function loadPurchaseAddressChoices(req, { supplierId, warehouseId, addressCustomerId, deliveryTermText, foreignStock }, accessScope) {
   const [warehouse] = warehouseId ? await loadPurchaseWarehouses(req.database, supplierId, warehouseId) : [];
   if (!warehouse || warehouse.id !== warehouseId) {
     throw createHttpError(400, 'Bitte ein Lager dieses Lieferanten oder das Streckenlager auswählen.', { code: 'PURCHASE_WAREHOUSE_REQUIRED' });
   }
   const customerId = purchaseText(addressCustomerId, 10, 'Adress-Kundennummer');
-  const validOwner = customerId && (/^(FCA|EXW)\b/i.test(deliveryTermText)
+  const validOwner = customerId && ((foreignStock || /^(FCA|EXW)\b/i.test(deliveryTermText))
     ? customerId === supplierId
     : warehouse.isDirect
       ? await loadVisibleCustomer(req.database, customerId, accessScope)
@@ -367,7 +367,7 @@ async function loadPurchaseAddressChoices(req, { supplierId, warehouseId, addres
 }
 
 async function resolvePurchaseAddress(req, body, accessScope) {
-  if (body.loadingLocationSource === 'manual' && (body.loadingLocationChanged === true || body.loadingLocationChanged === 'true' || body.loadingLocationChanged === 1)) {
+  if (!body.foreignStock && body.loadingLocationSource === 'manual' && (body.loadingLocationChanged === true || body.loadingLocationChanged === 'true' || body.loadingLocationChanged === 1)) {
     const address = manualPurchaseLocation(body.loadingLocationText, body.loadingLocationCity, body.deliveryTermText);
     const warehouseId = asText(body.warehouseId);
     const [warehouse] = warehouseId ? await loadPurchaseWarehouses(req.database, body.supplierId, warehouseId) : [];
@@ -503,7 +503,7 @@ router.get('/purchase-order-loading-locations', requireMandant, requirePurchaseO
 router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const supplierId = asText(req.query?.supplierId);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
-  const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
+  const { supplier, stock } = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
   const customerPaymentId = supplier.kd_Zahltext;
   const [options, defaults, warehouses] = await Promise.all([
@@ -518,13 +518,15 @@ router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asy
     city: asText(supplier.kd_Ort),
     countryCode: asText(supplier.kd_LK),
   };
-  sendEnvelope(res, { data: { ...options, defaults, supplierAddress, warehouses } });
+  sendEnvelope(res, { data: { ...options, defaults, supplierAddress, warehouses,
+    foreignStockPrice: stock?.acquisitionPrice ?? null, foreignStockPackagingType: stock?.packagingType || '',
+  } });
 }));
 
 router.get('/purchase-order-addresses', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplierId = asText(req.query?.supplierId);
-  await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
+  const { stock } = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const { incoterms } = await loadPurchaseOptions(req.database, req.header('x-lang') === 'en' ? 'en' : 'de');
   const incoterm = incoterms.find(item => item.id === Number(req.query?.deliveryTermId));
   if (!incoterm) throw createHttpError(400, 'Bitte eine gültige Lieferbedingung auswählen.', { code: 'PURCHASE_HEADER_INVALID' });
@@ -535,7 +537,7 @@ router.get('/purchase-order-addresses', requireMandant, requirePurchaseOrders, a
     const directWarehouse = directWarehouses.length === 1 ? directWarehouses[0] : null;
     const requestedCustomer = asText(req.query?.addressCustomerId);
     let sources;
-    if (pickup) {
+    if (pickup || stock) {
       const selected = warehouses.find(warehouse => warehouse.id === asText(req.query?.selectedWarehouseId)) || directWarehouse;
       sources = selected ? [{ warehouse: selected, customerId: supplierId }] : [];
     } else if (requestedCustomer) {
@@ -557,13 +559,13 @@ router.get('/purchase-order-addresses', requireMandant, requirePurchaseOrders, a
       })));
     const uniqueChoices = [...new Map(choices.map(choice =>
       [JSON.stringify([choice.warehouseId, choice.addressCustomerId, choice.addressId]), choice])).values()];
-    sendEnvelope(res, { data: uniqueChoices, meta: { canDeliverToCustomer: !pickup && Boolean(directWarehouse),
+    sendEnvelope(res, { data: uniqueChoices, meta: { canDeliverToCustomer: !stock && !pickup && Boolean(directWarehouse),
       ...(pickup ? { pickupWarehouseId: sources[0]?.warehouse.id ?? null } : {}) } });
     return;
   }
   const { addresses } = await loadPurchaseAddressChoices(req, {
     supplierId, warehouseId: asText(req.query?.warehouseId), addressCustomerId: req.query?.addressCustomerId,
-    deliveryTermText: incoterm.text,
+    deliveryTermText: incoterm.text, foreignStock: Boolean(stock),
   }, scope);
   sendEnvelope(res, { data: addresses });
 }));
@@ -572,7 +574,7 @@ router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defa
   const supplierId = asText(req.params.supplierId);
   const articleIndex = asText(req.params.articleIndex);
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
-  const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
+  const { supplier } = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const source = await loadLatestPurchase(req.database, supplierId, articleIndex);
   if (!source) throw createHttpError(404, 'Für diesen Artikel gibt es keinen Einkauf bei diesem Lieferanten.', { code: 'PURCHASE_ARTICLE_NOT_FOUND' });
   sendEnvelope(res, { data: {
@@ -600,15 +602,16 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
     if (!position.articleIndex) throw createHttpError(400, 'Artikelindex fehlt.', { code: 'PURCHASE_POSITION_INVALID' });
     const previousPosition = storedPositions.find(p => p.id === (position.id || position.copyOfPositionId));
     const stored = previousPosition?.articleIndex === position.articleIndex ? previousPosition : null;
+    let stock;
     if (position.foreignStock || previousPosition?.foreignStock) {
       if ((previousPosition && (!stored || !sameForeignStock(position.foreignStock, previousPosition.foreignStock)))
         || positions.length !== 1 || position.optionId != null || position.optionPositionId != null) {
         throw createHttpError(422, 'Die VL-Quelle der Bestellung darf nicht geändert oder mit Optionen kombiniert werden.');
       }
-      const source = await loadForeignStock(req, position.foreignStock);
-      assertForeignStockSupplier(source, supplierId);
-      if (!stored || position.amount !== stored.amount) assertForeignStockQuantity(source, position.amount);
-      position.foreignStock = JSON.stringify(source.source);
+      stock = await loadForeignStock(req, position.foreignStock);
+      assertForeignStockSupplier(stock, supplierId);
+      if (!stored || position.amount !== stored.amount) assertForeignStockQuantity(stock, position.amount);
+      position.foreignStock = JSON.stringify(stock.source);
     }
     if (stored?.optionId != null && (position.optionId!==stored.optionId || position.optionPositionId!==stored.optionPositionId))
       throw createHttpError(422,'Die Optionsherkunft einer gespeicherten Position kann nicht geändert werden.',{code:'OPTION_REFERENCE_CHANGED'});
@@ -628,22 +631,17 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
     }
     if (!latestByArticle.has(position.articleIndex)) latestByArticle.set(position.articleIndex, await loadLatestPurchase(req.database, supplierId, position.articleIndex));
     const latest = latestByArticle.get(position.articleIndex);
-    if (!latest) {
-      if (!pilotFeaturesForIdentity(req.userIdentity).linkedProcurement) {
-        throw createHttpError(400, 'Der Artikel gehört nicht zum gewählten Lieferanten.', { code: 'PURCHASE_POSITION_INVALID' });
-      }
-      position.article = purchaseArticleText(catalogArticle.article);
-      position.originalPackagingType = stored?.originalPackagingType || null;
-      position.originalPackagingTypeId = stored?.originalPackagingTypeId || null;
-      position.packagingTypeChanged = Boolean(position.originalPackagingType && packagingKey(packaging.text) !== packagingKey(position.originalPackagingType));
-      continue;
+    if (!latest && !pilotFeaturesForIdentity(req.userIdentity).linkedProcurement) {
+      throw createHttpError(400, 'Der Artikel gehört nicht zum gewählten Lieferanten.', { code: 'PURCHASE_POSITION_INVALID' });
     }
-    const original = stored?.originalPackagingType || (stored ? existing?.packagingType : latest.originalPackagingType);
+    const historicalPackaging = latest && (stored ? existing?.packagingType : latest.originalPackagingType);
+    const original = stored?.originalPackagingType || (stock ? stock.packagingType : historicalPackaging);
     const originalOption = findPackaging(options.packagingTypes, original);
-    position.article = purchaseArticleText(latest.article || catalogArticle.article);
+    position.article = purchaseArticleText(latest?.article || catalogArticle.article);
     position.originalPackagingType = asText(original) || null;
-    position.originalPackagingTypeId = originalOption?.id || null;
-    position.packagingTypeChanged = originalOption ? packaging.id !== originalOption.id : packagingKey(packaging.text) !== packagingKey(original);
+    position.originalPackagingTypeId = originalOption?.id || (!latest ? stored?.originalPackagingTypeId : null) || null;
+    position.packagingTypeChanged = originalOption ? packaging.id !== originalOption.id
+      : Boolean((original || (latest && !stock)) && packagingKey(packaging.text) !== packagingKey(original));
   }
   let payment = existing || terms;
   const selectedId = req.body?.paymentConditionId;
@@ -658,7 +656,9 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
     payment = { paymentConditionId, paymentConditionText, paymentConditionChanged: true };
   }
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
-  const loading = await resolvePurchaseAddress(req, { ...req.body, supplierId, deliveryTermText: incoterm.text }, scope);
+  const loading = await resolvePurchaseAddress(req, {
+    ...req.body, supplierId, deliveryTermText: incoterm.text, foreignStock: Boolean(positions[0].foreignStock),
+  }, scope);
   applyPurchaseLogistics(positions, loading, storedPositions);
   await validateWorkingDates(positions, loading.address);
   return { positions, loading, packaging, incoterm, payment, currency, reference, contact };
@@ -781,7 +781,7 @@ router.get('/temp-purchase-orders/:id/attachments/:attachmentId', requireMandant
 async function preparePurchaseDraft(req) {
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
   const supplierId = asText(req.body?.supplierId);
-  const supplier = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
+  const { supplier } = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
   const companyId = Number(req.database?.firmaId || 0);
   const user = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
   const clientRequestId = isUuid(req.body?.clientRequestId) ? asText(req.body.clientRequestId) : crypto.randomUUID();
@@ -838,7 +838,7 @@ router.post('/temp-purchase-orders', requireMandant, requirePurchaseOrders, atta
   }
   const scope = await getCustomerAccessScope(req.userIdentity, req.database);
   const supplierId = asText(req.body?.supplierId);
-  const supplier = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
+  const { supplier } = await assertSupplier(req, supplierId, scope, req.body?.positions?.[0]?.foreignStock);
   const companyId = Number(req.database?.firmaId || 0);
   const user = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
   const clientRequestId = isUuid(req.body?.clientRequestId) ? asText(req.body.clientRequestId) : crypto.randomUUID();
@@ -885,7 +885,7 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
     return;
   }
   const storedPositions = await loadPositions(id);
-  const supplier = await assertSupplier(req, existing.supplierId, scope, storedPositions[0]?.foreignStock);
+  const { supplier } = await assertSupplier(req, existing.supplierId, scope, storedPositions[0]?.foreignStock);
   const { positions, loading, packaging, incoterm, payment, currency, reference, contact } =
     await preparePurchase(req, existing.supplierId, { supplier, existing, storedPositions });
   const attachmentInput = normalizeAttachmentInput(req);
