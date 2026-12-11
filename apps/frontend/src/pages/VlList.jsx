@@ -538,6 +538,7 @@ export default function VlList({ redesigned = false }) {
   const activeRequestRef = React.useRef(null);
   const requestControllerRef = React.useRef(null);
   const restorationRef = React.useRef(initialReturnState);
+  const resumedCustomerActionRef = React.useRef(null);
   const normalizedSearch = String(searchInput || '').trim();
   const effectiveQuery = debouncedSearch;
   const searchPending = normalizedSearch !== effectiveQuery;
@@ -553,7 +554,7 @@ export default function VlList({ redesigned = false }) {
     const timer = window.setTimeout(() => setDebouncedSearch(normalizedSearch), 300);
     return () => window.clearTimeout(timer);
   }, [normalizedSearch, debouncedSearch]);
-  const { features } = useFeatureAccess();
+  const { features, loading: featureAccessLoading, unavailable: featureAccessUnavailable } = useFeatureAccess();
   const activeVlMandantId = vlMandants.find((mandant) => mandant.name.toLowerCase() === activeMandantName)?.id;
   const isGroupVl = vlMandantId === FRUPACK_GROUP_SCOPE;
   const isForeignVl = Boolean(
@@ -583,9 +584,9 @@ export default function VlList({ redesigned = false }) {
   }, []);
 
   React.useEffect(() => {
-    if (!vlMandantsLoaded) return;
+    if (!vlMandantsLoaded || featureAccessLoading || featureAccessUnavailable) return;
     setSelectedItems((items) => items.filter((item) => !cannotSelect(item)));
-  }, [cannotSelect, vlMandantsLoaded]);
+  }, [cannotSelect, featureAccessLoading, featureAccessUnavailable, vlMandantsLoaded]);
 
   React.useEffect(() => {
     let alive = true;
@@ -709,9 +710,11 @@ export default function VlList({ redesigned = false }) {
         }
         if (cancelled) return;
         window.requestAnimationFrame(() => {
+          if (cancelled) return;
           if (listRef.current) listRef.current.scrollTop = Math.max(Number(returnState.scrollTop) || 0, 0);
         });
         const currentLocation = locationRef.current;
+        if (!currentLocation.state?.vlReturnState || currentLocation.state.pendingCustomerAction) return;
         const nextState = { ...(currentLocation.state || {}) };
         delete nextState.vlReturnState;
         navigate(`${currentLocation.pathname}${currentLocation.search}${currentLocation.hash}`, {
@@ -864,32 +867,40 @@ export default function VlList({ redesigned = false }) {
   }, [getVlReturnState, location.state, navigate, pendingCustomerAction]);
 
   React.useEffect(() => {
+    if (!vlMandantsLoaded || featureAccessLoading || featureAccessUnavailable || !getSelectedCustomer()?.id) return;
     const pending = location.state?.pendingCustomerAction;
-    if (!vlMandantsLoaded || !pending || !getSelectedCustomer()?.id) return;
-    const nextState = { ...(location.state || {}) };
-    delete nextState.pendingCustomerAction;
-    navigate(location.pathname, {
-      replace: true,
-      state: Object.keys(nextState).length ? nextState : null,
-    });
-    if (pending.type === 'batchCart' && Array.isArray(pending.items)) {
-      setSelectedItems(pending.items.filter((item) => !cannotSelect(item)));
-      void addItemsToCart(pending.items);
-    } else if (pending.type === 'reserve' && pending.product && !isItemReadOnly(pending.product)) {
-      const vlReturnState = pending.vlReturnState || getVlReturnState();
+    if (pending) {
+      if (resumedCustomerActionRef.current === pending) return;
+      resumedCustomerActionRef.current = pending;
+      const { pendingCustomerAction, vlReturnState, ...state } = location.state;
+      // Commit the clean history entry before the action navigates away.
+      navigate(location.pathname + location.search + location.hash, {
+        replace: true,
+        state: Object.keys(state).length ? state : null,
+      });
+      return;
+    }
+    const action = resumedCustomerActionRef.current;
+    if (!action) return;
+    resumedCustomerActionRef.current = null;
+    if (action.type === 'batchCart' && Array.isArray(action.items)) {
+      setSelectedItems(action.items.filter((item) => !cannotSelect(item)));
+      void addItemsToCart(action.items);
+    } else if (action.type === 'reserve' && action.product && !isItemReadOnly(action.product)) {
+      const vlReturnState = action.vlReturnState || getVlReturnState();
       navigate(reservationPath, {
         state: {
-          source: pending.product,
+          source: action.product,
           fromVl: true,
-          vlMandantId: getProductSourceMandantId(pending.product, vlMandantId),
+          vlMandantId: getProductSourceMandantId(action.product, vlMandantId),
           vlReturnState,
           returnTo: createVlReturnTo(location, vlReturnState),
         },
       });
-    } else if (pending.type === 'cart' && pending.product) {
-      void addItemsToCart([pending.product]);
+    } else if (action.type === 'cart' && action.product) {
+      void addItemsToCart([action.product]);
     }
-  }, [addItemsToCart, cannotSelect, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId, vlMandantsLoaded]);
+  }, [addItemsToCart, cannotSelect, featureAccessLoading, featureAccessUnavailable, getVlReturnState, isItemReadOnly, location, navigate, reservationPath, vlMandantId, vlMandantsLoaded]);
 
   const handleAction = React.useCallback((action, item) => {
     setRevealedRow({ id: '', side: '' });
