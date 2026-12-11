@@ -20,8 +20,7 @@ function hasDocumentAccess(identity, mandant) {
 }
 
 function canBuyForeignStock(identity, mandant) {
-  return mandant?.firmaId != null && !mandant.readOnly
-    && (config.localTest || (Number(mandant.firmaId) === 0 && String(mandant.shortName || '').toUpperCase() === 'TES'))
+  return config.localTest === true && mandant?.firmaId != null && !mandant.readOnly
     && PILOT_USERS.some(account => matchesActiveIdentity(identity, account));
 }
 

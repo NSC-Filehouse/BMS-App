@@ -47,6 +47,19 @@ test('sold-out positions update to zero without removing the draft quantity', as
   assert.equal(updated[0].quantityKg, 12375);
 });
 
+test('a checkout without foreign purchasing can refresh its own stock alongside a saved foreign row', async () => {
+  const foreignStock = { mandantId: 10, beNumber: '10-02-26-00412-01', warehouseId: 'LG0000', group: true };
+  addOrderCartItemsWithDefaults([product, { ...foreignStock, id: 'foreign-lot', foreignStock, availableAmount: 27500 }]);
+  const [, previousForeignRow] = getOrderCartItems();
+  const updated = await refreshOrderCartAvailability(async (requestPath, options) => {
+    assert.equal(requestPath, '/products/availability');
+    assert.deepEqual(JSON.parse(options.body).positions.map(({ beNumber }) => beNumber), [product.beNumber]);
+    return { data: [{ ...product, availableAmount: 23375 }] };
+  }, { includeForeignStock: false });
+  assert.equal(updated[0].availableAmount, 23375);
+  assert.deepEqual(updated[1], previousForeignRow);
+});
+
 test('failed refresh keeps saved values and does not pretend they were refreshed', async () => {
   addOrderCartItemsWithDefaults([product]);
   const previous = getOrderCartItems();

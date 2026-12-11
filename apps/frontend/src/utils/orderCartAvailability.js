@@ -1,13 +1,13 @@
 import { getOrderCartItems, updateOrderCartAvailability } from './orderCart.js';
 import { getMandant } from './mandant.js';
 
-export async function refreshOrderCartAvailability(request) {
+export async function refreshOrderCartAvailability(request, { includeForeignStock = true } = {}) {
   const mandant = getMandant();
   const bySource = new Map();
   const foreign = new Map();
   for (const item of getOrderCartItems()) {
     if (item.foreignStock) {
-      foreign.set(JSON.stringify(item.foreignStock), item.foreignStock);
+      if (includeForeignStock) foreign.set(JSON.stringify(item.foreignStock), item.foreignStock);
       continue;
     }
     if (!item.beNumber || !item.warehouseId) continue;
