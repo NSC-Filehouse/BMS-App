@@ -4,6 +4,7 @@ import {
   getVlPositionKey, isVlPositionReadOnly, getProductSourceMandantId,
   isVlReturnStateForMandant, resolveInitialVlSelection, buildVlDropdownOptions,
   buildProductSourceQuery,
+  getForeignStockPurchaseSource, getVlCartProductId,
 } from '../src/utils/vlScope.js';
 
 const frupackMandantIds = [3, 10, 11, 12, 19];
@@ -102,4 +103,17 @@ test('product detail, WPZ and reservations receive the actual source rather than
   assert.equal(getProductSourceMandantId({ sourceMandantId: 0 }, 'frupack-group'), '0');
   assert.equal(getProductSourceMandantId({}, '3'), '3');
   assert.equal(getProductSourceMandantId({}, 'frupack-group'), '');
+});
+
+test('foreign stock in the group uses its concrete source and the same cart key from list and detail', () => {
+  const lot = { id: 'lot', sourceMandantId: 10, beNumber: '10-02-26-00266-01', storageId: 'LG0066', unit: 'KG' };
+  const listSource = getForeignStockPurchaseSource({ ...lot, kind: 'stock' }, true);
+  const detailSource = getForeignStockPurchaseSource({ ...lot, storageId: undefined, warehouseId: 'LG0066' }, true);
+  assert.deepEqual(listSource, { mandantId: 10, beNumber: lot.beNumber, warehouseId: 'LG0066', group: true });
+  assert.deepEqual(detailSource, listSource);
+  assert.equal(getVlCartProductId(lot.id, detailSource), getVlCartProductId(lot.id, listSource));
+  assert.equal(getVlCartProductId(lot.id, null), lot.id);
+  assert.equal(getForeignStockPurchaseSource({ ...lot, sourceMandantId: null }, true), null);
+  assert.equal(getForeignStockPurchaseSource({ ...lot, kind: 'option' }, true), null);
+  assert.equal(getForeignStockPurchaseSource({ ...lot, unit: 't' }, true), null);
 });

@@ -31,7 +31,7 @@ import { getMandant } from '../utils/mandant.js';
 import ProductOfferCustomers from '../components/ProductOfferCustomers.jsx';
 import { useFeatureAccess } from '../components/FeatureAccess.jsx';
 import { PositionDetailHeader, PositionDetailRow } from '../components/PositionDetail.jsx';
-import { buildProductSourceQuery } from '../utils/vlScope.js';
+import { buildProductSourceQuery, FRUPACK_GROUP_SCOPE, getForeignStockPurchaseSource, getVlCartProductId } from '../utils/vlScope.js';
 import { optionPositionTitle } from '../utils/optionDisplay.js';
 import { formatMfiValue } from '../utils/mfi.js';
 
@@ -95,7 +95,7 @@ function InfoRow({ label, value, valueColor }) {
   );
 }
 
-function VlPositionDetails({ item, availableAmount, readOnly, cartAdding, wpzLink, onAction, onEmployeeClick, t }) {
+function VlPositionDetails({ item, availableAmount, readOnly, canAddToCart, cartAdding, wpzLink, onAction, onEmployeeClick, t }) {
   const quantity = (amount) => amount == null ? null : `${Number(amount).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${item.unit || 'kg'}`;
   const hasReservation = Number(item.reserved) > 0;
   return (
@@ -123,8 +123,8 @@ function VlPositionDetails({ item, availableAmount, readOnly, cartAdding, wpzLin
           <PositionDetailRow label={t('product_reserved_until')} value={formatDateDe(item.reservedUntil)} />
         </>}
         <TempPlanningHint item={item} onEmployeeClick={onEmployeeClick} t={t} />
-        {!readOnly && <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
-          <Button variant="outlined" onClick={() => onAction('reserve')}>{t('product_reserve_submit')}</Button>
+        {canAddToCart && <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
+          {!readOnly && <Button variant="outlined" onClick={() => onAction('reserve')}>{t('product_reserve_submit')}</Button>}
           <Button variant="contained"
             onClick={() => onAction('cart')} disabled={cartAdding || !(availableAmount > 0)}>
             {t('cart_add')}
@@ -151,6 +151,10 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
   const [item, setItem] = React.useState(null);
   const readOnlyVl = Boolean(location.state?.vlReadOnly)
     || Boolean(item?.sourceMandantName && item.sourceMandantName.trim().toLowerCase() !== getMandant().trim().toLowerCase());
+  const foreignStock = React.useMemo(() => features.foreignStockPurchase && readOnlyVl
+    ? getForeignStockPurchaseSource(item, source?.vlScope === FRUPACK_GROUP_SCOPE) : null,
+  [features.foreignStockPurchase, item, readOnlyVl, source?.vlScope]);
+  const canAddToCart = !readOnlyVl || Boolean(foreignStock);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [reserveOpen, setReserveOpen] = React.useState(false);
@@ -213,7 +217,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
   }, [isAlreadyReserved, item, location, navigate, readOnlyVl, redesigned, reservedBy, t, vlMandantId]);
 
   const addProductToCart = React.useCallback(async () => {
-    if (readOnlyVl) return;
+    if (!canAddToCart) return;
     if (!item || !Number.isFinite(availableAmount) || availableAmount <= 0) {
       setCartError(t('validation_cart_quantity_positive'));
       return;
@@ -223,9 +227,11 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
       setCartError('');
       await addProductsToOrderCart([{
         ...item,
-        wpzId,
-        wpzOriginal: wpzId ? true : null,
-        wpzComment: 'Original verwenden',
+        ...(foreignStock ? {
+          id: getVlCartProductId(item.id, foreignStock),
+          foreignStock,
+          storageId: foreignStock.warehouseId,
+        } : { wpzId, wpzOriginal: wpzId ? true : null, wpzComment: 'Original verwenden' }),
       }], { vlMandantId });
       if (redesigned) {
         const returnTo = productReturnTo(location);
@@ -238,10 +244,10 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
     } finally {
       setCartAdding(false);
     }
-  }, [availableAmount, item, location, navigate, readOnlyVl, redesigned, t, vlMandantId, wpzId]);
+  }, [availableAmount, canAddToCart, foreignStock, item, location, navigate, redesigned, t, vlMandantId, wpzId]);
 
   const requestProductAction = React.useCallback((action) => {
-    if (readOnlyVl) return;
+    if (action === 'reserve' ? readOnlyVl : !canAddToCart) return;
     if (!getSelectedCustomer()?.id) {
       setPendingCustomerAction(action);
       setCustomerPromptType(sourceCustomer?.id ? 'context' : 'generic');
@@ -253,12 +259,12 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
     } else if (action === 'cart') {
       void addProductToCart();
     }
-  }, [addProductToCart, openReserveDialog, readOnlyVl, sourceCustomer]);
+  }, [addProductToCart, canAddToCart, openReserveDialog, readOnlyVl, sourceCustomer]);
 
   const chooseContextCustomer = React.useCallback(() => {
-    if (readOnlyVl) return;
-    const selected = setSelectedCustomer(sourceCustomer);
     const action = pendingCustomerAction;
+    if (action === 'reserve' ? readOnlyVl : !canAddToCart) return;
+    const selected = setSelectedCustomer(sourceCustomer);
     setCustomerRequiredOpen(false);
     setCustomerPromptType('generic');
     setPendingCustomerAction('');
@@ -268,7 +274,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
     } else if (action === 'cart') {
       void addProductToCart();
     }
-  }, [addProductToCart, openReserveDialog, pendingCustomerAction, readOnlyVl, sourceCustomer]);
+  }, [addProductToCart, canAddToCart, openReserveDialog, pendingCustomerAction, readOnlyVl, sourceCustomer]);
 
   const chooseCustomer = React.useCallback(() => {
     if (!pendingCustomerAction) return;
@@ -340,7 +346,8 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
 
   React.useEffect(() => {
     const action = location.state?.pendingCustomerAction;
-    if (readOnlyVl || !action || !item || !getSelectedCustomer()?.id) return;
+    if (!action || !item || !getSelectedCustomer()?.id) return;
+    if (action === 'reserve' ? readOnlyVl : !canAddToCart) return;
 
     const nextState = { ...(location.state || {}) };
     delete nextState.pendingCustomerAction;
@@ -354,7 +361,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
     } else if (action === 'cart') {
       void addProductToCart();
     }
-  }, [addProductToCart, item, location.pathname, location.search, location.state, navigate, openReserveDialog, readOnlyVl, redesigned]);
+  }, [addProductToCart, canAddToCart, item, location.pathname, location.search, location.state, navigate, openReserveDialog, readOnlyVl, redesigned]);
 
   const handleBack = React.useCallback(() => {
     if (redesigned || location.state?.returnTo?.pathname) {
@@ -399,7 +406,7 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
       {cartSuccess && <Alert severity="success" sx={{ mb: 2 }}>{cartSuccess}</Alert>}
 
       {!loading && !error && item && (redesigned ? (
-        <VlPositionDetails item={item} availableAmount={availableAmount} readOnly={readOnlyVl}
+        <VlPositionDetails item={item} availableAmount={availableAmount} readOnly={readOnlyVl} canAddToCart={canAddToCart}
           cartAdding={cartAdding} onAction={requestProductAction} onEmployeeClick={onEmployeeClick} wpzLink={wpzLink} t={t} />
       ) : (
         <Card sx={{ width: '100%', minWidth: 0 }}>
@@ -424,26 +431,26 @@ export default function ProductDetail({ modal = false, redesigned = false }) {
             </Box>
 
             {!readOnlyVl && (
-              <>
-                <Button
-                  variant="contained"
-                  fullWidth
-                  sx={{ mb: 1 }}
-                  onClick={() => requestProductAction('reserve')}
-                >
-                  {t('product_reserve_submit')}
-                </Button>
-                <Button
-                  variant="outlined"
-                  fullWidth
-                  startIcon={<ShoppingCartIcon />}
-                  sx={{ mb: 2 }}
-                  disabled={cartAdding || !Number.isFinite(availableAmount) || availableAmount <= 0}
-                  onClick={() => requestProductAction('cart')}
-                >
-                  {t('cart_add')}
-                </Button>
-              </>
+              <Button
+                variant="contained"
+                fullWidth
+                sx={{ mb: 1 }}
+                onClick={() => requestProductAction('reserve')}
+              >
+                {t('product_reserve_submit')}
+              </Button>
+            )}
+            {canAddToCart && (
+              <Button
+                variant="outlined"
+                fullWidth
+                startIcon={<ShoppingCartIcon />}
+                sx={{ mb: 2 }}
+                disabled={cartAdding || !Number.isFinite(availableAmount) || availableAmount <= 0}
+                onClick={() => requestProductAction('cart')}
+              >
+                {t('cart_add')}
+              </Button>
             )}
 
             <InfoRow label={t('product_be_number')} value={item.beNumber} />

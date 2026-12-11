@@ -49,6 +49,7 @@ import { optionDate } from '../utils/optionDisplay.js';
 import { formatSearchCondition, formatSearchMatch } from '../utils/productSearch.js';
 import {
   FRUPACK_GROUP_SCOPE, getVlPositionKey, isVlPositionReadOnly, getProductSourceMandantId,
+  getForeignStockPurchaseSource, getVlCartProductId,
   isVlReturnStateForMandant, resolveInitialVlSelection, buildVlDropdownOptions,
 } from '../utils/vlScope.js';
 
@@ -566,18 +567,10 @@ export default function VlList({ redesigned = false }) {
   );
   const isItemReadOnly = React.useCallback((item) => isVlPositionReadOnly(item, activeVlMandantId, isForeignVl),
     [activeVlMandantId, isForeignVl]);
-  const purchaseSource = React.useCallback((item) => {
-    const mandantId = /^\d+$/.test(String(item.sourceMandantId ?? '')) ? Number(item.sourceMandantId) : NaN;
-    const warehouseId = item.storageId || item.warehouseId;
-    if (!features.foreignStockPurchase || item.kind === 'option' || !isItemReadOnly(item)
-      || !Number.isSafeInteger(mandantId) || (mandantId === 0 && import.meta.env.VITE_LOCAL_TEST !== 'true') || !item.beNumber || !warehouseId || !/^kg$/i.test(item.unit)) return null;
-    return { mandantId, beNumber: item.beNumber, warehouseId, group: isGroupVl };
-  }, [features.foreignStockPurchase, isGroupVl, isItemReadOnly]);
+  const purchaseSource = React.useCallback((item) => features.foreignStockPurchase && isItemReadOnly(item)
+    ? getForeignStockPurchaseSource(item, isGroupVl) : null, [features.foreignStockPurchase, isGroupVl, isItemReadOnly]);
   const cannotSelect = React.useCallback(item => isItemReadOnly(item) && !purchaseSource(item), [isItemReadOnly, purchaseSource]);
-  const cartId = React.useCallback(item => {
-    const source = purchaseSource(item);
-    return source ? `foreign:${source.mandantId}:${getItemId(item)}:${source.warehouseId}` : getItemId(item);
-  }, [purchaseSource]);
+  const cartId = React.useCallback(item => getVlCartProductId(getItemId(item), purchaseSource(item)), [purchaseSource]);
   const cartIds = React.useMemo(
     () => new Set(cartItems.map((item) => getItemId(item))),
     [cartItems],

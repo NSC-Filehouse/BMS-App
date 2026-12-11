@@ -51,3 +51,18 @@ export function isVlPositionReadOnly(item, activeMandantId, foreignList = false)
 export function getProductSourceMandantId(item, selectedVlMandantId) {
   return String(item?.sourceMandantId ?? (selectedVlMandantId === FRUPACK_GROUP_SCOPE ? '' : selectedVlMandantId) ?? '');
 }
+
+export function getForeignStockPurchaseSource(item, group) {
+  if (!item || item.kind === 'option') return null;
+  const rawMandantId = String(item.sourceMandantId ?? '');
+  const mandantId = Number(rawMandantId);
+  const warehouseId = item.storageId || item.warehouseId;
+  if (!/^\d+$/.test(rawMandantId) || !Number.isSafeInteger(mandantId)
+    || (mandantId === 0 && import.meta.env?.VITE_LOCAL_TEST !== 'true')
+    || !item.beNumber || !warehouseId || !/^kg$/i.test(item.unit)) return null;
+  return { mandantId, beNumber: item.beNumber, warehouseId, group };
+}
+
+export function getVlCartProductId(id, source) {
+  return source ? `foreign:${source.mandantId}:${id}:${source.warehouseId}` : id;
+}
