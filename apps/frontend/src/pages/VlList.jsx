@@ -713,14 +713,6 @@ export default function VlList({ redesigned = false }) {
           if (cancelled) return;
           if (listRef.current) listRef.current.scrollTop = Math.max(Number(returnState.scrollTop) || 0, 0);
         });
-        const currentLocation = locationRef.current;
-        if (!currentLocation.state?.vlReturnState || currentLocation.state.pendingCustomerAction) return;
-        const nextState = { ...(currentLocation.state || {}) };
-        delete nextState.vlReturnState;
-        navigate(`${currentLocation.pathname}${currentLocation.search}${currentLocation.hash}`, {
-          replace: true,
-          state: Object.keys(nextState).length ? nextState : null,
-        });
       };
       void restorePages();
       return invalidateRequest;
@@ -733,7 +725,7 @@ export default function VlList({ redesigned = false }) {
     if (listRef.current) listRef.current.scrollTop = 0;
     void loadPage(1, effectiveQuery, true);
     return invalidateRequest;
-  }, [effectiveQuery, loadPage, location.pathname, navigate, vlMandantId, vlMandantsLoaded,validityRefresh]);
+  }, [effectiveQuery, loadPage, vlMandantId, vlMandantsLoaded, validityRefresh]);
 
   React.useEffect(() => {
     const node = sentinelRef.current;
