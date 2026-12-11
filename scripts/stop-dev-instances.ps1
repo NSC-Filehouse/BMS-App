@@ -1,27 +1,39 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [string]$RepoPath = (Split-Path -Parent $PSScriptRoot),
+    [string]$RepoPath,
     [ValidateRange(1, 65535)]
     [int]$BackendPort = 3091,
     [ValidateRange(1, 65535)]
-    [int]$FrontendPort = 3090
+    [int]$FrontendPort = 3090,
+    [ValidateSet('both', 'backend', 'frontend')]
+    [string]$Component = 'both'
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
+$targetPorts = switch ($Component) {
+    'backend' { $BackendPort }
+    'frontend' { $FrontendPort }
+    'both' { $BackendPort; $FrontendPort }
+}
+$portList = $targetPorts -join ', '
+
 function Get-AppListeners {
     # Query all listeners so an unused port is an empty result, not a CIM error.
     Get-NetTCPConnection -State Listen -ErrorAction Stop |
-        Where-Object { $_.LocalPort -in @($BackendPort, $FrontendPort) }
+        Where-Object { $_.LocalPort -in $targetPorts }
 }
 
 function Find-AppConsole {
     param($Listener, $Processes, [string]$LauncherPath)
 
-    $role = if ($Listener.LocalPort -eq $BackendPort) { 'backend' } else { 'frontend' }
+    $role = $Component
+    if ($role -eq 'both') {
+        $role = if ($Listener.LocalPort -eq $BackendPort) { 'backend' } else { 'frontend' }
+    }
     $pattern = '(?i)\bcall\s+"' + [regex]::Escape($LauncherPath) + '"\s+"[^"]*"\s+' + $role + '\s*$'
     $processId = [int]$Listener.OwningProcess
     $visited = @{}
@@ -45,10 +57,11 @@ function Find-AppConsole {
 }
 
 try {
+    if (-not $RepoPath) { $RepoPath = Split-Path -Parent $PSScriptRoot }
     $RepoPath = (Resolve-Path -LiteralPath $RepoPath).ProviderPath
     $listeners = @(Get-AppListeners)
     if ($listeners.Count -eq 0) {
-        Write-Host "BMS-Ports $BackendPort und $FrontendPort sind frei."
+        Write-Host "Gepruefte BMS-Ports sind frei: $portList."
         exit 0
     }
 
@@ -58,7 +71,7 @@ try {
         $processes[[int]$process.ProcessId] = $process
     }
 
-    # Validate BOTH ports before stopping anything. Only this checkout's named
+    # Validate all selected ports before stopping anything. Only this checkout's named
     # startapp consoles qualify; other applications and PM2 are left alone.
     $consoles = @{}
     foreach ($listener in $listeners) {
@@ -86,7 +99,7 @@ try {
     do {
         $remaining = @(Get-AppListeners)
         if ($remaining.Count -eq 0) {
-            Write-Host "BMS-Ports $BackendPort und $FrontendPort sind jetzt frei."
+            Write-Host "Gepruefte BMS-Ports sind jetzt frei: $portList."
             exit 0
         }
         Start-Sleep -Milliseconds 200
