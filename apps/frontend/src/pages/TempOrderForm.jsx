@@ -1224,7 +1224,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       if (position.offerPositionId && position.savedPurchasePositionId
         && !restoredPositions.some((restored) => restored.offerPositionId === position.offerPositionId)) restoredPositions.push(position);
     }
-    packagingTouchedRef.current = true;
+    packagingTouchedRef.current = Boolean(pendingDraft.form.packagingTypeId || pendingDraft.form.packagingType);
     setForm((previous) => ({ ...previous, ...pendingDraft.form }));
     setPositions(restoredPositions);
     createRequest.current = pendingDraft.clientRequestId || null;
@@ -1394,7 +1394,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   }, [isCopyCreate, isEdit, lang, packagingOptions, packagingSelectionState]);
 
   React.useEffect(() => {
-    if (packagingTouchedRef.current || !String(form.packagingType || '').trim() || form.packagingTypeId || !packagingOptions.length) return;
+    if (!String(form.packagingType || '').trim() || form.packagingTypeId || !packagingOptions.length) return;
     const selected = findPackagingOption(form.packagingType, packagingOptions);
     if (!selected) return;
     setForm((previous) => ({
@@ -1724,8 +1724,9 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       messages.push(t('validation_contact_required'));
     }
     if (!form.incotermId) messages.push(t('validation_incoterm_required'));
-    if (!effectivePackagingType) messages.push(t('validation_packaging_required'));
-    if (!isEdit && !form.packagingTypeId) messages.push(t('validation_packaging_required'));
+    if (!effectivePackagingType || (!isEdit && !form.packagingTypeId)) {
+      messages.push(t('validation_packaging_required'));
+    }
     if (!String(form.deliveryAddress || '').trim()) messages.push(t(isFca ? 'validation_pickup_address_required' : 'validation_delivery_address_required'));
     if (isFca && pickupAddressStatus.loading) messages.push(t('pickup_address_loading'));
     if (isFca && pickupAddressStatus.error) messages.push(t('pickup_address_load_error'));
@@ -1922,6 +1923,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       stockLots={procurementLine.foreignStock ? [] : procurementStock[activeMandant + ':' + procurementLine.articleIndex]}
       onBack={() => setProcurementKey(null)}
       onPurchaseSaved={(purchase) => {
+        packagingTouchedRef.current = Boolean(form.packagingTypeId || form.packagingType);
         setPositions(previous => previous.map(position => position.clientKey === procurementKey ? {
           ...position, procurement: null, beNumber: '', warehouseId: '', selectedStockKey: '',
           savedPurchaseId: purchase.savedPurchaseId, savedPurchasePositionId: purchase.savedPurchasePositionId,
