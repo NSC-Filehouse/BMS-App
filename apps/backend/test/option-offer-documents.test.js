@@ -36,7 +36,7 @@ test('ERP wording gets a non-binding notice and separate drafts to accept or dec
   assert.equal(request.subject, original.subject);
   assert.match(request.body, /^<html><body>Originaltext aus BMS\./);
   assert.match(request.body, /Dieses Angebot ist freibleibend\./);
-  assert.match(request.body, /Dieses Angebot ist 5 Werktage gültig\./);
+  assert.doesNotMatch(request.body, /Werktage|gültig bis/i);
   const actions = [...request.body.matchAll(/<a href="(mailto:[^"]+)"[^>]*><span[^>]*>([^<]+)<\/span><\/a>/g)];
   assert.deepEqual(actions.map(action => action[2]), ['Angebot annehmen', 'Angebot nicht interessant']);
   const drafts = actions.map(action => new URL(action[1].replaceAll('&amp;', '&')));
@@ -55,15 +55,16 @@ test('ERP wording gets a non-binding notice and separate drafts to accept or dec
 
 test('standard offer mail uses the template and existing non-binding wording is kept once', async () => {
   const document = { number: 'AN-123', pdf, subject: 'Ihr Angebot' };
-  const { body: de } = await assembleOfferMail(offer, document);
+  const withDuration = { ...offer, header: { ...offer.header, durationWorkdays: 10 } };
+  const { body: de } = await assembleOfferMail(withDuration, document);
   assert.match(de, /Sehr geehrte Damen und Herren,[\s\S]*freibleibendes Angebot AN-123[\s\S]*Angebotsreferenz AN-123[\s\S]*Für Rückfragen[\s\S]*Mit freundlichen Grüßen<br>A\. Vertrieb/);
   assert.doesNotMatch(de, /Dieses Angebot ist freibleibend/);
-  assert.match(de, /Dieses Angebot ist 5 Werktage gültig\.[\s\S]*Mit freundlichen Grüßen/);
-  assert.equal((de.match(/5 Werktage gültig/g) ?? []).length, 1);
-  const { body: en } = await assembleOfferMail({ ...offer, language: 'en' }, document);
-  assert.match(en, /Dear Sir or Madam,[\s\S]*offer AN-123 attached\. This offer is made without engagement\.[\s\S]*This offer is valid for 5 working days\.[\s\S]*Kind regards/);
+  assert.match(de, /Dieses Angebot ist 10 Werktage ab Angebotsdatum gültig\.[\s\S]*Mit freundlichen Grüßen/);
+  assert.equal((de.match(/10 Werktage/g) ?? []).length, 1);
+  const { body: en } = await assembleOfferMail({ ...withDuration, language: 'en' }, document);
+  assert.match(en, /Dear Sir or Madam,[\s\S]*offer AN-123 attached\. This offer is made without engagement\.[\s\S]*This offer is valid for 10 working days from the offer date\.[\s\S]*Kind regards/);
   assert.equal((en.match(/without engagement/g) ?? []).length, 1);
-  assert.equal((en.match(/valid for 5 working days/g) ?? []).length, 1);
+  assert.equal((en.match(/valid for 10 working days/g) ?? []).length, 1);
   assert.match(en, />Accept offer<.*>Offer not of interest</s);
   assert.doesNotMatch(en, /counteroffer/i);
   const { body: erp } = await assembleOfferMail(offer, { ...document, isBodyHtml: true, body: '<body>Unser <b>freibleibendes</b> Angebot.</body>' });
@@ -101,16 +102,31 @@ test('AGB output differs by seller and keeps identical bytes on retry', async ()
   assert.deepEqual(fruTerms, await terms(fru));
 });
 
-test('English ERP mail receives the terms once and keeps existing equivalent wording', async () => {
-  const english = { ...offer, language: 'en' };
+test('English ERP mail uses the confirmed expiry and keeps existing validity wording once', async () => {
+  const validity = 'This offer is valid up to and including 31 January 2027.';
+  const english = { ...offer, erpApi: true, language: 'en',
+    header: { ...offer.header, durationWorkdays: 5, confirmedValidityText: validity } };
   const document = readBmsOfferDocument(JSON.stringify(original), offer.messageKey);
   const { body: plain } = await assembleOfferMail(english, { ...document, body: 'Please see the attached offer.', isBodyHtml: false });
   assert.match(plain, /This offer is made without engagement\./);
-  assert.match(plain, /This offer is valid for 5 working days\./);
+  assert.ok(plain.includes(validity));
+  assert.doesNotMatch(plain, /5 working days/);
 
-  const { body: html } = await assembleOfferMail(english, { ...document, body: '<body>This offer is made <b>without engagement</b> and is valid for five business days.</body>' });
+  const { body: html } = await assembleOfferMail(english, { ...document,
+    body: `<body>This offer is made <b>without engagement</b>. <b>${validity}</b></body>` });
   assert.equal((html.match(/without engagement/g) ?? []).length, 1);
-  assert.doesNotMatch(html, /valid for 5 working days/);
+  assert.equal(html.split(validity).length, 2);
+});
+
+test('legacy mail uses the stored fixed date and older MAJA requests without validity omit the notice', async () => {
+  const document = { number: 'AN-123', pdf, subject: 'Ihr Angebot' };
+  const datedOffer = { ...offer, header: { ...offer.header, durationUntil: new Date('2027-01-08') } };
+  const { body: legacy } = await assembleOfferMail(datedOffer, document);
+  assert.match(legacy, /Dieses Angebot ist bis einschließlich 08\.01\.2027 gültig\./);
+  const { body: english } = await assembleOfferMail({ ...datedOffer, language: 'en' }, document);
+  assert.match(english, /This offer is valid up to and including 08\/01\/2027\./);
+  const { body: maja } = await assembleOfferMail({ ...datedOffer, erpApi: true }, document);
+  assert.doesNotMatch(maja, /Werktage|gültig/i);
 });
 
 test('German offer mail uses the selected contact and the weekday in Berlin', async () => {
