@@ -1557,13 +1557,11 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   }, [addPosOpen, addPosQuery, canSelectProcurementArticle, t]);
 
   React.useEffect(() => {
+    setCustomerOptions([]);
+    const q = customerQuery.trim();
+    if (!q) return;
     const controller = new AbortController();
     const h = setTimeout(async () => {
-      const q = customerQuery.trim();
-      if (!q) {
-        setCustomerOptions([]);
-        return;
-      }
       try {
         const res = await apiRequest(`/customers?page=1&pageSize=20&q=${encodeURIComponent(q)}&sort=kd_Name1&dir=ASC`, { signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -1573,7 +1571,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
       }
     }, 300);
     return () => { clearTimeout(h); controller.abort(); };
-  }, [customerQuery]);
+  }, [activeMandant, customerQuery]);
 
   const onChooseCustomer = React.useCallback(async (customer, opts = {}) => {
     setRepresentativeOptions([]);
@@ -2108,6 +2106,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
                 disabled={linkedOrder || positions.some((position) => position.offerPositionId)}
                 options={selectedCustomer && !customerOptions.some((option) => String(option.kd_KdNR) === String(selectedCustomer.kd_KdNR))
                   ? [selectedCustomer, ...customerOptions] : customerOptions}
+                filterOptions={() => customerOptions}
                 isOptionEqualToValue={(option, value) => String(option.kd_KdNR) === String(value.kd_KdNR)}
                 value={selectedCustomer}
                 getOptionLabel={(opt) => String(opt?.kd_Name1 || opt?.kd_Name2 || opt?.kd_KdNR || '')}
