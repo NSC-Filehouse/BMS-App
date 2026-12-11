@@ -16,7 +16,7 @@ export default function OptionPositionListCard({ offer, position, onOpen, source
     </>}
     details={<>
       {highlighted && <Typography component="span" variant="caption" sx={{ display: 'block', color: '#23752A', fontWeight: 700 }}>
-        {t('option_detail_title')}{source ? ` · ${source}` : ''}
+        {t('option_detail_title')}
       </Typography>}
       {position.singleCandidateName && <Typography component="span" variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
         {position.singleCandidateName}
@@ -36,6 +36,7 @@ export default function OptionPositionListCard({ offer, position, onOpen, source
         <Typography component="span" variant="caption" sx={{ display: 'block', color: 'warning.dark' }}>
           {lang === 'en' ? 'Saved suggestions – background update overdue' : 'Gespeicherte Vorschläge – Aktualisierung ausstehend'}
         </Typography>}
+      {source && <Typography component="span" variant="caption" color="primary.main" sx={{ display: 'block' }}>{source}</Typography>}
     </>}
   />;
 }

@@ -49,7 +49,7 @@ import { optionDate } from '../utils/optionDisplay.js';
 import { formatSearchCondition, formatSearchMatch } from '../utils/productSearch.js';
 import {
   FRUPACK_GROUP_SCOPE, getVlPositionKey, isVlPositionReadOnly, getProductSourceMandantId,
-  getForeignStockPurchaseSource, getVlCartProductId,
+  getForeignStockPurchaseSource, getForeignVlSourceName, getVlCartProductId,
   isVlReturnStateForMandant, resolveInitialVlSelection, buildVlDropdownOptions,
 } from '../utils/vlScope.js';
 
@@ -147,7 +147,7 @@ function SwipeableProductRow({
   readOnly,
   buyOnly,
   foreign,
-  showSource,
+  source,
   lang,
   t,
 }) {
@@ -349,11 +349,6 @@ function SwipeableProductRow({
         onClick={handleClick}
         sx={surfaceSx}
       >
-        {showSource && (
-          <Typography variant="caption" sx={{ display: 'block', pt: 0.35, pb: 0.15, color: foreign ? '#1565C0' : 'text.secondary' }}>
-            {item.sourceMandantName}
-          </Typography>
-        )}
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
           {!readOnly && (
             <Checkbox
@@ -376,6 +371,7 @@ function SwipeableProductRow({
                 </Box>
               ) : null}
             </Typography>
+            {source && <Typography variant="caption" sx={{ display: 'block', color: '#1565C0' }}>{source}</Typography>}
             <TempPlanningHint item={item} onEmployeeClick={onEmployeeClick} t={t} />
             {item.searchMatch && (item.searchMatch.matches.length > 0 || item.searchMatch.fuzzy.length > 0) && (
               <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', overflowWrap: 'anywhere' }}>
@@ -440,7 +436,7 @@ function SwipeableProductRow({
 }
 
 function StockPositionListCard({
-  item, selected, inCart, readOnly, buyOnly, showSource, onOpen, onSelect, onReserve, onCart, onEmployeeClick, t, lang,
+  item, selected, inCart, readOnly, buyOnly, source, onOpen, onSelect, onReserve, onCart, onEmployeeClick, t, lang,
 }) {
   const available = getAvailableAmount(item);
   const unit = item.unit || 'kg';
@@ -473,8 +469,8 @@ function StockPositionListCard({
       <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{summary}</Typography>
       {item.beNumber && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{item.beNumber}</Typography>}
       {item.about && <Typography component="span" variant="caption" color="error.main" sx={{ display: 'block' }}>- {item.about}</Typography>}
-      {showSource && <Typography component="span" variant="caption" sx={{ display: 'block', color: readOnly ? 'primary.main' : 'text.secondary' }}>
-        {item.sourceMandantName}
+      {source && <Typography component="span" variant="caption" color="primary.main" sx={{ display: 'block' }}>
+        {source}
       </Typography>}
       {match && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>{match}</Typography>}
     </>}
@@ -967,6 +963,7 @@ export default function VlList({ redesigned = false }) {
     lastGroup = group;
     const readOnly = cannotSelect(item);
     const buyOnly = Boolean(purchaseSource(item));
+    const source = getForeignVlSourceName(item, activeVlMandantId);
     const selected = selectedItems.some((entry) => getVlPositionKey(entry) === getVlPositionKey(item));
     const inCart = !readOnly && cartIds.has(cartId(item));
     const openEmployee = (shortCode) => navigate(`/employees/${encodeURIComponent(shortCode)}`, {
@@ -980,7 +977,7 @@ export default function VlList({ redesigned = false }) {
         {redesigned && item.kind === 'option' && <OptionPositionListCard
           offer={item.option}
           position={item.option}
-          source={isGroupVl || isForeignVl ? item.sourceMandantName : ''}
+          source={source}
           highlighted
           showChevron={false}
           onOpen={() => openProductDetail(item)}
@@ -993,7 +990,7 @@ export default function VlList({ redesigned = false }) {
           inCart={inCart}
           readOnly={readOnly}
           buyOnly={buyOnly}
-          showSource={isGroupVl || isForeignVl}
+          source={source}
           onOpen={() => openProductDetail(item)}
           onSelect={() => toggleSelection(item)}
           onReserve={() => handleAction('reserve', item)}
@@ -1002,7 +999,7 @@ export default function VlList({ redesigned = false }) {
           t={t}
           lang={lang}
         />}
-        {!redesigned && (item.kind === 'option' ? <OptionVlRow item={item} onOpen={openProductDetail} showSource={isGroupVl} t={t} lang={lang} /> : <SwipeableProductRow
+        {!redesigned && (item.kind === 'option' ? <OptionVlRow item={item} onOpen={openProductDetail} source={source} t={t} lang={lang} /> : <SwipeableProductRow
           item={item}
           selected={selected}
           index={index}
@@ -1017,7 +1014,7 @@ export default function VlList({ redesigned = false }) {
           readOnly={readOnly}
           buyOnly={buyOnly}
           foreign={(isGroupVl || isForeignVl) && isItemReadOnly(item)}
-          showSource={isGroupVl || isForeignVl}
+          source={source}
           t={t}
           lang={lang}
         />)}

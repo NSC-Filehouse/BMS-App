@@ -48,6 +48,12 @@ export function isVlPositionReadOnly(item, activeMandantId, foreignList = false)
   return Number(source) !== Number(activeMandantId);
 }
 
+export function getForeignVlSourceName(item, activeMandantId) {
+  const source = item?.sourceMandantId;
+  if (source == null || activeMandantId == null || Number(source) === Number(activeMandantId)) return '';
+  return item.sourceMandantName || '';
+}
+
 export function getProductSourceMandantId(item, selectedVlMandantId) {
   return String(item?.sourceMandantId ?? (selectedVlMandantId === FRUPACK_GROUP_SCOPE ? '' : selectedVlMandantId) ?? '');
 }

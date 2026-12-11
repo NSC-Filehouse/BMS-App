@@ -4,7 +4,7 @@ import {
   getVlPositionKey, isVlPositionReadOnly, getProductSourceMandantId,
   isVlReturnStateForMandant, resolveInitialVlSelection, buildVlDropdownOptions,
   buildProductSourceQuery,
-  getForeignStockPurchaseSource, getVlCartProductId,
+  getForeignStockPurchaseSource, getForeignVlSourceName, getVlCartProductId,
 } from '../src/utils/vlScope.js';
 
 const frupackMandantIds = [3, 10, 11, 12, 19];
@@ -95,6 +95,18 @@ test('only positions from the active tenant are actionable, including after a te
   assert.equal(isVlPositionReadOnly({}, 3), true);
   assert.equal(isVlPositionReadOnly(local, undefined), true);
   assert.equal(isVlPositionReadOnly({ sourceMandantId: 0 }, 0), false);
+});
+
+test('only foreign VL positions display the source name, regardless of purchase or option status', () => {
+  const nordic = { kind: 'stock', sourceMandantId: 10, sourceMandantName: 'FrupackNordic',
+    beNumber: '10-02-26-00266-01', storageId: 'LG0066', unit: 'KG' };
+  assert.ok(getForeignStockPurchaseSource(nordic, true));
+  assert.equal(getForeignVlSourceName(nordic, '3'), 'FrupackNordic');
+  assert.equal(getForeignVlSourceName({ ...nordic, kind: 'option' }, 3), 'FrupackNordic');
+  assert.equal(getForeignVlSourceName({ ...nordic, kind: 'option' }, '10'), '');
+  assert.equal(getForeignVlSourceName(nordic, 10), '');
+  assert.equal(getForeignVlSourceName(nordic, undefined), '');
+  assert.equal(getForeignVlSourceName({ ...nordic, sourceMandantId: null }, 3), '');
 });
 
 test('product detail, WPZ and reservations receive the actual source rather than the group marker', () => {
