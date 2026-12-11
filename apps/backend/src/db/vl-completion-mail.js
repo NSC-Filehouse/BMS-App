@@ -287,7 +287,7 @@ async function processVlSalePush({ order, positions, database, salesRepresentati
       salesRepresentative,
       userEmail,
     });
-    const pushResult = await sendPushNotificationsForTimelineEntries(entries);
+    const pushResult = await sendPushNotificationsForTimelineEntries(entries, { includeSender: true });
     await completeVlSalePush(claim.stateId, claim.attemptCount, pushResult);
     return { status: pushResult?.delivered > 0 ? 'sent' : 'processed', pushResult };
   } catch (error) {
