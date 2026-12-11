@@ -1,5 +1,6 @@
 import React from 'react';
 import CompactAddressOption from '../components/CompactAddressOption.jsx';
+import DeliveryAddressDialog from '../components/DeliveryAddressDialog.jsx';
 import { BackAwareAccordion as Accordion, DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import {
   AccordionDetails,
@@ -38,7 +39,7 @@ import { navigateToReturn } from '../utils/navigation.js';
 import { getDefaultContactName, normalizeContactRanking } from '../utils/contactRanking.js';
 import { getMandant } from '../utils/mandant.js';
 import { createCustomerOperationId } from '../utils/customerCreation.js';
-import { buildDeliveryAddressDraft, deliveryAddressContextMatches, deliveryAddressStorageKey, keepDeliveryAddressPending, readDeliveryAddressPending, resolveDeliveryAddressSelection } from '../utils/deliveryAddressOperation.js';
+import { buildDeliveryAddressDraft, deliveryAddressContextMatches, deliveryAddressStorageKey, findExistingDeliveryAddress, keepDeliveryAddressPending, readDeliveryAddressPending, resolveDeliveryAddressSelection, submitDeliveryAddress } from '../utils/deliveryAddressOperation.js';
 import { findForeignMandantName } from '../utils/mandantPrefix.js';
 import { clearOrderCart, getOrderCartItems } from '../utils/orderCart.js';
 import { recoverOrderPositionSource } from '../utils/orderPositionSource.js';
@@ -731,8 +732,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     newDeliveryAddressBusyRef.current = true; setNewDeliveryAddressSaving(true);
     try {
       const addresses = await loadDeliveryAddresses(scope.customerId, { throwOnError: true });
-      const address = candidate.mandant === scope.apiMandant
-        ? addresses.find((entry) => Number(entry.addressNo) === Number(candidate.lieferanschriftNr)) : null;
+      const address = findExistingDeliveryAddress(addresses, candidate, scope.apiMandant);
       if (!address) throw new Error(t('delivery_address_load_error'));
       selectDeliveryAddressResult(address, scope, false);
     } catch (failure) { if (deliveryAddressScopeIsCurrent(scope)) setNewDeliveryAddressError(failure.message); }
@@ -755,44 +755,21 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     newDeliveryAddressBusyRef.current = true;
     setNewDeliveryAddressSaving(true); setNewDeliveryAddressError('');
     try {
-      if (pending) {
-        try {
-          const status = (await apiRequest('/customers/' + encodeURIComponent(scope.customerId) + '/delivery-addresses/operations/' + encodeURIComponent(pending.id), { cache: 'no-store' })).data;
-          if (!deliveryAddressScopeIsCurrent(scope)) return;
-          if (status.state === 'created' && status.address) { selectDeliveryAddressResult(status.address, scope, true); return; }
-          if (status.state === 'failed') {
-            const failure = new Error(status.problem?.detail || status.problem?.title || t('delivery_address_create_failed'));
-            failure.payload = { error: { details: { state: 'failed', problem: status.problem } } };
-            throw failure;
+      await submitDeliveryAddress({
+        base: '/customers/' + encodeURIComponent(scope.customerId) + '/delivery-addresses',
+        pending, body: { ...draft, confirmed: newDeliveryAddressConfirmed, reason: newDeliveryAddressReason.trim(), warningsAccepted: newDeliveryAddressWarningsAccepted },
+        checkOnly, writeEnabled: scope.writeEnabled, storage: sessionStorage, storageKey: scope.storageKey,
+      }, {
+        request: apiRequest, isCurrent: () => deliveryAddressScopeIsCurrent(scope), t,
+        onPreflight: (checked) => {
+          setNewDeliveryAddressPreview(checked);
+          if (checked?.ergebnis !== 'anlegbar' && checked?.fehler?.length) {
+            setNewDeliveryAddressError(checked.fehler.map((entry) => entry.abhilfe || entry.nachricht || entry.code).join(' '));
           }
-        } catch (failure) {
-          // A locally persisted key may not have reached the history yet.
-          if (failure.code !== 'DELIVERY_ADDRESS_OPERATION_NOT_FOUND') throw failure;
-        }
-        if (!scope.writeEnabled) throw new Error(t('delivery_address_write_disabled'));
-      }
-      if (!pending) {
-        const body = { ...draft, confirmed: newDeliveryAddressConfirmed, reason: newDeliveryAddressReason.trim(), warningsAccepted: newDeliveryAddressWarningsAccepted };
-        const checked = (await apiRequest('/customers/' + encodeURIComponent(scope.customerId) + '/delivery-addresses/check', { method: 'POST', body: JSON.stringify(body) })).data;
-        if (!deliveryAddressScopeIsCurrent(scope)) return;
-        setNewDeliveryAddressPreview(checked);
-        if (checked?.ergebnis !== 'anlegbar') {
-          if (checked?.fehler?.length) setNewDeliveryAddressError(checked.fehler.map((entry) => entry.abhilfe || entry.nachricht || entry.code).join(' '));
-          return;
-        }
-        if (checkOnly || !scope.writeEnabled || (checked.warnungen?.length && !newDeliveryAddressWarningsAccepted)) return;
-        const operation = { id: createCustomerOperationId(), body };
-        try { sessionStorage.setItem(scope.storageKey, JSON.stringify(operation)); }
-        catch { throw new Error(t('delivery_address_storage_failed')); }
-        pending = operation;
-        setNewDeliveryAddressPending(pending);
-      }
-      const response = await apiRequest('/customers/' + encodeURIComponent(scope.customerId) + '/delivery-addresses', {
-        method: 'POST', headers: { 'Idempotency-Key': pending.id }, body: JSON.stringify(pending.body),
+        },
+        onPending: (operation) => { pending = operation; setNewDeliveryAddressPending(operation); },
+        onAddress: (address) => selectDeliveryAddressResult(address, scope, true),
       });
-      if (!response?.data?.id || !response.data.text) throw new Error(t('delivery_address_create_failed'));
-      if (!deliveryAddressScopeIsCurrent(scope)) return;
-      selectDeliveryAddressResult(response.data, scope, true);
     } catch (failure) {
       if (!deliveryAddressScopeIsCurrent(scope)) return;
       const problem = failure.payload?.error?.details?.problem;
@@ -2704,112 +2681,15 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={newDeliveryAddressOpen} onClose={closeNewDeliveryAddressDialog} fullWidth maxWidth="sm">
-        <DialogTitle>{t('delivery_address_new_title')}</DialogTitle>
-        <DialogContent sx={{ display: 'grid', gap: 1.25, pt: 3.5 }}>
-          {newDeliveryAddressContext && !newDeliveryAddressContext.apiAvailable && <Alert severity="warning">{t('delivery_address_api_unavailable')}</Alert>}
-          {newDeliveryAddressContext?.apiAvailable && !newDeliveryAddressContext.writeEnabled && <Alert severity="info">{t('delivery_address_write_disabled')}</Alert>}
-          {newDeliveryAddressPending && <Alert severity="warning">{t('delivery_address_pending')}</Alert>}
-          {newDeliveryAddressPreview?.ergebnis === 'anlegbar' && !newDeliveryAddressPending && <Alert severity="success">{t('delivery_address_check_ok')}</Alert>}
-          {newDeliveryAddressError && <Alert severity="error">{newDeliveryAddressError}</Alert>}
-          <TextField
-            label={t('order_customer')}
-            value={String(newDeliveryAddressCustomer?.kd_Name1 || form.clientName || '')}
-            InputProps={{ readOnly: true }}
-            fullWidth
-            sx={{ mt: 1 }}
-          />
-          <TextField
-            label={t('delivery_address_street')}
-            value={newDeliveryAddressDraft.street}
-            inputProps={{ maxLength: 50 }}
-            onChange={(event) => updateNewDeliveryAddress('street', event.target.value)}
-            disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-            required
-            fullWidth
-          />
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(120px, 0.7fr) minmax(0, 1.3fr)' }, gap: 1 }}>
-            <TextField
-              label={t('delivery_address_postal_code')}
-              value={newDeliveryAddressDraft.postalCode}
-              inputProps={{ maxLength: 10 }}
-              onChange={(event) => updateNewDeliveryAddress('postalCode', event.target.value)}
-              disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-              required
-              fullWidth
-            />
-            <TextField
-              label={t('delivery_address_city')}
-              value={newDeliveryAddressDraft.city}
-              inputProps={{ maxLength: 50 }}
-              onChange={(event) => updateNewDeliveryAddress('city', event.target.value)}
-              disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-              required
-              fullWidth
-            />
-          </Box>
-          <TextField
-            label={t('delivery_address_country_code')}
-            select
-            value={newDeliveryAddressDraft.countryId}
-            onChange={(event) => updateNewDeliveryAddress('countryId', event.target.value)}
-            helperText={t('delivery_address_country_code_hint')}
-            disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-            required
-            fullWidth
-          >
-            <MenuItem value="" disabled>{t('select_label')}</MenuItem>
-            {deliveryAddressCountryOptions.map((country) => {
-              const name = lang === 'en' ? country.nameEnglish || country.name : country.name || country.nameEnglish;
-              return (
-                <MenuItem key={country.id} value={country.id}>
-                  {country.isoAlpha2}{name ? ` — ${name}` : ''}
-                </MenuItem>
-              );
-            })}
-          </TextField>
-          <TextField
-            label={t('delivery_address_pickup_times')}
-            value={newDeliveryAddressDraft.pickupTimes}
-            inputProps={{ maxLength: 250 }}
-            onChange={(event) => updateNewDeliveryAddress('pickupTimes', event.target.value)}
-            disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-            multiline
-            minRows={2}
-            fullWidth
-          />
-          <TextField
-            label={t('delivery_address_contact')}
-            value={newDeliveryAddressDraft.contact}
-            inputProps={{ maxLength: 150 }}
-            onChange={(event) => updateNewDeliveryAddress('contact', event.target.value)}
-            disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)}
-            fullWidth
-          />
-          {newDeliveryAddressPreview?.vorhanden?.length > 0 && <Box>
-            <Typography fontWeight={600}>{t('delivery_address_duplicates')}</Typography>
-            {newDeliveryAddressPreview.vorhanden.map((candidate, index) => <Box key={index} sx={{ mt: 1 }}>
-              <Typography variant="body2">{[candidate.name1, candidate.strasse, candidate.plz, candidate.ort, candidate.land].filter(Boolean).join(', ')}</Typography>
-              <Button disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)} onClick={() => { void useExistingDeliveryAddress(candidate); }}>{t('delivery_address_use_existing')}</Button>
-            </Box>)}
-            {newDeliveryAddressPreview.uebersteuerbar && <>
-              <FormControlLabel control={<Checkbox checked={newDeliveryAddressConfirmed} disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)} onChange={(event) => setNewDeliveryAddressConfirmed(event.target.checked)} />} label={t('delivery_address_distinct')} />
-              {newDeliveryAddressConfirmed && <TextField label={t('delivery_address_reason')} value={newDeliveryAddressReason} onChange={(event) => setNewDeliveryAddressReason(event.target.value)} inputProps={{ maxLength: 500 }} disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)} fullWidth />}
-            </>}
-          </Box>}
-          {newDeliveryAddressPreview?.warnungen?.length > 0 && <Box>
-            {newDeliveryAddressPreview.warnungen.map((warning, index) => <Alert key={index} severity="warning" sx={{ mb: 1 }}>{warning.nachricht || warning.code}{warning.abhilfe ? ' ' + warning.abhilfe : ''}</Alert>)}
-            <FormControlLabel control={<Checkbox checked={newDeliveryAddressWarningsAccepted} disabled={newDeliveryAddressSaving || Boolean(newDeliveryAddressPending)} onChange={(event) => setNewDeliveryAddressWarningsAccepted(event.target.checked)} />} label={t('delivery_address_warnings_accept')} />
-          </Box>}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={closeNewDeliveryAddressDialog} disabled={newDeliveryAddressSaving}>{t('back_label')}</Button>
-          {!newDeliveryAddressPending && <Button onClick={() => { void saveNewDeliveryAddress(true); }} disabled={newDeliveryAddressSaving || !newDeliveryAddressContext?.apiAvailable}>{t('delivery_address_check')}</Button>}
-          <Button variant="contained" onClick={() => { void saveNewDeliveryAddress(); }} disabled={newDeliveryAddressSaving || !deliveryAddressCountryOptions.length || (!newDeliveryAddressContext?.writeEnabled && !newDeliveryAddressPending)}>
-            {newDeliveryAddressSaving ? <CircularProgress size={18} color="inherit" /> : t(newDeliveryAddressPending ? 'delivery_address_retry' : 'save_label')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <DeliveryAddressDialog open={newDeliveryAddressOpen} title={t('delivery_address_new_title')}
+        ownerLabel={t('order_customer')} ownerName={String(newDeliveryAddressCustomer?.kd_Name1 || form.clientName || '')}
+        context={newDeliveryAddressContext} pending={newDeliveryAddressPending}
+        preview={newDeliveryAddressPreview} error={newDeliveryAddressError} saving={newDeliveryAddressSaving}
+        draft={newDeliveryAddressDraft} countries={deliveryAddressCountryOptions}
+        confirmed={newDeliveryAddressConfirmed} reason={newDeliveryAddressReason} warningsAccepted={newDeliveryAddressWarningsAccepted}
+        onClose={closeNewDeliveryAddressDialog} onChange={updateNewDeliveryAddress} onExisting={useExistingDeliveryAddress}
+        onConfirmDuplicate={setNewDeliveryAddressConfirmed} onReasonChange={setNewDeliveryAddressReason}
+        onAcceptWarnings={setNewDeliveryAddressWarningsAccepted} onSubmit={saveNewDeliveryAddress} />
 
       <Dialog open={addPosOpen} onClose={() => setAddPosOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{t('product_select')}</DialogTitle>

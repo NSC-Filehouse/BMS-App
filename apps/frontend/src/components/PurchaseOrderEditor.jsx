@@ -270,7 +270,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
           {order.deliveryTermId && !options.incoterms.some(p=>String(p.id)===String(order.deliveryTermId)) &&
             <MenuItem value={order.deliveryTermId} disabled>{order.deliveryTermText || t('purchase_saved_incoterm')}</MenuItem>}
           {options.incoterms.map((p) => <MenuItem key={p.id} value={p.id}>{p.text}</MenuItem>)}</TextField>
-        <PurchaseOrderDeliveryFields order={order} warehouses={options.warehouses || []} update={update}
+        <PurchaseOrderDeliveryFields order={order} warehouses={options.warehouses || []} supplierAddress={options.supplierAddress} update={update}
           disabled={disabled || loading} attempted={attempted} />
         <TextField label={lang === 'en' ? 'Reference' : 'Referenz'} size="small" value={order.reference || ''}
           onChange={event => update({ reference: event.target.value })} disabled={disabled} inputProps={{ maxLength: 100 }} />

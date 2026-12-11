@@ -14,6 +14,7 @@ import * as incoterm from '../src/utils/incoterm.js';
 import * as loadingLocationDisplay from '../src/utils/loadingLocationDisplay.js';
 import * as salePrice from '../src/utils/salePrice.js';
 import * as purchaseOrderAttachments from '../src/utils/purchaseOrderAttachments.js';
+import * as deliveryAddressOperation from '../src/utils/deliveryAddressOperation.js';
 
 const i18nSource = readFileSync(new URL('../src/utils/i18n.jsx', import.meta.url), 'utf8');
 const dictionary = new Function(`${i18nSource.slice(i18nSource.indexOf('const translations ='), i18nSource.indexOf('function getInitialLang'))}; return translations;`)();
@@ -87,6 +88,7 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     '../utils/loadingLocationDisplay.js': loadingLocationDisplay,
     '../utils/salePrice.js': salePrice,
     '../utils/purchaseOrderAttachments.js': purchaseOrderAttachments,
+    '../utils/deliveryAddressOperation.js': deliveryAddressOperation,
     '../utils/optionPurchaseNavigation.js': { optionPurchaseReturnTo: () => ({ pathname: '/test' }) },
     '../utils/navigation.js': { createReturnTo: () => ({}), navigateToReturn: navigate },
     '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc', features: {} }) },
@@ -955,23 +957,55 @@ test('a purchase pickup loads its supplier addresses and selects a unique techni
   assert.doesNotMatch(editor.text(), /Adresse anzeigen|Adresse ausblenden/);
 });
 
-test('a new pickup location stays selected in the purchase editor after a master-address refresh', async () => {
+test('a purchase pickup is checked before creation and keeps the returned master address selected', async () => {
   let order = { supplierId: 'LF', deliveryTermId: 1, deliveryTermText: 'FCA' };
   const location = 'Neues Werk\nHafenstraße 2\n2030 Antwerpen\nBE — Belgien';
+  const address = { id: '4711', customerId: 'LF', name1: 'Neues Werk', text: location, countryCode: 'BE' };
+  let created = false;
   const editor = await mount('../src/components/PurchaseOrderDeliveryFields.jsx', {
     warehouses: [{ id: 'LG0000', label: 'Strecke', isDirect: true }], order,
+    supplierAddress: { street: 'Hafenstraße 2', postalCode: '2030', city: 'Antwerpen', countryCode: 'B' },
     update: patch => { order = typeof patch === 'function' ? patch(order) : { ...order, ...patch }; editor.updateProps({ order }); },
-  }, async () => ({ data: [], meta: { pickupWarehouseId: 'LG0000' } }));
+  }, async () => ({ data: created ? [{ ...address, addressId: 4711, addressCustomerId: 'LF', warehouseId: 'LG0000' }] : [], meta: { pickupWarehouseId: 'LG0000' } }));
   await editor.flush();
   editor.find(node => node.props?.['aria-label'] === 'Neuer Ladeort').props.onClick();
   await editor.flush();
-  editor.find(node => node.props?.onConfirm).props.onConfirm(location, 'Antwerpen');
+  const props = editor.find(node => node.props?.onAddress).props;
+  const base = '/customers/LF/delivery-addresses';
+  const dialog = await mount('../src/components/SupplierLoadingLocationDialog.jsx', props, async (path, _lang, options) => {
+    if (path === `${base}/context`) return { data: { apiAvailable: true, writeEnabled: true, mandant: 'FRU', userId: 'user' } };
+    if (path === '/delivery-address-country-types') return { data: [{ id: 'B', isoAlpha2: 'BE' }] };
+    if (path === `${base}/check`) {
+      assert.equal(options.method, 'POST');
+      assert.equal(JSON.parse(options.body).countryId, 'B');
+      return { data: { ergebnis: 'anlegbar', warnungen: [{ nachricht: 'Bitte prüfen.' }] } };
+    }
+    assert.equal(path, base);
+    assert.equal(options.method, 'POST');
+    assert.ok(options.headers['Idempotency-Key']);
+    assert.equal(JSON.parse(options.body).warningsAccepted, true);
+    created = true;
+    return { data: address };
+  });
+  const form = () => dialog.find(node => node.props?.onSubmit).props;
+  await dialog.flush();
+  await form().onSubmit(true);
+  await dialog.flush();
+  assert.equal(form().preview.ergebnis, 'anlegbar');
+  assert.equal(created, false);
+  await form().onSubmit();
+  assert.equal(created, false);
+  form().onAcceptWarnings(true);
+  await dialog.flush();
+  await form().onSubmit();
   await editor.flush();
-  assert.equal(editor.field('Ladeort').props.value, 'manual');
+  assert.equal(created, true);
+  assert.equal(editor.field('Ladeort').props.value, JSON.stringify(['LG0000', 'LF', '4711']));
   assert.equal(editor.field('Ladeort').props.SelectProps.renderValue().props.primary, 'Neues Werk');
   assert.equal(order.warehouseId, 'LG0000');
-  assert.equal(order.addressId, '');
-  assert.equal(order.loadingLocationCity, 'Antwerpen');
+  assert.equal(order.addressCustomerId, 'LF');
+  assert.equal(order.addressId, 4711);
+  assert.equal(order.loadingLocationSource, 'master');
   assert.equal(purchaseCart.purchaseFieldErrors({ ...order, positions: [] }).addressId, false);
 });
 

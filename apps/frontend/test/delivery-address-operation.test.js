@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDeliveryAddressDraft, deliveryAddressContextMatches, deliveryAddressStorageKey, keepDeliveryAddressPending, readDeliveryAddressPending, resolveDeliveryAddressSelection } from '../src/utils/deliveryAddressOperation.js';
+import { buildDeliveryAddressDraft, deliveryAddressContextMatches, deliveryAddressStorageKey, findExistingDeliveryAddress, keepDeliveryAddressPending, readDeliveryAddressPending, resolveDeliveryAddressSelection, submitDeliveryAddress } from '../src/utils/deliveryAddressOperation.js';
 import { getCreationFieldLimit } from '../src/utils/customerCreation.js';
 
 test('pending delivery address requests are separated by identity, tenant and customer', () => {
@@ -46,4 +46,41 @@ test('identical address text cannot replace the technical id of a newly created 
   assert.equal(resolveDeliveryAddressSelection(addresses, '', 'Same address'), null);
   assert.equal(resolveDeliveryAddressSelection(addresses, '999', 'Same address'), null);
   assert.equal(resolveDeliveryAddressSelection([addresses[1]], '', 'Same address'), addresses[1]);
+});
+
+test('duplicate suggestions resolve the technical address ID by the running number in the current tenant', () => {
+  const address = { id: '4711', addressNo: '4' };
+  const candidate = { mandant: 'FRU', lieferanschriftNr: 4 };
+  assert.equal(findExistingDeliveryAddress([address], candidate, 'FRU'), address);
+  assert.equal(findExistingDeliveryAddress([address], candidate, 'PLA'), null);
+  assert.equal(findExistingDeliveryAddress([address, { id: '4', addressNo: '4' }], candidate, 'FRU'), null);
+});
+
+test('an uncertain address creation retries the original payload and key only', async () => {
+  const base = '/customers/LF/delivery-addresses';
+  const storage = new Map();
+  const calls = [];
+  const address = { id: '4711', text: 'Warehouse' };
+  const body = { street: 'Warehouse 1', countryId: 'D', warningsAccepted: false };
+  let selected;
+  let fail = true;
+  const input = { base, body, writeEnabled: true, storageKey: 'key', storage: { setItem: (key, value) => storage.set(key, value) } };
+  const deps = {
+    t: (key) => key, isCurrent: () => true, onPreflight() {}, onPending() {}, onAddress: (data) => { selected = data; },
+    request: async (path, options) => {
+      calls.push({ path, options });
+      if (path === base + '/check') return { data: { ergebnis: 'anlegbar' } };
+      if (path.includes('/operations/')) return { data: { state: 'unknown' } };
+      if (fail) throw new Error('Connection lost');
+      return { data: address };
+    },
+  };
+  await assert.rejects(submitDeliveryAddress(input, deps), /Connection lost/);
+  const pending = JSON.parse(storage.get('key'));
+  fail = false;
+  await submitDeliveryAddress({ ...input, pending, body: { street: 'Other street' } }, deps);
+  assert.deepEqual(calls.map(({ path }) => path), [base + '/check', base, `${base}/operations/${pending.id}`, base]);
+  assert.deepEqual(calls[3].options, calls[1].options);
+  assert.deepEqual(JSON.parse(calls[3].options.body), body);
+  assert.equal(selected, address);
 });
