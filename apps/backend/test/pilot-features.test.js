@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pilotFeaturesForIdentity } = require('../src/pilot-features');
+const config = require('../src/config');
+const { canBuyForeignStock, pilotFeaturesForIdentity } = require('../src/pilot-features');
 const { canViewAllOffers, canEditAllOffers, canRollbackOwnOffer } = require('../src/offers/read-access');
 
 test('pilot features belong to the three verified employee identities', () => {
@@ -11,6 +12,25 @@ test('pilot features belong to the three verified employee identities', () => {
       offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionsVlPreview: true,
       vlRedesign: shortCode === 'NSC' || shortCode === 'AKI', forecast: true, frupackGroupVl: true,
     });
+  }
+});
+
+test('foreign-stock purchasing is restricted to the local test mode', () => {
+  const identity = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
+  const frupack = { firmaId: 3, shortName: 'FRU' };
+  const tes = { firmaId: 0, shortName: 'TES' };
+  const previous = config.localTest;
+  try {
+    config.localTest = false;
+    assert.equal(canBuyForeignStock(identity, tes), false);
+    assert.equal(pilotFeaturesForIdentity(identity, { mandant: tes }).foreignStockPurchase, undefined);
+    config.localTest = true;
+    assert.equal(pilotFeaturesForIdentity(identity, { mandant: frupack }).foreignStockPurchase, true);
+    assert.equal(canBuyForeignStock(identity, { ...frupack, readOnly: true }), false);
+    assert.equal(canBuyForeignStock({ ...identity, active: false }, frupack), false);
+  } finally {
+    if (previous === undefined) delete config.localTest;
+    else config.localTest = previous;
   }
 });
 

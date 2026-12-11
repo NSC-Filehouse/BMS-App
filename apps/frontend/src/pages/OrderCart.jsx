@@ -36,7 +36,6 @@ import {
 } from '../utils/orderCart.js';
 import { getSelectedCustomer } from '../utils/customerSelection.js';
 import { useFeatureAccess } from '../components/FeatureAccess.jsx';
-import OfferArticlePicker from '../components/OfferArticlePicker.jsx';
 import CustomerRequiredDialog from '../components/CustomerRequiredDialog.jsx';
 import WpzCommentField from '../components/WpzCommentField.jsx';
 import SaleMarginHint from '../components/SaleMarginHint.jsx';
@@ -73,8 +72,8 @@ export default function OrderCart() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
-  const { features } = useFeatureAccess();
-  const [articleLineId, setArticleLineId] = React.useState(null);
+  const { features, loading: featureAccessLoading } = useFeatureAccess();
+  const foreignStockPurchase = Boolean(features.foreignStockPurchase);
   const [items, setItems] = React.useState(() => getOrderCartItems());
   const [error, setError] = React.useState('');
   const [fieldErrors, setFieldErrors] = React.useState({});
@@ -90,17 +89,17 @@ export default function OrderCart() {
   const refreshAvailability = React.useCallback(() => {
     if (availabilityRequestRef.current) return availabilityRequestRef.current;
     setRefreshingAvailability(true);
-    const promise = refreshOrderCartAvailability(apiRequest)
+    const promise = refreshOrderCartAvailability(apiRequest, { includeForeignStock: foreignStockPurchase })
       .then((current) => { setItems(current); return current; })
       .catch((e) => { setError(t('cart_availability_refresh_failed')); throw e; })
       .finally(() => { availabilityRequestRef.current = null; setRefreshingAvailability(false); });
     availabilityRequestRef.current = promise;
     return promise;
-  }, [t]);
+  }, [foreignStockPurchase, t]);
 
   React.useEffect(() => {
-    void refreshAvailability().catch(() => {});
-  }, [refreshAvailability]);
+    if (!featureAccessLoading) void refreshAvailability().catch(() => {});
+  }, [featureAccessLoading, refreshAvailability]);
 
   const handleBack = () => {
     let returnTo = location.state?.returnTo;
@@ -267,10 +266,10 @@ export default function OrderCart() {
         sourceMessages.push(message);
       }
       const foreignMandant = findForeignMandantName(x.beNumber, mandants, activeMandant);
-      if (x.foreignStock && features.foreignStockPurchase) {
+      if (x.foreignStock && foreignStockPurchase) {
         const message = !x.optionSupplier
-          ? t('foreign_stock_supplier_missing', { name: x.sourceMandantName })
-          : !x.articleIndex ? t('foreign_stock_article_choose') : '';
+          ? t('foreign_stock_supplier_missing', { name: x.sourceMandantName, mandant: activeMandant })
+          : !x.articleIndex ? t('foreign_stock_article_unmapped', { article: x.article || x.beNumber, mandant: activeMandant }) : '';
         if (message) {
           messages.push(message);
           sourceMessages.push(message);
@@ -424,15 +423,10 @@ export default function OrderCart() {
                         </IconButton>
                       </Box>
                     )}
-                    {row.foreignStock && features.foreignStockPurchase && (
-                      <Box>
-                        <Typography variant="caption" display="block" color="primary.main">
-                          {t('foreign_stock_supplier', { name: row.sourceMandantName })}
-                        </Typography>
-                        {row.optionSupplier && <Button size="small" onClick={() => setArticleLineId(lineId)}>
-                          {t(row.articleIndex ? 'foreign_stock_article_change' : 'foreign_stock_article_choose')}
-                        </Button>}
-                      </Box>
+                    {row.foreignStock && foreignStockPurchase && (
+                      <Typography variant="caption" display="block" color="primary.main">
+                        {t('foreign_stock_supplier', { name: row.sourceMandantName })}
+                      </Typography>
                     )}
                     {foreignMandant && !row.foreignStock && (
                       <Typography variant="caption" sx={{ display: 'block', color: '#C56A00', overflowWrap: 'anywhere' }}>
@@ -548,12 +542,12 @@ export default function OrderCart() {
             <Button variant="outlined" onClick={handleContinueShopping}>
               {t('cart_continue_shopping')}
             </Button>
-            {features.foreignStockPurchase && items.some(item => item.foreignStock) && (
+            {foreignStockPurchase && items.some(item => item.foreignStock) && (
               <Button variant="outlined" disabled={refreshingAvailability} onClick={() => startDocument(true)}>
                 {t('foreign_stock_create_offer')}
               </Button>
             )}
-            <Button variant="contained" disabled={refreshingAvailability} onClick={() => startDocument(false)}>
+            <Button variant="contained" disabled={featureAccessLoading || refreshingAvailability} onClick={() => startDocument(false)}>
 
               {t('cart_create_order')}
             </Button>
@@ -561,10 +555,6 @@ export default function OrderCart() {
         </Box>
       )}
 
-      {articleLineId && <OfferArticlePicker open single onClose={() => setArticleLineId(null)} onAdd={([article]) => {
-        if (article) setItems(updateOrderCartItem(articleLineId, { articleIndex: article.articleIndex, localArticleSelected: true }));
-        setArticleLineId(null);
-      }} />}
       <CustomerRequiredDialog
         open={customerRequiredOpen}
         onClose={() => setCustomerRequiredOpen(false)}
