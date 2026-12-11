@@ -15,14 +15,17 @@ export const CREATION_LABELS = {
   ranking: ['Ranking', 'Rank'], geburtstag: ['Geburtstag', 'Birthday'], wunschnummer: ['Wunschnummer (optional)', 'Requested number (optional)'],
 };
 export const CREATION_LISTS = { land: 'laender', anrede: 'anreden', sprache: 'sprachen', aussendienst: 'mitarbeiter', innendienst: 'mitarbeiter', verkaufsbuero: 'verkaufsbueros', zahlungsbedingungId: 'zahlungsbedingungen', branchen: 'branchen', kategorien: 'kategorien' };
+export const COMPANY_SALUTATION = '__company__';
 const CUSTOMER_SALUTATIONS = new Map([['herr', 'private'], ['frau', 'private'], ['firma', 'company']]);
 export function getCustomerSalutationType(anrede, entries = []) {
+  if (anrede === COMPANY_SALUTATION) return 'company';
   const selected = entries.find((entry) => String(entry.schluessel) === String(anrede));
   return CUSTOMER_SALUTATIONS.get(String(selected?.bezeichnung || '').trim().toLocaleLowerCase('de-DE')) || null;
 }
-export function getCustomerSalutationEntries(entries = []) {
+export function getCustomerSalutationEntries(entries = [], companyLabel = 'Firma') {
   const byLabel = new Map(entries.map((entry) => [String(entry.bezeichnung || '').trim().toLocaleLowerCase('de-DE'), entry]));
-  return ['Herr', 'Frau', 'Firma'].map((label) => byLabel.get(label.toLocaleLowerCase('de-DE'))).filter(Boolean);
+  const personalSalutations = ['herr', 'frau'].map((label) => byLabel.get(label)).filter(Boolean);
+  return [...personalSalutations, { schluessel: COMPANY_SALUTATION, bezeichnung: companyLabel }];
 }
 export function createEmptyAddress(extra = {}) { return { ...extra, strasse: '', plz: '', ort: '', land: 'DE', region: '' }; }
 export const CONTACT_FIELDS = ['anrede', 'titel', 'vorname', 'name', 'abteilung', 'position', 'telefon', 'fax', 'mobil', 'email', 'sprache', 'ranking', 'notiz', 'geburtstag'];
@@ -34,7 +37,7 @@ export function createCustomerDraft(context) {
   return {
     invoiceSame: true,
     stammdaten: {
-      name1: '', name2: '', matchcode: '', anrede: '', sprache: 'de', anschrift: createEmptyAddress(),
+      name1: '', name2: '', matchcode: '', anrede: COMPANY_SALUTATION, sprache: 'de', anschrift: createEmptyAddress(),
       postfach: null,
       kontakt: { telefon: '', fax: '', email: '', homepage: '' }, steuer: { ustIdNr: '', weitereUstIdNrn: [] },
     },

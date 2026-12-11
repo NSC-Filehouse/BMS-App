@@ -26,6 +26,7 @@ const EURO_CURRENCY_COUNTRY_CODES = new Set([
 ]);
 const text = (value) => value === null || value === undefined ? null : String(value).trim() || null;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const COMPANY_SALUTATION = '__company__';
 function canCreateCustomer(identity, database, settings) {
   const shortCode = String(identity?.shortCode || '').trim().toUpperCase();
   const companyId = Number(database?.firmaId);
@@ -86,6 +87,7 @@ function countryUsesEuroCurrency(countryCode) {
   return EURO_CURRENCY_COUNTRY_CODES.has(String(countryCode || '').trim().toUpperCase());
 }
 function customerTypeForSalutation(value, salutations = []) {
+  if (value === COMPANY_SALUTATION) return 'company';
   const selected = salutations.find((entry) => String(entry.schluessel) === String(value));
   const label = String(selected?.bezeichnung || '').trim().toLocaleLowerCase('de-DE');
   if (label === 'herr' || label === 'frau') return 'private';
@@ -102,8 +104,8 @@ function normalizeCreationRequest(input, identity, database, settings, countries
   const anrede = text(base.anrede);
   const customerType = customerTypeForSalutation(anrede, salutations);
   // Keep already pending operations retryable across the UI change. New requests
-  // derive this flag exclusively from the selected ERP salutation.
-  const legacyRequest = typeof input?.privatePerson === 'boolean';
+  // derive this flag exclusively from the selected salutation.
+  const legacyRequest = anrede !== COMPANY_SALUTATION && typeof input?.privatePerson === 'boolean';
   const privatePerson = legacyRequest ? input.privatePerson : customerType === 'private';
   const vat = text(base.steuer?.ustIdNr);
   const steuer = {
@@ -156,6 +158,10 @@ function normalizeCreationRequest(input, identity, database, settings, countries
       ...pick(entry, ['matchcode', 'ansprechpartner', 'abholzeiten'].filter((field) => Object.hasOwn(entry, field))),
     })) : [],
   };
+  // The app distinguishes an explicit company selection from a missing selection.
+  // The ERP represents the company salutation as null, including on a linked invoice address.
+  if (anrede === COMPANY_SALUTATION) payload.stammdaten.anrede = null;
+  if (payload.rechnungsanschrift?.anrede === COMPANY_SALUTATION) payload.rechnungsanschrift.anrede = null;
   const fehler = [];
   const requireField = (value, field) => { if (!text(value)) fehler.push({ code: 'FELD.FEHLT', feld: field, nachricht: 'Pflichtfeld fehlt.', abhilfe: 'Bitte dieses Feld ausfüllen.' }); };
   if (!employeeCodes.has(String(selectedOutsideCode || '').toUpperCase())) {
@@ -163,7 +169,7 @@ function normalizeCreationRequest(input, identity, database, settings, countries
   }
   requireField(payload.stammdaten.name1, 'stammdaten.name1');
   if (!legacyRequest) {
-    if (!anrede) requireField(payload.stammdaten.anrede, 'stammdaten.anrede');
+    if (!anrede) requireField(anrede, 'stammdaten.anrede');
     else if (!customerType) fehler.push({ code: 'SCHLUESSEL.UNBEKANNT', feld: 'stammdaten.anrede', nachricht: 'Bitte Herr, Frau oder Firma auswählen.', abhilfe: 'Bitte eine der drei Anreden aus der Liste wählen.' });
   }
   for (const field of ['strasse', 'land', 'plz', 'ort']) requireField(payload.stammdaten.anschrift[field], `stammdaten.anschrift.${field}`);

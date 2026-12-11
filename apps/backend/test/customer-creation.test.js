@@ -19,9 +19,9 @@ const countries = [
 const employees = [{ schluessel: 'TST' }, { schluessel: 'XYZ' }];
 const salutations = [
   { schluessel: 'H', bezeichnung: 'Herr' }, { schluessel: 'F', bezeichnung: 'Frau' },
-  { schluessel: 'FI', bezeichnung: 'Firma' }, { schluessel: 'D', bezeichnung: 'Divers' },
+  { schluessel: 'D', bezeichnung: 'Divers' },
 ];
-const body = () => ({ stammdaten: { name1: 'Müller GmbH', anrede: 'FI', anschrift: { strasse: 'Straße 1', plz: '12345', ort: 'München', land: 'DE' }, steuer: { ustIdNr: 'DE123456789' } }, rechnungsanschrift: { email: 'invoice@example.com' } });
+const body = () => ({ stammdaten: { name1: 'Müller GmbH', anrede: '__company__', anschrift: { strasse: 'Straße 1', plz: '12345', ort: 'München', land: 'DE' }, steuer: { ustIdNr: 'DE123456789' } }, rechnungsanschrift: { anrede: '__company__', email: 'invoice@example.com' } });
 const normalize = (input = body()) => normalizeCreationRequest(input, identity, database, settings, countries, salutations, id, employees);
 
 test('delivery additions survive customer creation without changing frozen pre-upgrade requests', () => {
@@ -97,7 +97,7 @@ test('an explicitly selected inside representative is retained', () => {
   assert.equal(normalize({ ...body(), vertrieb: { innendienst: 'XYZ' } }).payload.vertrieb.innendienst, 'XYZ');
 });
 test('EU companies cannot use VAT omission reasons to bypass app requirements', () => {
-  const input = body(); input.stammdaten.steuer = { ustIdNrFehltGrund: 'KLEINUNTERNEHMER' };
+  const input = body(); input.stammdaten.steuer = { ustIdNrFehltGrund: 'KLEINUNTERNEHMER' }; input.privatePerson = true;
   assert.throws(() => normalize(input), (error) => error.details.fehler.some((entry) => entry.feld === 'stammdaten.steuer.ustIdNr'));
 });
 test('Herr and Frau salutations identify private individuals for VAT and app history', () => {
@@ -111,19 +111,33 @@ test('Herr and Frau salutations identify private individuals for VAT and app his
   assert.equal(normalize(input).privatePerson, true);
 });
 test('a pre-change uncertain request can still retry using its frozen checkbox value', () => {
-  const input = body(); input.privatePerson = true; input.stammdaten.steuer.ustIdNr = '';
+  const input = body(); input.privatePerson = true; input.stammdaten.anrede = ''; input.stammdaten.steuer.ustIdNr = '';
   const result = normalize(input);
   assert.equal(result.privatePerson, true);
   assert.equal(result.payload.stammdaten.steuer.ustIdNrFehltGrund, 'PRIVATPERSON');
   const priorCompany = body(); priorCompany.stammdaten.anrede = 'H'; priorCompany.privatePerson = false;
   assert.equal(normalize(priorCompany).privatePerson, false);
 });
-test('Firma is a company, and other ERP salutations are rejected for customer type', () => {
-  assert.equal(normalize().privatePerson, false);
+test('explicit Firma is sent to ERP as null and missing or unsupported salutations are rejected', () => {
+  const company = normalize();
+  assert.equal(company.privatePerson, false);
+  assert.equal(company.payload.stammdaten.anrede, null);
+  assert.equal(company.payload.rechnungsanschrift.anrede, null);
+  const separateInvoice = body(); separateInvoice.rechnungsanschrift.anrede = 'F';
+  assert.equal(normalize(separateInvoice).payload.rechnungsanschrift.anrede, 'F');
   const input = body(); input.stammdaten.anrede = 'D';
   assert.throws(() => normalize(input), (error) => error.details.fehler.some((entry) => entry.feld === 'stammdaten.anrede'));
   const missing = body(); missing.stammdaten.anrede = '';
   assert.throws(() => normalize(missing), (error) => error.details.fehler.some((entry) => entry.feld === 'stammdaten.anrede'));
+});
+test('frozen requests with an ERP-provided company salutation preserve the original payload', () => {
+  const input = body();
+  input.stammdaten.anrede = 'FI'; input.rechnungsanschrift.anrede = 'FI';
+  const oldSalutations = [...salutations, { schluessel: 'FI', bezeichnung: 'Firma' }];
+  const result = normalizeCreationRequest(input, identity, database, settings, countries, oldSalutations, id, employees);
+  assert.equal(result.privatePerson, false);
+  assert.equal(result.payload.stammdaten.anrede, 'FI');
+  assert.equal(result.payload.rechnungsanschrift.anrede, 'FI');
 });
 test('non-EU customers may omit VAT and use DRITTLAND', () => {
   const input = body(); input.stammdaten.anschrift.land = 'US'; input.stammdaten.steuer.ustIdNr = '';

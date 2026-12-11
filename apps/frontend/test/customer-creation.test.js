@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CREATION_LABELS, CREATION_LISTS, createCustomerDraft, buildCustomerCreationBody, validateCustomerDraft, getCreationFieldLimit, getCustomerSalutationEntries, setCreationValue } from '../src/utils/customerCreation.js';
+import { COMPANY_SALUTATION, CREATION_LABELS, CREATION_LISTS, createCustomerDraft, buildCustomerCreationBody, validateCustomerDraft, getCreationFieldLimit, getCustomerSalutationEntries, setCreationValue } from '../src/utils/customerCreation.js';
 import { getMissingCustomerOrderRequirements } from '../src/utils/customerOrderRequirements.js';
-const context = { ownShortCode: 'TST', lists: { laender: { eintraege: [{ schluessel: 'DE', euLand: true }, { schluessel: 'US', euLand: false }] }, anreden: { eintraege: [{ schluessel: 'H', bezeichnung: 'Herr' }, { schluessel: 'F', bezeichnung: 'Frau' }, { schluessel: 'FI', bezeichnung: 'Firma' }, { schluessel: 'D', bezeichnung: 'Divers' }] }, zahlungsbedingungen: { eintraege: [{ schluessel: '57', vorgabe: true }] } } };
-function filled() { const draft = createCustomerDraft(context); draft.stammdaten.name1 = 'Müller'; draft.stammdaten.anrede = 'FI'; Object.assign(draft.stammdaten.anschrift, { strasse: 'Straße 1', plz: '12345', ort: 'München' }); draft.stammdaten.steuer.ustIdNr = 'DE123456789'; draft.rechnungsanschrift.email = 'invoice@example.com'; return draft; }
+const context = { ownShortCode: 'TST', lists: { laender: { eintraege: [{ schluessel: 'DE', euLand: true }, { schluessel: 'US', euLand: false }] }, anreden: { eintraege: [{ schluessel: 'H', bezeichnung: 'Herr' }, { schluessel: 'F', bezeichnung: 'Frau' }, { schluessel: 'D', bezeichnung: 'Divers' }] }, zahlungsbedingungen: { eintraege: [{ schluessel: '57', vorgabe: true }] } } };
+function filled() { const draft = createCustomerDraft(context); draft.stammdaten.name1 = 'Müller'; Object.assign(draft.stammdaten.anschrift, { strasse: 'Straße 1', plz: '12345', ort: 'München' }); draft.stammdaten.steuer.ustIdNr = 'DE123456789'; draft.rechnungsanschrift.email = 'invoice@example.com'; return draft; }
 test('creation labels follow ERP field names and both sales representatives use the employee list', () => {
   assert.deepEqual(CREATION_LABELS.name1, ['Name1', 'Name1']);
   assert.deepEqual(CREATION_LABELS.name2, ['Name2', 'Name2']);
@@ -49,13 +49,19 @@ test('VAT is required for EU companies but not private individuals or non-EU cus
   assert.ok(validateCustomerDraft(draft, context)['stammdaten.steuer.ustIdNr']);
   draft.stammdaten.anrede = 'H'; assert.equal(validateCustomerDraft(draft, context)['stammdaten.steuer.ustIdNr'], undefined);
   draft.stammdaten.anrede = 'F'; assert.equal(validateCustomerDraft(draft, context)['stammdaten.steuer.ustIdNr'], undefined);
-  draft.stammdaten.anrede = 'FI'; draft.stammdaten.anschrift.land = 'US'; assert.equal(validateCustomerDraft(draft, context)['stammdaten.steuer.ustIdNr'], undefined);
+  draft.stammdaten.anrede = COMPANY_SALUTATION; draft.stammdaten.anschrift.land = 'US'; assert.equal(validateCustomerDraft(draft, context)['stammdaten.steuer.ustIdNr'], undefined);
 });
-test('main customer salutation offers only Herr, Frau and Firma and is mandatory', () => {
+test('main customer salutation defaults to Firma even when ERP has no Firma entry', () => {
   const draft = filled();
-  assert.deepEqual(getCustomerSalutationEntries(context.lists.anreden.eintraege).map((entry) => entry.bezeichnung), ['Herr', 'Frau', 'Firma']);
+  const entries = getCustomerSalutationEntries(context.lists.anreden.eintraege);
+  assert.deepEqual(entries.map((entry) => entry.bezeichnung), ['Herr', 'Frau', 'Firma']);
+  assert.equal(draft.stammdaten.anrede, entries[2].schluessel);
+  assert.deepEqual(validateCustomerDraft(draft, context), {});
   draft.privatePerson = true;
-  assert.equal(buildCustomerCreationBody(draft).privatePerson, undefined);
+  const body = buildCustomerCreationBody(draft);
+  assert.equal(body.privatePerson, undefined);
+  assert.equal(body.stammdaten.anrede, COMPANY_SALUTATION);
+  assert.equal(body.rechnungsanschrift.anrede, COMPANY_SALUTATION);
   draft.stammdaten.anrede = '';
   assert.equal(validateCustomerDraft(draft, context)['stammdaten.anrede'], 'required');
 });
