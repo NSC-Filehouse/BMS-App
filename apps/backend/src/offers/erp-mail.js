@@ -96,7 +96,7 @@ async function loadGeneratedOfferHeaders(database, offers) {
         .map(text).filter(Boolean).join('\n'),
       contactId: offer.contactId, contact: boundedText(offer.contactName, 50),
       department: boundedText(offer.contactDepartment, 50) || null,
-      offerDate: issueDate, ...resolveOfferDuration(database.firmaId, issueDate, offer),
+      offerDate: issueDate, ...resolveOfferDuration(database, issueDate, offer),
       language: offer.language, currency: 'EUR',
       paymentId, paymentText: paymentTexts.get(`${paymentId}:${offer.language}`) ?? paymentTexts.get(`${paymentId}:de`) ?? null,
       specialPaymentCondition: false,

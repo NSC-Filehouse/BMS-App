@@ -41,7 +41,7 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     ]);
     sendEnvelope(res, { data: {
       ...audience, readOnly, remainingKg, pricePerTonne: item.stockCostPerTonne, packaging, sendEnabled,
-      duration: offerDurationOptions(req.database.firmaId),
+      duration: offerDurationOptions(req.database),
     } });
   }));
 

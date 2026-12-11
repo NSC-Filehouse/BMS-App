@@ -77,7 +77,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
     }
     if (salePrice === null || salePrice < 0) throw invalid(`Bitte den Verkaufspreis für ${customer.name} eingeben.`);
     return {
-      ...selectedOfferDuration(row),
+      ...selectedOfferDuration(req.database, row),
       messageKey: randomUUID(), companyId: Number(req.database.firmaId), positionId: position.id, ...(position.stockPositionKey && {
         stockPositionKey: position.stockPositionKey,
         stockOrderPosition: position.stockOrderPosition,

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { PDFDocument } = require('pdf-lib');
 const { canSubmitBmsOffer, createBmsOfferClient, offerApiConfigured, offerRequest, usesBmsOfferApi } = require('../src/offers/bms-offer-api');
 const { processSubmission } = require('../src/offers/erp-submission');
+const { offerDate } = require('../src/offers/values');
 
 const request = {
   angelegtVon: 'NSC', externeReferenz: 'BMS-App-0-Angebot-20', kunde: '00123', waehrung: 'EUR',
@@ -36,16 +37,19 @@ test('the MAJA request uses catalog values and converts per-unit prices without 
   const result = JSON.parse(JSON.stringify(offerRequest(
     { senderCode: 'NSC', companyId: 0, contactName: 'Kontakt', contactId: 9, language: 'en' },
     { customerId: '00123', deliveryTerms: 'FCA', deliveryTermsId: 7, deliveryAddress: 'Werkstraße 1',
-      durationUntil: '2027-01-08', deliveryAddressId: 29, packaging: 'Sackware', packagingId: 78, paymentId: 43 },
+      durationUntil: new Date(offerDate()), deliveryAddressId: 29, packaging: 'Sackware', packagingId: 78, paymentId: 43 },
     [{ articleIndex: 'A', quantity: 2, price: 18.5, priceBasis: 1, unit: 'Stück', deliveryDate: new Date('2026-12-07'), description: 'Charge 5' }],
     20,
   )));
   assert.deepEqual(result, {
     angelegtVon: 'NSC', externeReferenz: request.externeReferenz, kunde: '00123', waehrung: 'EUR',
     zahlungsbedingungId: 43, lieferbedingung: 'FCA', verpackung: 'Sackware', kontaktperson: 'Kontakt',
+    gueltigkeit: { bis: offerDate() },
     positionen: [{ artikel: 'A', menge: 2, preis: 18500, einheit: 'Stück', zusatztext: 'Charge 5', lieferdatum: '2026-12-07' }],
   });
   assert.throws(() => offerRequest({}, {}, new Array(100), 20), { status: 422 });
+  assert.equal('gueltigkeit' in JSON.parse(JSON.stringify(offerRequest({}, {}, [{}], 20))), false);
+  assert.throws(() => offerRequest({}, { durationUntil: '2010-01-01' }, [{}], 20), { status: 400 });
 });
 
 test('the client sends DELETE with the rollback key only after verifying the MAJA environment', async () => {

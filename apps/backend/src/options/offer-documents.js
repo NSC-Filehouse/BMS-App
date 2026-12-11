@@ -191,7 +191,7 @@ function readTempOfferDocument(row, offer) {
   };
 }
 
-async function createSampleOfferPdf(offer) {
+async function createSampleOfferPdf(offer, validityText) {
   const document = await PDFDocument.create();
   const title = offer.bmsOfferNumber ? 'MUSTER - TESTANGEBOT' : 'MUSTER - Kundenangebot';
   document.setTitle([title, offer.bmsOfferNumber].filter(Boolean).join(' '));
@@ -228,6 +228,7 @@ async function createSampleOfferPdf(offer) {
         ?? offer.positions.reduce((sum, line) => sum + line.quantity * line.price / line.priceBasis, 0);
       draw(page, `Angebotssumme netto ${prices.format(net)}`, y, 12, bold);
       const notes = [
+        validityText,
         offer.batch && `Charge ${offer.batch}`,
         offer.batch && offer.availableQuantityKg > offer.quantityKg && `Verfügbare Menge dieser Charge bis zu ${amounts.format(offer.availableQuantityKg)} kg`,
         ...String(offer.deliveryAddress ?? offer.pickup ?? '').split(/\r?\n/),

@@ -264,6 +264,13 @@ async function deliverOffer(client, row) {
         return;
       }
       const document = readTempOfferDocument(row, offer);
+      if (offer.erpApi) {
+        const [confirmation] = await run(`
+          SELECT JSON_VALUE(ResponseBody, '$.gueltigkeit.bis') AS confirmedValidUntil
+          FROM BMSApp.OfferErpSubmission WHERE TempOfferId=? AND State=N'done'
+        `, [row.tempOfferId]);
+        row.confirmedValidUntil = confirmation?.confirmedValidUntil;
+      }
       const positions = await run(`
         SELECT p.tagp_line_no AS [lineNo], p.tagp_article_index AS articleIndex, p.tagp_article AS article,
           p.tagp_quantity AS quantity, p.tagp_unit AS unit, p.tagp_price AS price, p.tagp_price_basis AS priceBasis,

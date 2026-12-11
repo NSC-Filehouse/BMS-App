@@ -17,34 +17,50 @@ const {
 } = require('../src/offers/catalog');
 const { resolveProductGroup } = require('../src/product-grouping');
 
-test('new offer duration follows the selling company; hidden selection preserves existing offers', () => {
+function enableFruOfferApi(t) {
+  const config = require('../src/config');
+  const original = config.offerApi;
+  config.offerApi = { ...original, enabled: true, mandants: ['FRU'], baseAddress: 'https://erp.example.invalid',
+    apiKey: 'test-key', environment: 'test' };
+  t.after(() => { config.offerApi = original; });
+}
+
+test('duration defaults follow the selling company and only MAJA mandants accept selections', t => {
+  enableFruOfferApi(t);
   const issue = '2026-12-09';
-  const requested = { durationUntil: '2027-12-31' };
+  const requested = { durationWorkdays: 14, durationUntil: null };
   for (const id of [3, 10, 11, 12, 19, 4, 5, 7, 9]) {
-    assert.deepEqual(resolveOfferDuration(id, issue, requested), {
+    const legacyMandant = { firmaId: id, shortName: 'OTHER' };
+    assert.deepEqual(resolveOfferDuration(legacyMandant, issue, requested), {
       durationWorkdays: [3, 10, 11, 12, 19].includes(id) ? 5 : 10, durationUntil: null,
     });
-    assert.equal(offerDurationOptions(id), null);
+    assert.equal(offerDurationOptions(legacyMandant), null);
   }
-  assert.deepEqual(resolveOfferDuration(2, issue), { durationWorkdays: null, durationUntil: '2027-01-08' });
-  assert.equal(resolveOfferDuration(2, '2028-01-30').durationUntil, '2028-02-29');
+  const fru = { firmaId: 3, shortName: 'FRU' };
+  assert.deepEqual(offerDurationOptions(fru).workdays, [1, 3, 5, 10, 14, 30]);
+  assert.deepEqual(resolveOfferDuration(fru, issue, requested), requested);
+  const plastics = { firmaId: 2, shortName: 'PLA' };
+  assert.deepEqual(resolveOfferDuration(plastics, issue), { durationWorkdays: null, durationUntil: '2027-01-08' });
+  assert.equal(resolveOfferDuration(plastics, '2028-01-30').durationUntil, '2028-02-29');
   const legacy = { durationUntil: null, durationWorkdays: null };
-  assert.deepEqual(resolveOfferDuration(2, issue, requested, legacy), legacy);
-  assert.deepEqual(resolveOfferDuration(0, issue), legacy);
+  assert.deepEqual(resolveOfferDuration(fru, issue, {}, legacy), legacy);
+  assert.deepEqual(resolveOfferDuration({ firmaId: 0 }, issue), legacy);
   const previous = { durationUntil: new Date('2027-01-01'), durationWorkdays: null };
-  assert.deepEqual(resolveOfferDuration(2, issue, requested, previous), { ...previous, durationUntil: '2027-01-01' });
+  assert.deepEqual(resolveOfferDuration(plastics, issue, requested, previous), { ...previous, durationUntil: '2027-01-01' });
 });
 
 test('offer duration accepts exactly one supported working-day count or calendar date', () => {
   for (const n of [1, 3, 5, 10, 14, 30]) {
     assert.deepEqual(normalizeOfferDuration({ durationWorkdays: n }), { durationWorkdays: n, durationUntil: null });
   }
-  assert.deepEqual(normalizeOfferDuration({ durationUntil: '2028-02-29' }),
+  assert.deepEqual(normalizeOfferDuration({ durationUntil: '2028-02-29' }, '2026-03-01'),
     { durationWorkdays: null, durationUntil: '2028-02-29' });
   for (const input of [{}, { durationWorkdays: 2 }, { durationUntil: '2026-02-29' },
+    { durationUntil: '2028-02-28' }, { durationUntil: '2030-03-01' },
     { durationUntil: '0000-01-01' }, { durationUntil: '2027-01-01', durationWorkdays: 5 }]) {
-    assert.throws(() => normalizeOfferDuration(input), { status: 400 });
+    assert.throws(() => normalizeOfferDuration(input, '2028-02-29'), { status: 400 });
   }
+  assert.equal(normalizeOfferDuration({ durationUntil: '2030-02-28' }, '2028-02-29').durationUntil, '2030-02-28');
 });
 
 test('offer code search includes supplier and former names and grouping uses the VL article identity', () => {
@@ -167,7 +183,7 @@ test('the shared MAJA queue freezes the selected Incoterm in the customer master
   });
   const database = { shortName: 'FRU', databaseName: 'BMS.FRU' };
   const offer = { erpApi: true, companyId: 3, senderCode: 'NSC', language: 'de' };
-  const header = { customerId: '01234', deliveryTerms: 'CFR / Kosten Und Fracht', deliveryTermsId: 20 };
+  const header = { customerId: '01234', deliveryTerms: 'CFR / Kosten Und Fracht', deliveryTermsId: 20, durationWorkdays: 5 };
   const positions = [{ articleIndex: '04574', quantity: 24750, price: 1200, priceBasis: 1000 }];
   let terms = [
     { language: 'en', text: 'CFR / Cost And Freight' },
@@ -189,6 +205,7 @@ test('the shared MAJA queue freezes the selected Incoterm in the customer master
   };
   await queueErpSubmission(query, database, 1037, offer, header, positions);
   assert.equal(writes[0].lieferbedingung, 'CFR / Cost And Freight');
+  assert.deepEqual(writes[0].gueltigkeit, { werktage: 5 });
   assert.equal(header.deliveryTerms, 'CFR / Kosten Und Fracht');
   assert.equal(header.deliveryTermsId, 20);
 
@@ -709,6 +726,26 @@ test('manual offers require a loading location only for FCA', async (t) => {
   state.headers[0][headerFields.deliveryAddress] = '';
   assert.equal((await call(`/temp-offers/${id}/release`, 'POST', { version })).status, 400);
   assert.equal(state.mail.length, 0);
+});
+
+test('a MAJA offer can switch between calendar date and working days through the editor endpoints', async t => {
+  enableFruOfferApi(t);
+  const { call } = await fixture(t);
+  const headers = { 'x-test-company': '3', 'x-test-mandant': 'FRU', 'x-test-main-company': '3' };
+  const meta = await call('/temp-offers/meta', 'GET', null, headers);
+  const { initial, max } = meta.json.data.duration;
+  assert.equal(initial.durationWorkdays, 5);
+  const created = await call('/temp-offers', 'POST', { ...input(), durationUntil: max }, headers);
+  assert.equal(created.status, 201);
+  const saved = created.json.data;
+  assert.equal(saved.durationUntil, max);
+  assert.equal(saved.durationWorkdays, null);
+  const url = `/temp-offers/${saved.id}`;
+  const updated = await call(url, 'PUT', { ...saved, durationUntil: null, durationWorkdays: 14 }, headers);
+  assert.equal(updated.status, 200);
+  const detail = await call(url, 'GET', null, headers);
+  assert.equal(detail.json.data.durationWorkdays, 14);
+  assert.equal(detail.json.data.durationUntil, null);
 });
 
 test('ordinary FRU employees can create and edit offers in FRU, including another employee’s draft', async (t) => {

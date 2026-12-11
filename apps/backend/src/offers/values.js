@@ -82,6 +82,21 @@ function offerDate() {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format();
 }
 
+function offerExpiryRange(from = offerDate()) {
+  const end = new Date(`${from}T00:00:00Z`);
+  const month = end.getUTCMonth();
+  end.setUTCFullYear(end.getUTCFullYear() + 2);
+  if (end.getUTCMonth() !== month) end.setUTCDate(0); // 29 February becomes 28 February.
+  return { min: from, max: end.toISOString().slice(0, 10) };
+}
+
+function offerExpiryDate(value, from) {
+  const until = date(value, true);
+  const { min, max } = offerExpiryRange(from);
+  if (until < min || until > max) invalid(`Bitte ein Gültigkeitsdatum zwischen ${min} und ${max} wählen.`);
+  return until;
+}
+
 function normalize(body = {}) {
   const header = {
     customerId: text(body.customerId, 10),
@@ -170,4 +185,4 @@ function normalize(body = {}) {
   setOfferAmounts(header, positions);
   return { header, positions };
 }
-module.exports = { normalize, totals, setOfferAmounts, offerDate, text, date, uuid };
+module.exports = { normalize, totals, setOfferAmounts, offerDate, offerExpiryRange, offerExpiryDate, text, date, uuid };

@@ -1,7 +1,7 @@
 const { spawn } = require('node:child_process');
 const config = require('../config');
 const { createHttpError } = require('../utils');
-const { date } = require('./values');
+const { date, offerExpiryDate } = require('./values');
 
 const maxPdfBytes = 20 * 1024 * 1024;
 const metadataMarker = '\nBMS_OFFER_HTTP\n';
@@ -139,6 +139,8 @@ function offerRequest(offer, header, positions, id) {
     angelegtVon: offer.senderCode,
     externeReferenz: `BMS-App-${offer.companyId}-Angebot-${id}`,
     kunde: header.customerId,
+    gueltigkeit: header.durationUntil != null ? { bis: offerExpiryDate(header.durationUntil) }
+      : header.durationWorkdays != null ? { werktage: header.durationWorkdays } : undefined,
     waehrung: header.currency || 'EUR',
     zahlungsbedingungId: header.paymentId ?? undefined,
     lieferbedingung: header.deliveryTerms || undefined,

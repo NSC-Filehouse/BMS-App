@@ -82,7 +82,7 @@ function offerXml(offer, number) {
     basic('Note', header.title), basic('Note', header.intro), basic('Note', header.closingText),
     basic('PricingCurrencyCode', currency),
     basic('LineCountNumeric', positions.length),
-    aggregate('ValidityPeriod', basic('EndDate', date(header.validUntil ?? offer.validUntil))),
+    aggregate('ValidityPeriod', basic('EndDate', date(offer.erpApi ? header.confirmedValidUntil : header.validUntil ?? offer.validUntil))),
     header.customerReference && aggregate('AdditionalDocumentReference',
       basic('ID', header.customerReference), basic('DocumentType', 'Customer reference')),
     aggregate('SellerSupplierParty', aggregate('Party',
