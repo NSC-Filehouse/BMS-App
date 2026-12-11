@@ -48,7 +48,7 @@ async function loadPurchasePaymentText(id, lang = 'de') {
 async function loadSupplierTerms(database, supplierId, lang = 'de', { customerPaymentId } = {}) {
   const [orders, contacts] = await Promise.all([
     runSQLQueryAccess(database, `
-      SELECT TOP 1 [b].[be_ZahlText] AS paymentConditionId, [b].[be_Lieferbedingung] AS deliveryTermText
+      SELECT TOP 1 [b].[be_Lieferbedingung] AS deliveryTermText
       FROM [dbo].[tblBestellung] [b]
       WHERE LTRIM(RTRIM(COALESCE([b].[be_KdNr], ''))) = ?
         AND EXISTS (SELECT 1 FROM [dbo].[tblBest_Position] [p] WHERE [p].[beP_Bestellindex] = [b].[be_Bestellindex] AND COALESCE([p].[beP_Storno], 0) <> 1)
@@ -60,7 +60,7 @@ async function loadSupplierTerms(database, supplierId, lang = 'de', { customerPa
       ORDER BY ISNULL([kdA_Ranking], 9), [kdA_Name], [kdA_Vorname], [kdA_lfdNR]`, [supplierId]),
   ]);
   const row = orders[0] || {};
-  const paymentConditionId = Number(customerPaymentId === undefined ? row.paymentConditionId : customerPaymentId) || null;
+  const paymentConditionId = Number(customerPaymentId) || null;
   const paymentConditionText = paymentConditionId ? await loadPurchasePaymentText(paymentConditionId, lang) : '';
   const names = contacts.map((contact) => ({ ...contact, name: [contact.salutation, contact.firstName, contact.lastName].map(text).filter(Boolean).join(' ') })).filter((contact) => contact.name);
   const contact = names.find((item) => Number(item.ranking) === 1) || (names.length === 1 ? names[0] : null);

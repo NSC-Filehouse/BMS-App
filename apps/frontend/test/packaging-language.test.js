@@ -1162,25 +1162,32 @@ test('a server-rejected non-working delivery date marks the matching field until
   assert.equal(dateField('2026-12-01').props.error, false);
 });
 
-for (const [mode, isNew, initialPayment, masterDefault] of [
-  ['starts with the supplier default', true, null, 17],
-  ['starts with an empty selection when there is no default', true, null, null],
-  ['starts with the saved payment term when editing a draft', false, 17, 19],
-]) test(`the option purchase payment dropdown ${mode} and accepts a new selection`, async () => {
+const foreignStock = { mandantId: 10, beNumber: '10-02-26-00412-01', warehouseId: 'LG0000', group: true };
+for (const [mode, isNew, initialPayment, masterDefault, source] of [
+  ['a new option purchase', true, null, 17, { optionId: 1 }],
+  ['an option purchase without a supplier default', true, null, null, { optionId: 1 }],
+  ['an option purchase draft', false, 17, 19, { optionId: 1 }],
+  ['a new normal purchase', true, null, 17, {}],
+  ['a new Intercompany purchase', true, null, 17, { foreignStock }],
+  ['an Intercompany purchase draft', false, 17, 19, { foreignStock }],
+]) test(`the payment dropdown starts with the expected term and accepts a new selection for ${mode}`, async () => {
   const initialOrder = {
     supplierId: 'LF', paymentConditionId: initialPayment, paymentConditionText: initialPayment ? '30 Tage' : '',
-    positions: [{ lineId: 'one', optionId: 1, articleIndex: 'A' }],
+    positions: [{ lineId: 'one', articleIndex: 'A', ...source }],
   };
   let updated;
   const view = await mount('../src/components/PurchaseOrderEditor.jsx', {
     initialOrder, isNew, onChange: (order) => { updated = order; },
   }, async (path, lang) => {
     if (path.startsWith('/purchase-order-options')) {
-      assert.equal(path, '/purchase-order-options?supplierId=LF&optionPurchase=1');
+      const { searchParams } = new URL(path, 'http://localhost');
+      assert.equal(searchParams.get('supplierId'), 'LF');
+      assert.equal(searchParams.get('foreignStock'), source.foreignStock ? JSON.stringify(source.foreignStock) : null);
       return { data: { packagingTypes: choices(lang), incoterms: [], defaults: {
         paymentConditionId: masterDefault, paymentConditionText: masterDefault ? 'Standard-Zahlungsziel' : '',
       } } };
     }
+    if (path.startsWith('/customers/LF/procured-articles/A/purchase-defaults')) return { data: { defaults: {} } };
     if (path.startsWith('/purchase-order-loading-locations')) return { data: [] };
     if (path === '/temp-orders/payment-texts') return { data: [{ id: 19, text: lang === 'en' ? 'Net 14 days' : '14 Tage netto' }] };
     throw new Error(path);

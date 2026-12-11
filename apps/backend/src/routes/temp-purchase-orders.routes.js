@@ -505,7 +505,7 @@ router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asy
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
-  const customerPaymentId = req.query?.optionPurchase === '1' ? supplier.kd_Zahltext ?? null : undefined;
+  const customerPaymentId = supplier.kd_Zahltext;
   const [options, defaults, warehouses] = await Promise.all([
     loadPurchaseOptions(req.database, lang),
     loadSupplierTerms(req.database, supplierId, lang, { customerPaymentId }),
@@ -584,8 +584,7 @@ router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defa
 async function preparePurchase(req, supplierId, { supplier, existing = null, storedPositions = [] }) {
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
   const positions = normalizePositions(req.body?.positions);
-  const isOptionPurchase = positions.some((position) => position.optionId != null);
-  const customerPaymentId = isOptionPurchase ? supplier.kd_Zahltext ?? null : undefined;
+  const customerPaymentId = supplier.kd_Zahltext;
   const [options, terms] = await Promise.all([
     loadPurchaseOptions(req.database, lang), loadSupplierTerms(req.database, supplierId, lang, { customerPaymentId }),
   ]);
@@ -648,7 +647,7 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
   }
   let payment = existing || terms;
   const selectedId = req.body?.paymentConditionId;
-  if ((isOptionPurchase || !payment.paymentConditionText || payment.paymentConditionChanged) && asText(selectedId)
+  if (asText(selectedId)
     && (!payment.paymentConditionText || Number(selectedId) !== Number(payment.paymentConditionId))) {
     const paymentConditionId = Number(selectedId);
     const paymentConditionText = Number.isSafeInteger(paymentConditionId) && paymentConditionId > 0

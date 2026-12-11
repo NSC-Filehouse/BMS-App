@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { commonLoadingLocations, findPackaging, packagingKey } = require('../src/db/purchase-order-values');
 
-test('supplier terms load contacts and translate the last order payment condition from the central database', async () => {
+test('supplier terms load contacts and translate the supplier payment condition from the central database', async () => {
   const mod = { exports: {} };
   const tenantDatabase = { name: 'tenant' };
   const centralDatabase = 'central';
@@ -25,9 +25,8 @@ test('supplier terms load contacts and translate the last order payment conditio
         assert.match(sql, /\[tblZahltext_Sprachen\]/);
         const [id, lang] = params;
         assert.equal(lang, 'en');
-        const text = { 17: '30 days', 19: '14 days' }[id];
-        assert.ok(text);
-        return [{ text }];
+        assert.equal(id, 19);
+        return [{ text: '14 days' }];
       },
     },
   };
@@ -36,21 +35,19 @@ test('supplier terms load contacts and translate the last order payment conditio
     return dependencies[name];
   }, mod);
 
-  const historyDefaults = {
-    paymentConditionId: 17,
-    paymentConditionText: '30 days',
+  const defaultsWithoutSupplierPayment = {
+    paymentConditionId: null,
+    paymentConditionText: '',
     deliveryTermText: 'FCA',
     supplierContact: 'Sam Taylor',
     supplierContactId: 23,
     contacts: [{ ...contact, name: 'Sam Taylor' }],
   };
-  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en'), historyDefaults);
+  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en'), defaultsWithoutSupplierPayment);
   assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en', { customerPaymentId: 19 }), {
-    ...historyDefaults, paymentConditionId: 19, paymentConditionText: '14 days',
+    ...defaultsWithoutSupplierPayment, paymentConditionId: 19, paymentConditionText: '14 days',
   });
-  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en', { customerPaymentId: null }), {
-    ...historyDefaults, paymentConditionId: null, paymentConditionText: '',
-  });
+  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en', { customerPaymentId: null }), defaultsWithoutSupplierPayment);
 });
 
 test('supplier purchase names and internal names stay separate through defaults and legacy draft enrichment', async () => {
