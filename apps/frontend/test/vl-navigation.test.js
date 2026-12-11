@@ -21,8 +21,6 @@ test('repeated shopping keeps the VL state and the original customer return rout
     assert.deepEqual(calls[0][1].state.vlReturnState, snapshot);
     assert.deepEqual(calls[0][1].state.returnTo, customer);
     vl = { pathname: '/vl', state: calls[0][1].state };
-    // Restoring the list consumes only its snapshot, retaining the parent route.
-    delete vl.state.vlReturnState;
   }
   const calls = [];
   navigateToReturn((...args) => calls.push(args), vl.state.returnTo, '/customers');
