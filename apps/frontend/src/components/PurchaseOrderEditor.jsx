@@ -38,7 +38,6 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const [paymentTextsLoading, setPaymentTextsLoading] = React.useState(false);
   const [paymentTextsError, setPaymentTextsError] = React.useState('');
   const isOptionPurchase = order.positions.some((position) => position.optionId != null);
-  const selectPayment = isOptionPurchase || !order.paymentConditionText || order.paymentConditionChanged === true;
   const [attempted, setAttempted] = React.useState(false);
   const [rejectedDeliveryDate, setRejectedDeliveryDate] = React.useState(null);
   const editorRef = React.useRef(null);
@@ -49,7 +48,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   const [contactDialogOpen, setContactDialogOpen] = React.useState(false);
   const foreignStock = initialOrder.positions?.[0]?.foreignStock;
   const sourceParam = foreignStock ? '&foreignStock=' + encodeURIComponent(typeof foreignStock === 'string' ? foreignStock : JSON.stringify(foreignStock)) : '';
-  const optionsPath = `/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}${sourceParam}${isOptionPurchase ? '&optionPurchase=1' : ''}`;
+  const optionsPath = `/purchase-order-options?supplierId=${encodeURIComponent(initialOrder.supplierId)}${sourceParam}`;
 
   React.useEffect(() => {
     let alive = true;
@@ -84,7 +83,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
   }, [isNew, isOptionPurchase, lang, locked, optionsPath, update]);
 
   React.useEffect(() => {
-    if (loading || locked || !selectPayment) return;
+    if (loading || locked) return;
     const controller = new AbortController();
     setPaymentTextsLoading(true);
     setPaymentTextsError('');
@@ -93,7 +92,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       .catch((cause) => { if (!controller.signal.aborted) setPaymentTextsError(cause.message); })
       .finally(() => { if (!controller.signal.aborted) setPaymentTextsLoading(false); });
     return () => controller.abort();
-  }, [lang, loading, locked, selectPayment]);
+  }, [lang, loading, locked]);
 
   React.useEffect(() => {
     let alive = true;
@@ -251,9 +250,10 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
         mandant={getMandant()} rankings={getSelectableContactRankings(contacts)} onClose={() => setContactDialogOpen(false)}
         onCreated={selectContact} onExisting={selectContact} />}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 1, minWidth: 0 }}>
-        {selectPayment ? <TextField label={t('payment_terms_label')} select size="small" value={order.paymentConditionId || ''}
+        {locked ? <TextField label={t('payment_terms_label')} size="small" value={order.paymentConditionText || ''} InputProps={{ readOnly: true }} />
+          : <TextField label={t('payment_terms_label')} select size="small" value={order.paymentConditionId || ''}
           disabled={disabled || loading || paymentTextsLoading || Boolean(paymentTextsError)}
-          error={Boolean(paymentTextsError)} helperText={paymentTextsError} onChange={(event) => {
+          error={Boolean(paymentTextsError)} helperText={paymentTextsError || (!order.paymentConditionId && order.paymentConditionText)} onChange={(event) => {
             const selected = paymentTexts.find((entry) => entry.id === Number(event.target.value));
             if (selected) update({ paymentConditionId: selected.id, paymentConditionText: selected.text, paymentConditionChanged: true });
           }}>
@@ -261,7 +261,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
           {order.paymentConditionId && !paymentTexts.some((entry) => entry.id === Number(order.paymentConditionId)) &&
             <MenuItem value={order.paymentConditionId} disabled>{order.paymentConditionText}</MenuItem>}
           {paymentTexts.map((entry) => <MenuItem key={entry.id} value={entry.id}>{entry.text}</MenuItem>)}
-        </TextField> : <TextField label={t('payment_terms_label')} size="small" value={order.paymentConditionText} InputProps={{ readOnly: true }} />}
+        </TextField>}
         <TextField label="Incoterm" required select size="small" error={attempted && fieldErrors.deliveryTermId} value={order.deliveryTermId || ''} disabled={disabled || loading} onChange={(e) => {
           const option = options.incoterms.find((p) => p.id === Number(e.target.value));
           update({ deliveryTermId: option?.id || '', deliveryTermText: option?.text || '',

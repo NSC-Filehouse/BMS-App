@@ -130,9 +130,8 @@ function fixture(options = {}) {
     loadPurchaseOptions: async () => ({ packagingTypes: [{ id: 79, text: 'Siloware', aliases: ['Siloware'] }],
       incoterms: [{ id: 1, text: 'FCA' }, { id: 2, text: 'DAP' }] }),
     loadSupplierTerms: async (_database, _supplierId, _lang, { customerPaymentId } = {}) => {
-      const terms = options.supplierTerms || { paymentConditionId: 17, paymentConditionText: paymentTexts[17] };
-      return customerPaymentId === undefined ? terms : {
-        ...terms, paymentConditionId: customerPaymentId, paymentConditionText: paymentTexts[customerPaymentId] || '',
+      return {
+        ...options.supplierTerms, paymentConditionId: customerPaymentId ?? null, paymentConditionText: paymentTexts[customerPaymentId] || '',
       };
     },
     loadPurchaseWarehouses: async (_database, supplierId, id) => [
@@ -175,7 +174,7 @@ function fixture(options = {}) {
       },
     },
     '../db/app-tables': { appTableSql: (name) => name === 'tempPurchaseOrder' ? 'orders' : name === 'tempPurchaseOrderPosition' ? 'positions' : name },
-    '../db/customer-access': { getCustomerAccessScope: async () => ({ isFullAccess: options.fullAccess !== false }), loadVisibleCustomer: async () => options.supplier || ({ kd_Name1: 'Lieferant' }) },
+    '../db/customer-access': { getCustomerAccessScope: async () => ({ isFullAccess: options.fullAccess !== false }), loadVisibleCustomer: async () => options.supplier || ({ kd_Name1: 'Lieferant', kd_Zahltext: 17 }) },
     '../db/purchase-order-values': values, '../db/holidays': {}, '../delivery-calendar': require('../src/delivery-calendar'),
     '../db/delivery-addresses': { loadCustomerDeliveryAddresses: async (_database, id) => ({
       42: [{ id: '11', text: 'Hamburg', city: 'Hamburg' }, { id: '12', text: 'Werk B', city: 'Berlin' }],
@@ -313,17 +312,15 @@ for (const identity of [
       Object.assign(input.positions[0], { articleIndex: 'NEW', optionId: 7, optionPositionId: 11,
         supplierConfirmed: true, articleConfirmed: true, amount: 1000 });
     }
-    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, {
-      ...fru, query: fromOption ? { optionPurchase: '1' } : undefined,
-    });
-    assert.equal(defaults.data.defaults.paymentConditionId, fromOption ? 19 : 17);
+    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, fru);
+    assert.equal(defaults.data.defaults.paymentConditionId, 19);
     const post = (url, body) => routedRequest(f.router, 'POST', url, identity, { ...fru, body });
     const { data: draft } = await post('/temp-purchase-orders', input);
     assert.equal(draft.status, 0);
     assert.equal(draft.createdBy, identity.shortCode);
     assert.equal(draft.positions[0].optionId, fromOption ? 7 : null);
-    assert.equal(draft.paymentConditionId, fromOption ? 19 : 17);
-    assert.equal(draft.paymentConditionText, fromOption ? '14 Tage netto' : '30 Tage');
+    assert.equal(draft.paymentConditionId, 19);
+    assert.equal(draft.paymentConditionText, '14 Tage netto');
     assert.equal(draft.paymentConditionChanged, false);
     const { data: sent } = await post(`/temp-purchase-orders/${draft.id}/finalize`, {});
     assert.equal(sent.status, 1);
@@ -336,7 +333,7 @@ test('verified pilot users can still load purchase options', async () => {
   const result = await routedRequest(f.router, 'GET', '/purchase-order-options', {
     shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true,
   });
-  assert.equal(result.data.defaults.paymentConditionId, 17);
+  assert.equal(result.data.defaults.paymentConditionId, null);
   assert.deepEqual(result.data.supplierAddress, {
     name: 'Lieferant', street: 'Plant 1', postalCode: '01234', city: 'Werkstadt', countryCode: 'D',
   });
@@ -346,22 +343,31 @@ const body = () => ({ supplierId: '42', clientRequestId: 'aaaaaaaa-aaaa-4aaa-8aa
   warehouseId: 'LG0001', addressCustomerId: '42', addressId: 11,
   positions: [{ articleIndex: 'A', article: 'Alter Name', amount: 25000, purchasePrice: 900, requestedDeliveryDate: '2026-11-05', sourceBestellindex: 'ALTE-BE' }] });
 
-test('a foreign VL purchase uses the local account and retains its source without an option', async () => {
+test('a foreign VL purchase uses the local supplier account and keeps its source and selected payment term', async () => {
   const f = fixture({ noSupplierHistory: true });
   const input = body();
   const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
   input.positions[0].foreignStock = source;
   input.isIntercompany = false;
   input.positions[0].isIntercompany = false;
+  const defaults = await f.request({}, 'get', '/purchase-order-options', {
+    query: { supplierId: '42', foreignStock: JSON.stringify(source) },
+  });
+  assert.equal(defaults.data.defaults.paymentConditionId, 17);
+  input.paymentConditionId = '19';
   const saved = (await f.request(input)).data;
   assert.equal(saved.supplierId, '42');
   assert.equal(saved.isIntercompany, true);
   assert.equal(saved.positions[0].isIntercompany, true);
   assert.deepEqual(JSON.parse(saved.positions[0].foreignStock), source);
   assert.equal(saved.positions[0].optionId, null);
-  const edited = (await f.request({ ...saved, isIntercompany: false }, 'put', '/temp-purchase-orders/:id')).data;
+  assert.equal(saved.paymentConditionText, '14 Tage netto');
+  assert.equal(saved.paymentConditionChanged, true);
+  const edited = (await f.request({ ...saved, isIntercompany: false, paymentConditionId: '17' }, 'put', '/temp-purchase-orders/:id')).data;
   assert.equal(edited.isIntercompany, true);
   assert.equal(edited.positions[0].isIntercompany, true);
+  assert.equal(edited.paymentConditionId, 17);
+  assert.equal(edited.paymentConditionText, '30 Tage');
 
   const ordinary = body();
   ordinary.isIntercompany = true;
@@ -394,8 +400,8 @@ test('successful supplier contact selection is handed to the ranking helper afte
   assert.deepEqual(seen, [{ supplierId: '42', contactId: 34, selected: 'true' }]);
 });
 
-test('a missing supplier payment term can be filled from the validated catalog on draft save and edit', async () => {
-  const f = fixture({ supplierTerms: { paymentConditionId: null, paymentConditionText: '' } });
+for (const defaultPaymentId of [17, null]) test(`a normal purchase with supplier payment ID ${defaultPaymentId} can select and validate the payment term on creation and edit`, async () => {
+  const f = fixture({ supplier: { kd_Name1: 'Lieferant', kd_Zahltext: defaultPaymentId } });
   await assert.rejects(f.request({ ...body(), paymentConditionId: 999 }),
     (error) => error.details?.code === 'PURCHASE_PAYMENT_CONDITION_INVALID');
   const saved = (await f.request({ ...body(), paymentConditionId: '19' })).data;
@@ -521,7 +527,7 @@ test('real multipart requests use the order picker formats and enforce file type
 
 test('create returns a valid mapped order after all reads; copies survive without historical BE references', async () => {
   const f = fixture();
-  const input = { ...body(), paymentConditionText: 'Manipuliert', paymentConditionId: 999 };
+  const input = { ...body(), paymentConditionText: 'Manipuliert' };
   input.positions.push({ ...input.positions[0], amount: 24750 });
   const response = await f.request(input);
   assert.equal(response.status, 201);
@@ -603,7 +609,7 @@ test('edit keeps saved payment terms and authoritative packaging snapshots for a
   const created = (await f.request(body())).data;
   const original = created.positions[0];
   const copied = { ...original, id: undefined, copyOfPositionId: original.id, originalPackagingType: 'Manipuliert', amount: 10000 };
-  const result = await f.request({ ...created, paymentConditionId: 999, paymentConditionText: 'Manipuliert', positions: [original, copied] }, 'put', '/temp-purchase-orders/:id');
+  const result = await f.request({ ...created, paymentConditionText: 'Manipuliert', positions: [original, copied] }, 'put', '/temp-purchase-orders/:id');
   assert.equal(result.data.positions.length, 2);
   assert.equal(result.data.positions[1].amount, 10000);
   assert.equal(result.data.positions[1].originalPackagingType, 'Sackware');
