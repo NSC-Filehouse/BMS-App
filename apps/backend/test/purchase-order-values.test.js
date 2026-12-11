@@ -23,8 +23,11 @@ test('supplier terms load contacts and translate the last order payment conditio
       runSQLQuerySqlServer: async (database, sql, params) => {
         assert.equal(database, centralDatabase);
         assert.match(sql, /\[tblZahltext_Sprachen\]/);
-        assert.deepEqual(params, [17, 'en']);
-        return [{ text: '30 days' }];
+        const [id, lang] = params;
+        assert.equal(lang, 'en');
+        const text = { 17: '30 days', 19: '14 days' }[id];
+        assert.ok(text);
+        return [{ text }];
       },
     },
   };
@@ -33,13 +36,20 @@ test('supplier terms load contacts and translate the last order payment conditio
     return dependencies[name];
   }, mod);
 
-  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en'), {
+  const historyDefaults = {
     paymentConditionId: 17,
     paymentConditionText: '30 days',
     deliveryTermText: 'FCA',
     supplierContact: 'Sam Taylor',
     supplierContactId: 23,
     contacts: [{ ...contact, name: 'Sam Taylor' }],
+  };
+  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en'), historyDefaults);
+  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en', { customerPaymentId: 19 }), {
+    ...historyDefaults, paymentConditionId: 19, paymentConditionText: '14 days',
+  });
+  assert.deepEqual(await mod.exports.loadSupplierTerms(tenantDatabase, 'TOTAL', 'en', { customerPaymentId: null }), {
+    ...historyDefaults, paymentConditionId: null, paymentConditionText: '',
   });
 });
 

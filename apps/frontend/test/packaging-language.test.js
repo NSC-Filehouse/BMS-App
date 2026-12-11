@@ -1162,13 +1162,25 @@ test('a server-rejected non-working delivery date marks the matching field until
   assert.equal(dateField('2026-12-01').props.error, false);
 });
 
-test('the purchase editor offers standard payment terms if no supplier default is available', async () => {
-  const initialOrder = { supplierId: 'LF', positions: [{ lineId: 'one', optionId: 1, articleIndex: 'A' }] };
+for (const [mode, isNew, initialPayment, masterDefault] of [
+  ['starts with the supplier default', true, null, 17],
+  ['starts with an empty selection when there is no default', true, null, null],
+  ['starts with the saved payment term when editing a draft', false, 17, 19],
+]) test(`the option purchase payment dropdown ${mode} and accepts a new selection`, async () => {
+  const initialOrder = {
+    supplierId: 'LF', paymentConditionId: initialPayment, paymentConditionText: initialPayment ? '30 Tage' : '',
+    positions: [{ lineId: 'one', optionId: 1, articleIndex: 'A' }],
+  };
   let updated;
   const view = await mount('../src/components/PurchaseOrderEditor.jsx', {
-    initialOrder, isNew: true, onChange: (order) => { updated = order; },
+    initialOrder, isNew, onChange: (order) => { updated = order; },
   }, async (path, lang) => {
-    if (path.startsWith('/purchase-order-options')) return { data: { packagingTypes: choices(lang), incoterms: [], defaults: {} } };
+    if (path.startsWith('/purchase-order-options')) {
+      assert.equal(path, '/purchase-order-options?supplierId=LF&optionPurchase=1');
+      return { data: { packagingTypes: choices(lang), incoterms: [], defaults: {
+        paymentConditionId: masterDefault, paymentConditionText: masterDefault ? 'Standard-Zahlungsziel' : '',
+      } } };
+    }
     if (path.startsWith('/purchase-order-loading-locations')) return { data: [] };
     if (path === '/temp-orders/payment-texts') return { data: [{ id: 19, text: lang === 'en' ? 'Net 14 days' : '14 Tage netto' }] };
     throw new Error(path);
@@ -1177,6 +1189,7 @@ test('the purchase editor offers standard payment terms if no supplier default i
   const field = view.field('Zahlungsziel');
   assert.equal(field.props.select, true);
   assert.equal(field.props.disabled, false);
+  assert.equal(field.props.value, (isNew ? masterDefault : initialPayment) || '');
   field.props.onChange({ target: { value: '19' } });
   view.switchLanguage('en');
   await view.flush();

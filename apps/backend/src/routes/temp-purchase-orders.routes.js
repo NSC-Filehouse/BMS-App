@@ -504,8 +504,11 @@ router.get('/purchase-order-options', requireMandant, requirePurchaseOrders, asy
   const scope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
   const supplier = await assertSupplier(req, supplierId, scope, req.query?.foreignStock);
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
+  const customerPaymentId = req.query?.optionPurchase === '1' ? supplier.kd_Zahltext ?? null : undefined;
   const [options, defaults, warehouses] = await Promise.all([
-    loadPurchaseOptions(req.database, lang), loadSupplierTerms(req.database, supplierId, lang), loadPurchaseWarehouses(req.database, supplierId),
+    loadPurchaseOptions(req.database, lang),
+    loadSupplierTerms(req.database, supplierId, lang, { customerPaymentId }),
+    loadPurchaseWarehouses(req.database, supplierId),
   ]);
   const supplierAddress = {
     name: asText(supplier.kd_Name1) || asText(supplier.kd_Name2),
@@ -577,13 +580,17 @@ router.get('/customers/:supplierId/procured-articles/:articleIndex/purchase-defa
   } });
 }));
 
-async function preparePurchase(req, supplierId, rawPositions, existing = null, storedPositions = []) {
+async function preparePurchase(req, supplierId, { supplier, existing = null, storedPositions = [] }) {
   const lang = req.header('x-lang') === 'en' ? 'en' : 'de';
-  const [options, terms] = await Promise.all([loadPurchaseOptions(req.database, lang), loadSupplierTerms(req.database, supplierId, lang)]);
+  const positions = normalizePositions(req.body?.positions);
+  const isOptionPurchase = positions.some((position) => position.optionId != null);
+  const customerPaymentId = isOptionPurchase ? supplier.kd_Zahltext ?? null : undefined;
+  const [options, terms] = await Promise.all([
+    loadPurchaseOptions(req.database, lang), loadSupplierTerms(req.database, supplierId, lang, { customerPaymentId }),
+  ]);
   const packaging = findPackaging(options.packagingTypes, req.body?.packagingType, req.body?.packagingTypeId);
   const incoterm = options.incoterms.find((item) => Number(item.id) === Number(req.body?.deliveryTermId));
   if (!packaging || !incoterm) throw createHttpError(400, 'Bitte Verpackungsart und Incoterm auswählen.', { code: 'PURCHASE_HEADER_INVALID' });
-  const positions = normalizePositions(rawPositions);
   const currency = purchaseCurrency(req.body?.currency);
   const reference = purchaseText(req.body?.reference, 100, 'Referenz');
   const contact = resolveSupplierContact(terms, req.body?.supplierContactId);
@@ -638,10 +645,9 @@ async function preparePurchase(req, supplierId, rawPositions, existing = null, s
     position.originalPackagingTypeId = originalOption?.id || null;
     position.packagingTypeChanged = originalOption ? packaging.id !== originalOption.id : packagingKey(packaging.text) !== packagingKey(original);
   }
-  // Terms from purchase history and existing default snapshots take precedence.
   let payment = existing || terms;
   const selectedId = req.body?.paymentConditionId;
-  if ((!payment.paymentConditionText || payment.paymentConditionChanged) && asText(selectedId)
+  if ((isOptionPurchase || !payment.paymentConditionText || payment.paymentConditionChanged) && asText(selectedId)
     && (!payment.paymentConditionText || Number(selectedId) !== Number(payment.paymentConditionId))) {
     const paymentConditionId = Number(selectedId);
     const paymentConditionText = Number.isSafeInteger(paymentConditionId) && paymentConditionId > 0
@@ -780,7 +786,7 @@ async function preparePurchaseDraft(req) {
   const user = asText(req.userIdentity?.shortCode) || asText(req.userEmail) || 'APP';
   const clientRequestId = isUuid(req.body?.clientRequestId) ? asText(req.body.clientRequestId) : crypto.randomUUID();
   const now = new Date().toISOString();
-  const prepared = await preparePurchase(req, supplierId, req.body?.positions);
+  const prepared = await preparePurchase(req, supplierId, { supplier });
   return { ...prepared, supplier, supplierId, companyId, user, clientRequestId, now };
 }
 
@@ -842,7 +848,7 @@ router.post('/temp-purchase-orders', requireMandant, requirePurchaseOrders, atta
     sendEnvelope(res, { data: await withPurchaseOrderAttachments(mapOrder(prior[0], await loadPositions(prior[0].id))), meta: { alreadyCreated: true } });
     return;
   }
-  const draft = { ...await preparePurchase(req, supplierId, req.body?.positions), supplier, supplierId, companyId, user, clientRequestId,
+  const draft = { ...await preparePurchase(req, supplierId, { supplier }), supplier, supplierId, companyId, user, clientRequestId,
     reserveOrderPosition, now: new Date().toISOString() };
   if (reserveOrderPosition && (!Number.isSafeInteger(draft.positions[0].amount) || draft.positions[0].amount > 2147483647
     || Math.round(draft.positions[0].purchasePrice) <= 0)) {
@@ -878,9 +884,9 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
     return;
   }
   const storedPositions = await loadPositions(id);
-  await assertSupplier(req, existing.supplierId, scope, storedPositions[0]?.foreignStock);
+  const supplier = await assertSupplier(req, existing.supplierId, scope, storedPositions[0]?.foreignStock);
   const { positions, loading, packaging, incoterm, payment, currency, reference, contact } =
-    await preparePurchase(req, existing.supplierId, req.body?.positions, existing, storedPositions);
+    await preparePurchase(req, existing.supplierId, { supplier, existing, storedPositions });
   const attachmentInput = normalizeAttachmentInput(req);
   const now = new Date().toISOString();
   const checkProcurement = await procurementSchemaReady();
