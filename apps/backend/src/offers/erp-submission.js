@@ -222,7 +222,7 @@ async function retrieveDocument(job, client, database) {
       || offer?.status !== apiPendingStatus || offer.bmsOfferNumber !== number || !offer.positions.length) {
       return updateFailure(job, 'Die bestätigte BMS-Nummer passt nicht zum Testangebot.', false, null, database);
     }
-    return completeDocument(job, result, await createSampleOfferPdf(offer), database);
+    return completeDocument(job, result, await createSampleOfferPdf(offer, result.gueltigkeit?.text), database);
   }
   let pdf = await client.pdf(job.mandant, number);
   if (pdf.status === 404 && pdf.data?.code === 'DOKUMENT.NICHT_VORHANDEN') {
@@ -239,7 +239,7 @@ async function retrieveDocument(job, client, database) {
         const warnings = warningMessages(restored.data.warnungen);
         return updateFailure(job, warnings.join(' · ').slice(0, 1500) || 'BMS konnte das PDF noch nicht ablegen.', true, restored, database);
       }
-      result = restored.data;
+      result = { ...result, ...restored.data, gueltigkeit: result.gueltigkeit ?? restored.data.gueltigkeit };
     } else {
       result.ablagepfad = status.data.ablagepfad || result.ablagepfad;
     }

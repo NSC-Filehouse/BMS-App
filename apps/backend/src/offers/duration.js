@@ -1,10 +1,10 @@
 const { FRUPACK_MANDANT_IDS } = require('../frupack-membership');
+const { isTestMandant } = require('../executive-access');
 const { createHttpError } = require('../utils');
-const { date, offerDate } = require('./values');
+const { date, offerDate, offerExpiryRange, offerExpiryDate } = require('./values');
+const { canSubmitBmsOffer } = require('./bms-offer-api');
 
 const workdays = Object.freeze([1, 3, 5, 10, 14, 30]);
-// Enable selection only once the MAJA request and PDF support the customer deadline.
-const selectionEnabled = false;
 
 function defaultOfferDuration(companyId, issueDate) {
   const id = Number(companyId);
@@ -17,31 +17,37 @@ function defaultOfferDuration(companyId, issueDate) {
   return { durationWorkdays: days, durationUntil: null };
 }
 
-function offerDurationOptions(companyId) {
-  return selectionEnabled ? { workdays, initial: defaultOfferDuration(companyId, offerDate()) } : null;
+function canSelectOfferDuration(database) {
+  return isTestMandant(database) || canSubmitBmsOffer(database.shortName);
 }
 
-function normalizeOfferDuration(input) {
+function offerDurationOptions(database) {
+  if (!canSelectOfferDuration(database)) return null;
+  const today = offerDate();
+  return { workdays, initial: defaultOfferDuration(database.firmaId, today), ...offerExpiryRange(today) };
+}
+
+function normalizeOfferDuration(input, from) {
   const { durationWorkdays: days, durationUntil: until } = input;
   if (workdays.includes(days) && until == null) return { durationWorkdays: days, durationUntil: null };
   if (days == null && typeof until === 'string' && !until.startsWith('0000')) {
-    return { durationWorkdays: null, durationUntil: date(until, true) };
+    return { durationWorkdays: null, durationUntil: offerExpiryDate(until, from) };
   }
   throw createHttpError(400, 'Bitte Werktage oder ein festes Datum auswählen.', { code: 'INVALID_OFFER' });
 }
 
-function selectedOfferDuration(input) {
-  if (selectionEnabled && (input?.durationWorkdays != null || input?.durationUntil != null)) {
+function selectedOfferDuration(database, input) {
+  if (canSelectOfferDuration(database) && (input?.durationWorkdays != null || input?.durationUntil != null)) {
     return normalizeOfferDuration(input);
   }
   return null;
 }
 
-function resolveOfferDuration(companyId, issueDate, input, previous) {
-  const selected = selectedOfferDuration(input);
+function resolveOfferDuration(database, issueDate, input, previous) {
+  const selected = selectedOfferDuration(database, input);
   if (selected) return selected;
   if (previous) return { durationWorkdays: previous.durationWorkdays, durationUntil: date(previous.durationUntil) };
-  return defaultOfferDuration(companyId, issueDate);
+  return defaultOfferDuration(database.firmaId, issueDate);
 }
 
 module.exports = { offerDurationOptions, normalizeOfferDuration, selectedOfferDuration, resolveOfferDuration };

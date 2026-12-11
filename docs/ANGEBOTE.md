@@ -54,8 +54,14 @@ unbemerktes Überschreiben.
 Bei neuen Angeboten und Kopien speichert die App die Kundenfrist im Angebotskopf.
 Frupack erhält 5 Werktage, MLPolymer, Westpoly, Nordpoly und CHG erhalten 10 Werktage.
 Für MLPlastics speichert die App ein festes Datum 30 Kalendertage nach dem Angebotsdatum.
-Das gilt auch für Angebote aus Optionen und VL. Die Auswahl im Formular bleibt bis
-zur Unterstützung durch die MAJA-API und den Angebotsdruck ausgeblendet.
+Das gilt auch für Angebote aus Optionen und VL. In Mandanten mit eingerichtetem
+MAJA-Angebotsversand lässt sich die Frist im Dropdown oder über das Kalendersymbol ändern.
+Im Testmandanten TES ist die Auswahl auch bei ausgeschaltetem API-Versand sichtbar.
+Im Dialog „Angebot vorbereiten“ steht sie je Kunde zwischen Kundenname und Ansprechpartner.
+Werktage werden als `gueltigkeit.werktage` übergeben und als Anzahl gedruckt.
+Ein Festdatum wird als `gueltigkeit.bis` übergeben und als einschließliches Enddatum
+gedruckt. MAJA liefert den übersetzten Satz und das Enddatum für den XML-Anhang.
+Ein gespeichertes Angebot ohne Kundenfrist wird ohne Gültigkeitsblock übergeben.
 Die Migration für bestehende Installationen ist [offer-duration.sql](../apps/backend/sql/upgrades/offer-duration.sql).
 
 `BMSApp.tbl_Temp_Angebot` enthält alle 39 Felder von `dbo.tblAngebot`.

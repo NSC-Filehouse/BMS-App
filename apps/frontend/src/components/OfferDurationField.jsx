@@ -26,7 +26,7 @@ export default function OfferDurationField({ options, value, onChange, size }) {
       width: 40, height: 40, flexShrink: 0, borderRadius: 1, color: 'primary.main',
       '&:focus-within': { outline: '2px solid currentColor' } }}>
       <CalendarTodayIcon fontSize="small" />
-      <Box component="input" type="date" aria-label={calendarLabel} value={until || ''} max="9999-12-31"
+      <Box component="input" type="date" aria-label={calendarLabel} value={until || ''} min={options.min} max={options.max}
         sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }}
         onClick={event => event.currentTarget.showPicker?.()}
         onChange={event => {

@@ -79,7 +79,7 @@ router.get(offerCustomerPath, ...offerCustomerGuard, asyncHandler(async (req, re
  const { offer, position } = await loadOfferPositionForCustomers(req);
  res.set('Cache-Control', 'private, no-store');
  const audience = await loadOptionOfferCustomers(req.database, req.userIdentity, offer, position, req.query.articleIndex, { group: true });
- sendEnvelope(res, { data: { ...audience, duration: offerDurationOptions(req.database.firmaId), sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
+ sendEnvelope(res, { data: { ...audience, duration: offerDurationOptions(req.database), sendEnabled: !optionActionsReadOnly(req) && await offerMailSendEnabled(req.database) }, meta: { mandant: req.mandant } });
 }));
 router.get(`${offerCustomerPath}/new-customers`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
  if (optionActionsReadOnly(req)) throw createHttpError(403, 'Diese Funktion ist nur mit Schreibzugriff verfügbar.');

@@ -13,6 +13,7 @@ require.cache[require.resolve('../src/db/access')] = { exports: {
     calls.push({ sql, params, transaction: false });
     if (sql.includes('tblSprachenTexte')) return [{ id: 34, de: 'Sackware', en: 'Bags' }];
     if (sql.includes('tblZahltext_Sprachen')) return [{ id: 8, language: 'de', text: '30 Tage netto' }];
+    if (sql.includes('AS confirmedValidUntil')) return [{ confirmedValidUntil: '2027-01-31' }];
     if (sql.includes('tbl_Temp_Ang_Position')) return [
       { articleIndex: 'A', article: 'A & B', quantity: 1000, unit: 'KG', price: 1320, priceBasis: 1000 },
       { articleIndex: 'B', article: 'B', quantity: 2, unit: 'ST', price: 20, priceBasis: 1 },
@@ -90,6 +91,7 @@ test('customer dispatch copies the sending AD and directs reply drafts to the sa
   await deliverOffer({ submitMail: async request => { submitted = request; return { id: 'm', status: 'Pending' }; } }, draft);
   assert.deepEqual(submitted.to, [{ address: offer.recipientEmail }]);
   assert.deepEqual(submitted.cc, [{ address: offer.senderEmail }]);
+  assert.match(submitted.attachments[1].content.toString(), /<cbc:EndDate>2027-01-31<\/cbc:EndDate>/);
   assert.equal(submitted.clientMessageId, 'bms-app:customer-offer:42-key');
   const drafts = [...submitted.body.matchAll(/href="(mailto:[^"]+)"/g)].map(m => new URL(m[1].replaceAll('&amp;', '&')));
   assert.equal(drafts.length, 2);
