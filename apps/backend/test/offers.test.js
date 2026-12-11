@@ -25,7 +25,7 @@ function enableFruOfferApi(t) {
   t.after(() => { config.offerApi = original; });
 }
 
-test('duration defaults follow the selling company and only MAJA mandants accept selections', t => {
+test('duration defaults follow the selling company and TES accepts selections independently of MAJA', t => {
   enableFruOfferApi(t);
   const issue = '2026-12-09';
   const requested = { durationWorkdays: 14, durationUntil: null };
@@ -37,6 +37,12 @@ test('duration defaults follow the selling company and only MAJA mandants accept
     assert.equal(offerDurationOptions(legacyMandant), null);
   }
   const fru = { firmaId: 3, shortName: 'FRU' };
+  const tes = { firmaId: 0, shortName: 'TES' };
+  const testOptions = offerDurationOptions(tes);
+  assert.deepEqual(testOptions.workdays, [1, 3, 5, 10, 14, 30]);
+  assert.deepEqual(resolveOfferDuration(tes, issue, requested), requested);
+  assert.deepEqual(resolveOfferDuration(tes, issue, { durationUntil: testOptions.max }),
+    { durationUntil: testOptions.max, durationWorkdays: null });
   assert.deepEqual(offerDurationOptions(fru).workdays, [1, 3, 5, 10, 14, 30]);
   assert.deepEqual(resolveOfferDuration(fru, issue, requested), requested);
   const plastics = { firmaId: 2, shortName: 'PLA' };

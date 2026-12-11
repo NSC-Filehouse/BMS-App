@@ -1,4 +1,5 @@
 const { FRUPACK_MANDANT_IDS } = require('../frupack-membership');
+const { isTestMandant } = require('../executive-access');
 const { createHttpError } = require('../utils');
 const { date, offerDate, offerExpiryRange, offerExpiryDate } = require('./values');
 const { canSubmitBmsOffer } = require('./bms-offer-api');
@@ -16,8 +17,12 @@ function defaultOfferDuration(companyId, issueDate) {
   return { durationWorkdays: days, durationUntil: null };
 }
 
+function canSelectOfferDuration(database) {
+  return isTestMandant(database) || canSubmitBmsOffer(database.shortName);
+}
+
 function offerDurationOptions(database) {
-  if (!canSubmitBmsOffer(database.shortName)) return null;
+  if (!canSelectOfferDuration(database)) return null;
   const today = offerDate();
   return { workdays, initial: defaultOfferDuration(database.firmaId, today), ...offerExpiryRange(today) };
 }
@@ -32,7 +37,7 @@ function normalizeOfferDuration(input, from) {
 }
 
 function selectedOfferDuration(database, input) {
-  if (canSubmitBmsOffer(database.shortName) && (input?.durationWorkdays != null || input?.durationUntil != null)) {
+  if (canSelectOfferDuration(database) && (input?.durationWorkdays != null || input?.durationUntil != null)) {
     return normalizeOfferDuration(input);
   }
   return null;
