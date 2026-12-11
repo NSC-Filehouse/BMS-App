@@ -9,7 +9,7 @@ import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { getMandant } from '../utils/mandant.js';
 import { navigateToReturn } from '../utils/navigation.js';
-import { CREATION_LABELS, CREATION_LISTS, CONTACT_FIELDS, createCustomerDraft, createCustomerOperationId, createEmptyAddress, createEmptyContact, buildCustomerCreationBody, validateCustomerDraft, getCreationFieldLimit, getCustomerSalutationEntries, getCustomerSalutationType, setCreationValue, getCreationValue } from '../utils/customerCreation.js';
+import { COMPANY_SALUTATION, CREATION_LABELS, CREATION_LISTS, CONTACT_FIELDS, createCustomerDraft, createCustomerOperationId, createEmptyAddress, createEmptyContact, buildCustomerCreationBody, validateCustomerDraft, getCreationFieldLimit, getCustomerSalutationEntries, getCustomerSalutationType, setCreationValue, getCreationValue } from '../utils/customerCreation.js';
 
 const TEXT = {
   de: {
@@ -173,11 +173,15 @@ export default function CustomerCreate() {
   const field = (path, options = {}) => {
     const key = path.split('.').at(-1);
     const listName = options.list || CREATION_LISTS[key];
+    const mainSalutation = path === 'stammdaten.anrede';
     let entries = context.lists[listName]?.eintraege || [];
-    if (path === 'stammdaten.anrede') entries = getCustomerSalutationEntries(entries);
+    let value = getCreationValue(draft, path) ?? (options.multiple ? [] : '');
+    if (mainSalutation) {
+      if (getCustomerSalutationType(value, entries) === 'company') value = COMPANY_SALUTATION;
+      entries = getCustomerSalutationEntries(entries, lang === 'en' ? 'Company' : 'Firma');
+    }
     if (listName === 'kategorien') entries = entries.filter((entry) => !entry.lieferant);
     const isSelect = Boolean(listName) || key === 'ranking';
-    const value = getCreationValue(draft, path) ?? (options.multiple ? [] : '');
     const label = options.label || CREATION_LABELS[key]?.[languageIndex] || key;
     const fieldError = errors[path];
     return <TextField key={path} id={fieldId(path)} name={path} label={label} value={value}
@@ -189,7 +193,7 @@ export default function CustomerCreate() {
       SelectProps={options.multiple ? { multiple: true } : undefined}
       error={Boolean(fieldError)} helperText={fieldError === 'required' ? w.required : fieldError || options.help}
       onChange={(event) => update(path, event.target.value)}>
-      {isSelect && !options.multiple && <MenuItem value="">{w.empty}</MenuItem>}
+      {isSelect && !options.multiple && !mainSalutation && <MenuItem value="">{w.empty}</MenuItem>}
       {key === 'ranking' ? [1, 2, 3].map((rank) => <MenuItem key={rank} value={rank}>{rank}</MenuItem>)
         : entries.map((entry) => <MenuItem key={entry.schluessel} value={entry.schluessel}>{entry.bezeichnung}{listName === 'mitarbeiter' ? ` (${entry.schluessel})` : ''}</MenuItem>)}
     </TextField>;
