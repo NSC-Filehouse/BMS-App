@@ -72,7 +72,7 @@ einzurichten; Produktionswerte werden nicht aus einer anderen Installation kopie
    sind bereits in diesem Installationsskript enthalten.
 
 Der [automatische Pull](AUTO-PULL.md) führt weder SQL noch npm-Installation oder
-Frontend-Build aus. Nodemon allein aktualisiert keinen produktiven Frontend-Build.
+Frontend-Build aus. Nach Änderungen müssen die betroffenen Prozesse neu gestartet werden.
 
 ## Installationsskript prüfen
 

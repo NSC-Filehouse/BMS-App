@@ -21,6 +21,7 @@ const availability = productAvailabilitySource('v');
 const text = (value) => String(value ?? '').trim();
 const run = (sql, params) => runSQLQuerySqlServer(config.sql.database, sql, params);
 let workerRunning = false;
+let workerSchemaReadyUntil = 0;
 
 async function procurementSchemaReady() {
   const [row] = await run(`
@@ -230,7 +231,10 @@ async function runLinkedProcurement(finalizePurchase) {
   if (workerRunning) return;
   workerRunning = true;
   try {
-    if (!await procurementSchemaReady()) return;
+    if (Date.now() >= workerSchemaReadyUntil) {
+      if (!await procurementSchemaReady()) return;
+      workerSchemaReadyUntil = Date.now() + 10 * 60_000;
+    }
     const pending = await run(`
       SELECT o.ta_id AS id,o.ta_company_id AS companyId,o.ta_CreatedBy AS owner,o.ta_Status AS orderStatus
       FROM ${orders} o
@@ -273,6 +277,7 @@ async function runLinkedProcurement(finalizePurchase) {
       }
     }
   } catch (error) {
+    workerSchemaReadyUntil = 0;
     logger.warn('Beschaffungsabgleich: ' + error.message);
   } finally {
     workerRunning = false;

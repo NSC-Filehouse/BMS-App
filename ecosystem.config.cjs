@@ -10,13 +10,9 @@ module.exports = {
     {
       name: "bms-backend",
       cwd: path.join(__dirname, "apps", "backend"),
-      script: require.resolve("nodemon/bin/nodemon.js"),
-      args: [
-        "--delay", "5000ms",
-        "--ext", "js,json,cjs,mjs",
-        "--exec", "node --openssl-legacy-provider",
-        "src/index.js"
-      ],
+      script: "./src/index.js",
+      node_args: "--openssl-legacy-provider",
+      watch: false,
       env: {
         NODE_ENV: "production"
       }

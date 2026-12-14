@@ -88,7 +88,7 @@ try {
             throw "PID $consoleId hat sich waehrend der Pruefung geaendert. Start abgebrochen."
         }
 
-        Write-Host "Beende bisherige BMS-Startkonsole PID $consoleId mit npm/nodemon und Kindprozessen..."
+        Write-Host "Beende bisherige BMS-Startkonsole PID $consoleId mit Kindprozessen..."
         & "$env:SystemRoot\System32\taskkill.exe" /PID $consoleId /T /F
         if ($LASTEXITCODE -ne 0) {
             throw "BMS-Startkonsole PID $consoleId konnte nicht beendet werden. Gegebenenfalls mit denselben Benutzerrechten starten."

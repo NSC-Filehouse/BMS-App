@@ -236,13 +236,13 @@ npm run dev
 
 Unter Windows startet `startapp.bat` Backend und Frontend in getrennten Fenstern
 mit den Titeln `BMS-App - Backend - Port 3091` und `BMS-App - Frontend - Port 3090`
-(Standardports). Die Titel bleiben auch nach npm-Start und nodemon-Neustarts
+(Standardports). Die Titel bleiben auch nach dem Start der Node-Prozesse
 erhalten. Die dafuer verwendete Hilfe in `scripts/start-app-console.bat` gilt nur
 fuer diese Fenster; `start-auto-pull.bat` behaelt den Titel `Auto-Pull - BMS-App`.
 
 Vor dem Start prueft `startapp.bat` die Standardports 3091 und 3090. Sind sie
 durch eine bisherige `startapp.bat`-Instanz dieses Projektordners belegt, beendet
-der Starter deren Konsolen mitsamt npm/nodemon und Kindprozessen und wartet auf
+der Starter deren Konsolen mitsamt Kindprozessen und wartet auf
 freie Ports. Fremde Prozesse und PM2-Instanzen werden nicht beendet; der Start
 bricht dann mit Port und PID ab. Auch bei alten Startern ohne
 `scripts/start-app-console.bat` muss die bisherige Instanz einmal manuell beendet
@@ -250,6 +250,23 @@ werden. Bei abweichend konfigurierten Ports gilt diese automatische Bereinigung
 nicht.
 
 ## Setup (Production / ohne PM2)
+
+Auf DB03 vor einem Update laufende Vorgänge abschließen lassen, Backend und Frontend
+beenden und im Projektverzeichnis `git pull --ff-only` ausführen. Bei geänderten
+Abhängigkeiten `npm.cmd ci --include=dev` im Projektverzeichnis ausführen.
+`startapp.bat` startet das Backend direkt mit Node und baut bei
+`NODE_ENV=production` das Frontend vor dem Start des Webservers.
+Dateiänderungen werden erst nach einem manuellen Neustart übernommen.
+Nur der explizite Backend-Entwicklungsstart mit `npm run dev` überwacht Änderungen.
+
+Bei `LOG_LEVEL=1` protokolliert das Backend HTTP-Fehler und erfolgreiche Anfragen
+ab zwei Sekunden. Für alle Anfragen ist `LOG_LEVEL=0` vorgesehen. Query-Parameter
+werden im Zugriffsprotokoll ausgelassen. Bei aktivem Logging hängen Tagesdateien
+`.JJJJ-MM-TT.log` an `LOG_FILE_PATH` an. Beim ersten Eintrag des Tages entfernt
+die App eigene ältere Tagesdateien gemäß `LOG_EXPIRATION_DAYS` (Standard sieben
+Kalendertage einschließlich heute). Die bisherige Sammeldatei bleibt erhalten.
+
+Manueller Start ohne BAT im Projektverzeichnis
 1. Frontend build:
    ```bash
    npm run build

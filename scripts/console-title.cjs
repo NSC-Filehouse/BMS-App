@@ -1,7 +1,7 @@
 'use strict';
 
 // Only the Windows batch launcher opts in. NODE_OPTIONS passes this preload to
-// npm, nodemon, Vite and their Node children, including restarted processes.
+// npm, Vite and the Node processes started by the BMS launchers.
 const title = process.env.BMS_CONSOLE_TITLE;
 
 if (process.platform === 'win32' && title) {
