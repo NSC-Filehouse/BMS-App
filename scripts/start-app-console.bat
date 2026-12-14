@@ -12,7 +12,8 @@ rem and preserve existing options, including when the project path contains spac
 set "BMS_TITLE_PRELOAD=%~dp0console-title.cjs"
 set "BMS_TITLE_PRELOAD=%BMS_TITLE_PRELOAD:\=/%"
 set "NODE_OPTIONS=%NODE_OPTIONS% --require="%BMS_TITLE_PRELOAD%""
-if /i not "%~2"=="frontend" goto dev
+if /i "%~2"=="backend" goto backend
+if /i not "%~2"=="frontend" exit /b 1
 rem Read the same NODE_ENV as the backend, without exporting its credentials.
 set "BMS_FRONTEND_MODE="
 for /f "delims=" %%M in ('node -e "require('dotenv').config({path:'../backend/.env'});console.log(process.env.NODE_ENV==='production'?'production':'development')"') do set "BMS_FRONTEND_MODE=%%M"
@@ -20,7 +21,11 @@ if not defined BMS_FRONTEND_MODE exit /b 1
 if /i not "%BMS_FRONTEND_MODE%"=="production" goto dev
 call npm run build
 if errorlevel 1 exit /b 1
-call npm start
+node.exe server/server.js
+goto finished
+
+:backend
+node.exe --openssl-legacy-provider src/index.js
 goto finished
 
 :dev

@@ -1,4 +1,5 @@
 const multer = require('multer');
+const { attachmentStorage } = require('../attachment-storage');
 const config = require('../config');
 const logger = require('../logger');
 const { createHttpError } = require('../utils');
@@ -16,7 +17,7 @@ const MAX_BATCH_SIZE = 100 * 1024 * 1024;
 const MIME_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'image/heic', 'image/heif']);
 const EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.heic', '.heif'];
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: attachmentStorage(MAX_BATCH_SIZE, 'Die Anhänge dürfen zusammen höchstens 100 MB groß sein.'),
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter(_req, file, callback) {
     const name = String(file.originalname || '').trim().toLowerCase();

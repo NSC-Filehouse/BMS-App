@@ -337,18 +337,23 @@ async function deliverOffer(client, row) {
 function startOptionOfferMailWorker() {
   if (!optionOfferMailEnabled()) return;
   const client = new MailServiceClient(config.mailService);
+  let schemaReadyUntil = 0;
   let busy = false;
   const process = async () => {
     if (busy) return;
     busy = true;
     try {
-      if (!await offerMailSchemaReady()) return;
+      if (Date.now() >= schemaReadyUntil) {
+        if (!await offerMailSchemaReady()) return;
+        schemaReadyUntil = Date.now() + 10 * 60_000;
+      }
       for (let count = 0; count < 10; count++) {
         const row = await claimOffer();
         if (!row) break;
         await deliverOffer(client, row);
       }
     } catch (error) {
+      schemaReadyUntil = 0;
       logger.error('Optionsangebotsversand konnte nicht verarbeitet werden.', error);
     } finally {
       busy = false;

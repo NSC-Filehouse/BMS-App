@@ -6,7 +6,12 @@ const logIsOn = process.env.LOGGING === 'true';
 const logToConsole = process.env.LOG_CONSOLE === 'true';
 const logLevel = parseInt(process.env.LOG_LEVEL, 10) || 0;
 const logFilePath = process.env.LOG_FILE_PATH && process.env.LOG_FILE_PATH !== '' ? process.env.LOG_FILE_PATH : path.join(__dirname, 'log.txt');
-const logExpirationDays = parseInt(process.env.LOG_EXPIRATION_DAYS, 10) || 7;
+const retention = Number(process.env.LOG_EXPIRATION_DAYS);
+const logExpirationDays = Number.isSafeInteger(retention) && retention > 0 ? retention : 7;
+
+function localDay(now) {
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+}
 
 // Log levels
 const logLevels = {
@@ -23,11 +28,8 @@ const currentLogLevel = logLevel;
 class Logger {
   constructor() {
     this.logIsOn = logIsOn;
-
-    // Ensure log file exists
-    if (!fs.existsSync(logFilePath)) {
-      fs.writeFileSync(logFilePath, '', 'utf8');
-    }
+    this.day = null;
+    this.lastWarning = 0;
   }
 
   formatMessage(level, ...messages) {
@@ -40,9 +42,13 @@ class Logger {
     if (!this.logIsOn || level < currentLogLevel) return;
     const logMessage = this.formatMessage(level, ...messages);
 
-    // Write to file
-    fs.appendFile(logFilePath, logMessage, (err) => {
-      if (err) throw err;
+    const today = localDay(new Date());
+    if (this.day !== today) {
+      this.day = today;
+      void this.cleanUpLogs();
+    }
+    fs.appendFile(logFilePath + '.' + today + '.log', logMessage, (err) => {
+      if (err) this.reportFailure(err);
     });
 
     // Write to console if logToConsole is true
@@ -53,6 +59,12 @@ class Logger {
         console.log(logMessage.trim());
       }
     }
+  }
+
+  request(method, url, status, ms) {
+    const level = status >= 500 ? 3 : status >= 400 ? 2 : ms >= 2000 ? 1 : 0;
+    if (!this.logIsOn || level < currentLogLevel) return;
+    this.log(level, `${method} ${url.split('?', 1)[0]} -> ${status} (${ms}ms)`);
   }
 
   debug(...messages) {
@@ -72,55 +84,44 @@ class Logger {
   }
 
   error(message, error) {
-    const errorMessage = error instanceof Error ? error.message : error;
-    this.log(3, `${message} - ${errorMessage}`);
+    this.log(3, error === undefined ? message : `${message} - ${error instanceof Error ? error.message : error}`);
   }
 
   critical(message, error) {
-    const errorMessage = error instanceof Error ? error.message : error;
-    this.log(4, `${message} - ${errorMessage}`);
+    this.log(4, error === undefined ? message : `${message} - ${error instanceof Error ? error.message : error}`);
   }
 
   setLogIsOn(value) {
     this.logIsOn = value;
   }
 
-  cleanUpLogs() {
-    const expirationDate = new Date();
-    expirationDate.setDate(expirationDate.getDate() - logExpirationDays);
-    const tempLogFilePath = logFilePath + '.tmp';
+  reportFailure(error) {
+    if (Date.now() - this.lastWarning < 60000) return;
+    this.lastWarning = Date.now();
+    console.warn('BMS-Protokoll konnte nicht geschrieben oder bereinigt werden.', error.message);
+  }
 
-    fs.readFile(logFilePath, 'utf8', (err, data) => {
-      if (err) throw err;
-
-      const lines = data.split('\n');
-      let keepEntry = false;
-      const filteredLines = [];
-
-      lines.forEach(line => {
-        const dateMatch = line.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4}), (\d{2}):(\d{2}):(\d{2})/);
-
-        if (dateMatch) {
-          const [day, month, year] = dateMatch.slice(1, 4).map(Number);
-          const logDate = new Date(year, month - 1, day);
-          if (logDate >= expirationDate) {
-            keepEntry = true;
-          }
+  async cleanUpLogs() {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - logExpirationDays + 1);
+    if (!Number.isFinite(cutoff.getTime())) return;
+    const directory = path.dirname(logFilePath);
+    const prefix = path.basename(logFilePath) + '.';
+    try {
+      const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.startsWith(prefix)) continue;
+        const match = /^(\d{4}-\d{2}-\d{2})\.log$/.exec(entry.name.slice(prefix.length));
+        if (!match || match[1] >= localDay(cutoff)) continue;
+        try {
+          await fs.promises.unlink(path.join(directory, entry.name));
+        } catch (error) {
+          if (error.code !== 'ENOENT') this.reportFailure(error);
         }
-
-        if (keepEntry) {
-          filteredLines.push(line);
-        }
-      });
-
-      fs.writeFile(tempLogFilePath, filteredLines.join('\n'), (err) => {
-        if (err) throw err;
-
-        fs.rename(tempLogFilePath, logFilePath, (err) => {
-          if (err) throw err;
-        });
-      });
-    });
+      }
+    } catch (error) {
+      this.reportFailure(error);
+    }
   }
 }
 

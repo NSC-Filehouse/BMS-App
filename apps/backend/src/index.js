@@ -63,12 +63,11 @@ if (config.cors.enabled) {
   logger.info('CORS enabled for origin:', config.cors.origin);
 }
 
-// Request logging (minimal)
+// Keep query strings (including search terms and tokens) out of the log.
 app.use((req, res, next) => {
   const start = Date.now();
-  res.on('finish', () => {
-    const ms = Date.now() - start;
-    logger.info(`${req.method} ${req.originalUrl} -> ${res.statusCode} (${ms}ms)`);
+  res.once('finish', () => {
+    logger.request(req.method, req.originalUrl, res.statusCode, Date.now() - start);
   });
   next();
 });

@@ -8,10 +8,9 @@ es mit Exitcode `1` ab. Es verwendet `pull --ff-only --no-rebase --no-autostash`
 Es gibt kein automatisches Stash, Reset oder Verwerfen von Dateien.
 
 Das Skript aktualisiert nur die Quelldateien. Es installiert keine npm-Pakete,
-baut kein Frontend und fuehrt keine SQL-Migration aus. Das Backend wird nach der
-einmaligen Einrichtung unten ueber Nodemon nach Aenderungen an JavaScript- und
-JSON-Dateien automatisch neu gestartet. Das Frontend braucht weiterhin einen
-Build; SQL-Migrationen bleiben separat.
+baut kein Frontend und fuehrt keine SQL-Migration aus. Aenderungen am
+Backend werden erst beim manuellen Neustart uebernommen. Auf DB03 bleiben
+die automatischen Pulls abgeschaltet.
 
 ## Einmaliger Test auf dem Server
 
@@ -136,26 +135,20 @@ Zum Anhalten die Aufgabe in der Aufgabenplanung **Deaktivieren**.
 
 ## Backend nach einem Pull neu starten
 
-PM2 startet Nodemon direkt mit einer Wartezeit von fuenf Sekunden. Die Wartezeit
-buendelt die Datei-Aenderungen eines Pulls. Nodemon startet bei JavaScript-,
-JSON-, CommonJS- und MJS-Dateien neu. Auch `npm start` verwendet Nodemon.
-
-Nach dem ersten Pull auf dem Server den Auto-Pull-Loop mit **Strg+C** anhalten,
-den Backend-Prozess kurz stoppen, die neue Laufzeitabhaengigkeit installieren
-und den Backend-Prozess mit der aktualisierten PM2-Konfiguration neu starten:
+Nach Abschluss laufender Vorgaenge Backend und Frontend beenden. Im
+Projektverzeichnis die Aenderungen manuell einspielen. Bei geaenderten
+Abhaengigkeiten vor dem Start die Pakete neu installieren.
 
 ```powershell
 Set-Location 'C:\_Services\BMS-App'
-pm2 stop bms-backend
-npm install
-pm2 restart ecosystem.config.cjs --only bms-backend --update-env
+git pull --ff-only
+npm.cmd ci --include=dev
+.\startapp.bat
 ```
 
-Danach reicht der laufende Auto-Pull fuer Backend-Codeaenderungen. Fuer geaenderte
-Frontend-Dateien weiterhin `npm run build` im Hauptverzeichnis ausfuehren.
-Spaetere Pulls, die weitere npm-Abhaengigkeiten hinzufuegen, brauchen ebenfalls
-ein manuelles `npm install`. Anschliessend den Loop wieder mit
-`start-auto-pull.bat` starten.
+Der produktive Frontend-Start baut das Frontend neu. Bei einem Fehler
+im Pull oder in der Installation zuerst die Ursache beheben.
+
 
 Quellen: [Git pull](https://git-scm.com/docs/git-pull),
 [Windows-Aufgabenplanung](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/schtasks).

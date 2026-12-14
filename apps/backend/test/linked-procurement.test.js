@@ -38,6 +38,7 @@ test('the background check binds the exact USD lot and EUR cost and sends a sing
   };
   let stockKg = 8000;
   let notified = false;
+  let schemaChecks = 0;
   let pushes = 0;
   let orderStatus = 0;
   let euroCost;
@@ -56,7 +57,10 @@ test('the background check binds the exact USD lot and EUR cost and sends a sing
         return [{ beNumber: 'BE-2', warehouseId: 'L1', packaging: 'Sackware' }];
       },
       async runSQLQuerySqlServer(_database, sql) {
-        if (sql.includes('COL_LENGTH')) return [{ ready: 1 }];
+        if (sql.includes('COL_LENGTH')) {
+          schemaChecks++;
+          return [{ ready: 1 }];
+        }
         if (sql.includes('SELECT o.ta_id AS id')) {
           assert.match(sql, /o.ta_Status=1 AND b.tb_status=2/);
           return purchase.purchaseStatus === 2 && !notified ? [{ id: 10, companyId: 3, owner: 'NSC', orderStatus }] : [];
@@ -128,6 +132,7 @@ test('the background check binds the exact USD lot and EUR cost and sends a sing
   purchase.beNumber = '';
   purchase.warehouseId = '';
   await fixture.exports.runLinkedProcurement(async () => assert.fail('Do not send a purchase for an already submitted order'));
+  assert.equal(schemaChecks, 1, 'successful schema checks are reused while pending jobs are still polled');
   assert.equal(purchase.beNumber, 'BE-2');
   assert.equal(purchase.warehouseId, 'L1');
   assert.equal(pushes, 1);

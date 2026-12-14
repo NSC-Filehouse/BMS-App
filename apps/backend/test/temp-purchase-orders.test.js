@@ -223,6 +223,7 @@ function fixture(options = {}) {
   const attachmentModule = { exports: {} };
   const optionPdf = require('../src/options/purchase-order-pdf');
   const attachmentDependencies = {
+    '../attachment-storage': require('../src/attachment-storage'),
     multer: require('multer'), '../config': dependencies['../config'], '../utils': dependencies['../utils'],
     './app-tables': dependencies['../db/app-tables'], './access': dependencies['../db/access'],
     '../logger': { error() {} },

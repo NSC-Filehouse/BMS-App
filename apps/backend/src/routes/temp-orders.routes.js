@@ -1,5 +1,6 @@
 const express = require('express');
 const multer = require('multer');
+const { attachmentStorage } = require('../attachment-storage');
 const { createHash } = require('node:crypto');
 const config = require('../config');
 const { loadPackagingTypes } = require('../db/packaging-types');
@@ -79,7 +80,7 @@ const ALLOWED_ATTACHMENT_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.webp',
 const MULTIPART_MOJIBAKE_PATTERN = /(?:Ã.|Â.|â.|ð|Ð|Ñ)/;
 
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: attachmentStorage(MAX_ATTACHMENT_BATCH_SIZE_BYTES, 'Combined attachment upload is too large.'),
   limits: {
     fileSize: MAX_ATTACHMENT_SIZE_BYTES,
   },

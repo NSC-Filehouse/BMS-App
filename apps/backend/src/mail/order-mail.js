@@ -382,7 +382,7 @@ async function sendOrderMailViaEws({
   for (const attachmentItem of normalizeMailAttachments(attachments, attachment)) {
     const fileAttachment = message.Attachments.AddFileAttachment(
       cleanEwsText(attachmentItem.fileName),
-      Buffer.from(attachmentItem.buffer).toString('base64'),
+      (Buffer.isBuffer(attachmentItem.buffer) ? attachmentItem.buffer : Buffer.from(attachmentItem.buffer)).toString('base64'),
     );
     if (attachmentItem.mimeType) fileAttachment.ContentType = cleanEwsText(attachmentItem.mimeType);
     fileAttachment.IsInline = false;

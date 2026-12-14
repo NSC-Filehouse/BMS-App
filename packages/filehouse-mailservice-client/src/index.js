@@ -38,12 +38,13 @@ function toIsoString(value, fieldName) {
   return date.toISOString();
 }
 
-function toBase64(value, fieldName) {
+function attachmentContent(value, fieldName, deferEncoding) {
   if (typeof value === 'string') return value;
-  if (Buffer.isBuffer(value)) return value.toString('base64');
-  if (value instanceof Uint8Array) return Buffer.from(value).toString('base64');
-  if (value instanceof ArrayBuffer) return Buffer.from(new Uint8Array(value)).toString('base64');
-  throw new TypeError(`${fieldName} must be a Buffer, Uint8Array, ArrayBuffer, or Base64 string.`);
+  let bytes;
+  if (value instanceof Uint8Array) bytes = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  else if (value instanceof ArrayBuffer) bytes = Buffer.from(value);
+  else throw new TypeError(`${fieldName} must be a Buffer, Uint8Array, ArrayBuffer, or Base64 string.`);
+  return deferEncoding ? bytes : bytes.toString('base64');
 }
 
 function mapRecipient(recipient, fieldName) {
@@ -62,16 +63,16 @@ function mapRecipients(value, fieldName) {
   return value.map((recipient, index) => mapRecipient(recipient, `${fieldName}[${index}]`));
 }
 
-function mapAttachment(attachment, index) {
+function mapAttachment(attachment, index, deferEncoding) {
   const source = attachment || {};
   const fileName = asText(firstDefined(source, 'fileName', 'FileName'));
   if (!fileName) throw new TypeError(`attachments[${index}].fileName is required.`);
 
   const contentBase64 = firstDefined(source, 'contentBase64', 'ContentBase64');
   const content = contentBase64 !== undefined
-    ? toBase64(contentBase64, `attachments[${index}].contentBase64`)
-    : toBase64(firstDefined(source, 'content', 'Content'), `attachments[${index}].content`);
-  if (!content) throw new TypeError(`attachments[${index}].content must not be empty.`);
+    ? attachmentContent(contentBase64, `attachments[${index}].contentBase64`, deferEncoding)
+    : attachmentContent(firstDefined(source, 'content', 'Content'), `attachments[${index}].content`, deferEncoding);
+  if (!content.length) throw new TypeError(`attachments[${index}].content must not be empty.`);
 
   const result = { FileName: fileName, Content: content };
   setIfDefined(result, 'ContentType', firstDefined(source, 'contentType', 'ContentType'));
@@ -113,6 +114,10 @@ function mapCalendar(calendar) {
 }
 
 function toMailSubmissionRequest(request = {}) {
+  return mapSubmission(request, false);
+}
+
+function mapSubmission(request, deferEncoding) {
   const source = request || {};
   const body = firstDefined(source, 'body', 'Body');
   if (body === undefined || body === null) throw new TypeError('body is required.');
@@ -147,10 +152,43 @@ function toMailSubmissionRequest(request = {}) {
   const attachments = firstDefined(source, 'attachments', 'Attachments');
   if (attachments !== undefined && attachments !== null) {
     if (!Array.isArray(attachments)) throw new TypeError('attachments must be an array.');
-    result.Attachments = attachments.map(mapAttachment);
+    result.Attachments = attachments.map((file, index) => mapAttachment(file, index, deferEncoding));
   }
   setIfDefined(result, 'Calendar', mapCalendar(firstDefined(source, 'calendar', 'Calendar')));
   return result;
+}
+
+// Serialize metadata once and keep views of the original binary attachments.
+// Every non-final chunk is a multiple of three bytes, so only the end has padding.
+function streamSubmission(body) {
+  const { Attachments, Calendar, ...metadata } = body;
+  const parts = [JSON.stringify(metadata).slice(0, -1) + ',"Attachments":['];
+  Attachments.forEach(({ FileName, Content, ContentType }, index) => {
+    if (index) parts.push(',');
+    parts.push('{"FileName":' + JSON.stringify(FileName) + ',"Content":');
+    if (Buffer.isBuffer(Content)) parts.push('"', Content, '"');
+    else parts.push(JSON.stringify(Content));
+    if (ContentType !== undefined) parts.push(',"ContentType":' + JSON.stringify(ContentType));
+    parts.push('}');
+  });
+  parts.push(']');
+  if (Calendar !== undefined) parts.push(',"Calendar":' + JSON.stringify(Calendar));
+  parts.push('}');
+  const length = parts.reduce((total, part) => total + (Buffer.isBuffer(part)
+    ? 4 * Math.ceil(part.length / 3) : Buffer.byteLength(part)), 0);
+  async function* chunks() {
+    const step = 48 * 1024;
+    for (const part of parts) {
+      if (typeof part === 'string') {
+        yield Buffer.from(part);
+      } else {
+        for (let offset = 0; offset < part.length; offset += step) {
+          yield Buffer.from(part.toString('base64', offset, offset + step), 'ascii');
+        }
+      }
+    }
+  }
+  return { length, chunks: chunks() };
 }
 
 function mapSubmissionResponse(body) {
@@ -224,7 +262,7 @@ class MailServiceClient {
     return new URL(path, this.baseAddress).toString();
   }
 
-  async request(method, path, { body, signal } = {}) {
+  async request(method, path, { body, signal, stream = false } = {}) {
     const abort = combineAbortSignals(signal, this.timeoutMs);
     try {
       const headers = {
@@ -234,7 +272,14 @@ class MailServiceClient {
       const options = { method, headers, signal: abort.signal };
       if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
-        options.body = JSON.stringify(body);
+        if (stream) {
+          const submission = streamSubmission(body);
+          headers['Content-Length'] = String(submission.length);
+          options.duplex = 'half';
+          options.body = submission.chunks;
+        } else {
+          options.body = JSON.stringify(body);
+        }
       }
       let response;
       try {
@@ -269,8 +314,12 @@ class MailServiceClient {
   }
 
   async submitMail(request, { signal } = {}) {
+    const files = firstDefined(request, 'attachments', 'Attachments');
+    const stream = this.fetchImpl === globalThis.fetch && Array.isArray(files)
+      && files.reduce((total, file) => total + (firstDefined(file, 'contentBase64', 'ContentBase64', 'content', 'Content')?.byteLength || 0), 0) >= 1024 * 1024;
     const response = await this.request('POST', 'api/mails', {
-      body: toMailSubmissionRequest(request),
+      body: mapSubmission(request, stream),
+      stream,
       signal,
     });
     return mapSubmissionResponse(response);
