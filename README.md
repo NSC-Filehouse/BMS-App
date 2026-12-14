@@ -52,9 +52,9 @@ Sie speichern Vorgang, Benutzer, Mandantenergebnisse und vollständige
 JSON-Snapshots einschließlich Ansprechpartnern und Anschriften. Einrichtung
 und Rechte sind in [INSTALLATION.md](docs/INSTALLATION.md) beschrieben.
 
-Der kommentierte Konfigurationsblock steht in den lokal ignorierten Dateien
-`apps/backend/.env` und `apps/backend/.env.prod`. `.env.prod` ist die gepflegte
-Serverkonfiguration und wird auf dem Server als `.env` übernommen:
+Das Backend lädt `apps/backend/.env`. Die lokale `apps/backend/.env.prod` dient
+nur zum Abgleich mit der Serverkonfiguration. Das Frontend verwendet die
+eigene `apps/frontend/.env`. Die folgenden Werte gehören zur Backend-Konfiguration.
 
 ```dotenv
 BMS_CUSTOMER_API_ENABLED=true
@@ -89,8 +89,8 @@ Browser-Sitzung zuerst die Anlagehistorie bzw. den ERP-Vorgang prüfen. Dublette
 und Warnungen werden vor der Anlage angezeigt; übersteuerbare Dubletten
 benötigen eine einzelne Bestätigung mit Begründung.
 
-Für die Auslieferung Frontend bauen, Code und `.env.prod` auf DB03 übernehmen
-und die App-Dienste neu starten. Diese Bereitstellung und der abgestimmte echte
+Für die Auslieferung das Frontend bauen, den Code auf DB03 übernehmen,
+`apps/backend/.env` prüfen und die App-Dienste neu starten. Diese Bereitstellung und der abgestimmte echte
 Anlagetest sind noch offen.
 
 ## Ansprechpartner beim bestehenden Kunden über die ERP-API
