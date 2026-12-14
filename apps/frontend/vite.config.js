@@ -6,7 +6,10 @@ function ensureNoTrailingSlash(p) {
   return p.endsWith('/') ? p.slice(0, -1) : p;
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  if (command === 'serve' && process.platform === 'win32' && !process.env.BMS_CONSOLE_TITLE) {
+    process.title = 'BMS-App';
+  }
   const env = loadEnv(mode, process.cwd(), '');
 
   const basePath = ensureNoTrailingSlash(env.VITE_APP_BASE_PATH || '/bms-app');

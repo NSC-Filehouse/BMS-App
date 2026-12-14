@@ -5,6 +5,10 @@ import { fileURLToPath } from 'url';
 import { mountApiProxy } from './apiProxy.js';
 import fs from 'fs';
 
+if (process.platform === 'win32' && !process.env.BMS_CONSOLE_TITLE) {
+  process.title = 'BMS-App';
+}
+
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 const __filename = fileURLToPath(import.meta.url);

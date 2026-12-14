@@ -1,3 +1,7 @@
+if (process.platform === 'win32' && !process.env.BMS_CONSOLE_TITLE) {
+  process.title = 'BMS-App';
+}
+
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
