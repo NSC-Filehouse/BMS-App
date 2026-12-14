@@ -3,11 +3,13 @@
  * Start:
  *   pm2 start ecosystem.config.cjs
  */
+const path = require("node:path");
+
 module.exports = {
   apps: [
     {
       name: "bms-backend",
-      cwd: "./apps/backend",
+      cwd: path.join(__dirname, "apps", "backend"),
       script: require.resolve("nodemon/bin/nodemon.js"),
       args: [
         "--delay", "5000ms",
@@ -21,7 +23,7 @@ module.exports = {
     },
     {
       name: "bms-frontend",
-      cwd: "./apps/frontend",
+      cwd: path.join(__dirname, "apps", "frontend"),
       script: "./server/server.js",
       env: {
         NODE_ENV: "production"

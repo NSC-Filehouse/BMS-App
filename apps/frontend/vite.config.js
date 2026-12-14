@@ -1,5 +1,8 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+
+const frontendDir = fileURLToPath(new URL('.', import.meta.url));
 
 function ensureNoTrailingSlash(p) {
   if (!p) return '';
@@ -10,7 +13,11 @@ export default defineConfig(({ mode, command }) => {
   if (command === 'serve' && process.platform === 'win32' && !process.env.BMS_CONSOLE_TITLE) {
     process.title = 'BMS-App';
   }
-  const env = loadEnv(mode, process.cwd(), '');
+  // Vite würde bei --mode prod die lokale Serverkopie .env.prod einlesen.
+  if (mode.toLowerCase() === 'prod') {
+    throw new Error('Für den Produktionsbuild bitte npm run build ohne --mode prod verwenden.');
+  }
+  const env = loadEnv(mode, frontendDir, '');
 
   const basePath = ensureNoTrailingSlash(env.VITE_APP_BASE_PATH || '/bms-app');
   const apiBase = env.VITE_API_BASE_URL || `${basePath}/api`;
@@ -21,6 +28,8 @@ export default defineConfig(({ mode, command }) => {
   const port = parseInt(env.FRONTEND_PORT || '3090', 10);
 
   return {
+    root: frontendDir,
+    envDir: frontendDir,
     base: viteBase,
     plugins: [react()],
     server: {
