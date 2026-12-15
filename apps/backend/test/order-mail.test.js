@@ -298,6 +298,20 @@ test('VL completion mail uses the compact sale layout without margin', async () 
   assert.ok(body.indexOf('VL 2') < body.indexOf('VL 10'));
 });
 
+test('VL completion mail shows the escaped SO once next to the customer, only if available', () => {
+  const mail = {
+    order: { clientName: 'Kunde A', orderIndex: ' 10-03-26-12345 ' },
+    positions: [{ article: 'Artikel A' }, { article: 'Artikel B' }],
+  };
+  const body = formatVlCompletionMailBody(mail);
+  assert.match(body, /Kunde A<\/span> · <strong>SO 10-03-26-12345<\/strong>/);
+  assert.equal(body.split('10-03-26-12345').length, 2);
+  mail.order.orderIndex = '<SO&1>';
+  assert.match(formatVlCompletionMailBody(mail), /SO &lt;SO&amp;1&gt;/);
+  mail.order.orderIndex = ' ';
+  assert.match(formatVlCompletionMailBody(mail), /Kunde A<\/span><\/div>/);
+});
+
 test('VL completion mail renders VK, incoterm and EP per position', () => {
   const body = formatVlCompletionMailBody({
     order: {
@@ -388,6 +402,7 @@ test('status-2 sales can notify the ERP sales representative through the mandant
   const salesEmail = 'sales@example.test';
   const otherEmail = 'colleague@example.test';
   const sent = [];
+  const payloads = [];
   const mocks = {
     '../config': {
       ...config,
@@ -400,21 +415,27 @@ test('status-2 sales can notify the ERP sales representative through the mandant
         assert.match(sql, /pms_Enabled\] = 1/);
         assert.deepEqual(params, [companyId]);
         return [
-          { endpoint: 'sales-device', userEmail: salesEmail },
-          { endpoint: 'colleague-device', userEmail: otherEmail },
+          { endpoint: 'sales-device', userEmail: salesEmail, language: 'en' },
+          { endpoint: 'colleague-device', userEmail: otherEmail, language: 'de' },
         ];
       },
     },
     './databases': { async getMandantsForUser() { return [{ firmaId: companyId }]; } },
     './users': { async getUserIdentityByEmail(email) { return { email, mainCompanyId: companyId }; } },
-    'web-push': { setVapidDetails() {}, async sendNotification(device) { sent.push(device.endpoint); } },
+    'web-push': {
+      setVapidDetails() {},
+      async sendNotification(device, payload) {
+        sent.push(device.endpoint);
+        payloads.push(JSON.parse(payload));
+      },
+    },
   };
   const mod = { exports: {} };
   new Function('module', 'require', readFileSync(filename, 'utf8'))(mod,
     name => mocks[name] || realRequire(name));
 
   const entries = buildSaleTimelineEntries({
-    order: { id: 151, companyId },
+    order: { id: 151, companyId, closingDate: '2026-07-14T06:09:00Z' },
     positions: [{ article: 'Artikel A', amountInKg: 1000 }],
     salesRepresentative: 'ETO',
     userEmail: salesEmail,
@@ -422,10 +443,29 @@ test('status-2 sales can notify the ERP sales representative through the mandant
   const normalPush = await mod.exports.sendPushNotificationsForTimelineEntries(entries);
   assert.equal(normalPush.delivered, 1);
   assert.deepEqual(sent.splice(0), ['colleague-device']);
+  assert.equal(payloads.pop().body, 'ETO · 14.07.2026 08:09\n1.000 KG · Artikel A · VK -\nBE -');
 
-  const salePush = await mod.exports.sendPushNotificationsForTimelineEntries(entries, { includeSender: true });
-  assert.equal(salePush.delivered, 2);
-  assert.deepEqual(sent, ['sales-device', 'colleague-device']);
+  const sales = buildSaleTimelineEntries({
+    order: { id: 152, companyId, clientName: 'Kunde A', orderIndex: '10-03-26-12345', closingDate: '2026-12-15T10:21:00Z' },
+    timelineCreatedAt: new Date('2026-12-15T09:29:05Z'),
+    positions: [
+      { article: 'Artikel A', amountInKg: 24750, price: 2150, beNumber: '10-02-26-12345-01' },
+      { article: 'Artikel B', amountInKg: 1250.125, price: 1190.5, beNumber: '10-02-26-12345-02' },
+    ],
+    salesRepresentative: 'ETO',
+    userEmail: salesEmail,
+  });
+  const salePush = await mod.exports.sendPushNotificationsForTimelineEntries(sales, { includeSender: true });
+  assert.equal(salePush.delivered, 4);
+  assert.deepEqual(sent, ['sales-device', 'colleague-device', 'sales-device', 'colleague-device']);
+  const header = 'ETO · 10-03-26-12345 · 15.12.2026 10:29\n';
+  assert.deepEqual(payloads.map(p => p.body), [
+    header + '24,750 KG · Artikel A · VK 2,150.00 EUR\nBE 10-02-26-12345-01',
+    header + '24.750 KG · Artikel A · VK 2.150,00 EUR\nBE 10-02-26-12345-01',
+    header + '1,250.125 KG · Artikel B · VK 1,190.50 EUR\nBE 10-02-26-12345-02',
+    header + '1.250,125 KG · Artikel B · VK 1.190,50 EUR\nBE 10-02-26-12345-02',
+  ]);
+  assert.doesNotMatch(JSON.stringify(payloads), /Kunde A/);
 });
 
 test('BMS can send an HTML VL completion body through MailService', async () => {

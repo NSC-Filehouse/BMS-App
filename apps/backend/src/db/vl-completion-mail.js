@@ -239,13 +239,16 @@ async function updateOrderTimelineSalesRepresentative(order, salesRepresentative
   if (!shortCode) return;
 
   try {
-    await runSQLQuerySqlServer(config.sql.database, `
+    const rows = await runSQLQuerySqlServer(config.sql.database, `
       UPDATE ${appTableSql('timeline')}
       SET [tl_UserShortCode] = ?
+      OUTPUT INSERTED.[tl_CreatedAt] AS createdAt
       WHERE [tl_Type] = N'order'
         AND [tl_CompanyId] = ?
         AND [tl_ReferenceId] = ?
     `, [shortCode, Number(order.companyId), String(order.id)]);
+    // All positions share the timestamp of the original app finalization.
+    return rows[0]?.createdAt;
   } catch (error) {
     logger.warn(`Timeline-Verkaeufer fuer Temp-Auftrag ${order.id} konnte nicht aktualisiert werden: ${error?.message || error}`);
   }
@@ -262,7 +265,7 @@ async function resolveSalesRepresentativeEmail(shortCode, companyId) {
 }
 
 async function processVlSalePush({ order, positions, database, salesRepresentative }) {
-  await updateOrderTimelineSalesRepresentative(order, salesRepresentative);
+  const timelineCreatedAt = await updateOrderTimelineSalesRepresentative(order, salesRepresentative);
 
   let claim;
   try {
@@ -284,6 +287,7 @@ async function processVlSalePush({ order, positions, database, salesRepresentati
       database,
       salesRepresentative,
       userEmail,
+      timelineCreatedAt,
     });
     const pushResult = await sendPushNotificationsForTimelineEntries(entries, { includeSender: true });
     await completeVlSalePush(claim.stateId, claim.attemptCount, pushResult);

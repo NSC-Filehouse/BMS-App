@@ -112,13 +112,20 @@ function isMissingPushTableError(error) {
   );
 }
 
+const timelineDateTime = new Intl.DateTimeFormat('de-DE', {
+  timeZone: 'Europe/Berlin',
+  day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit',
+});
+
 function buildPushBody(entry, lang) {
   const safeLang = String(lang || 'de').toLowerCase() === 'en' ? 'en' : 'de';
+  const locale = safeLang === 'en' ? 'en-GB' : 'de-DE';
   const user = asText(entry.userShortCode) || '-';
   const product = asText(entry.product) || asText(entry.beNumber) || '-';
   const amount = Number(entry.amountKg);
   const amountText = Number.isFinite(amount)
-    ? amount.toLocaleString(safeLang === 'en' ? 'en-GB' : 'de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
+    ? amount.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 3 })
     : '-';
 
   if (asText(entry.type) === 'reservation') {
@@ -132,6 +139,22 @@ function buildPushBody(entry, lang) {
     return safeLang === 'en'
       ? `${user} ordered ${amountText} ${asText(entry.unit) || 'KG'} from supplier ${supplier}.`
       : `${user} hat ${amountText} ${asText(entry.unit) || 'KG'} bei Lieferant ${supplier} bestellt.`;
+  }
+
+  if (asText(entry.type) === 'order') {
+    const orderIndex = asText(entry.payloadJson?.erpOrderIndex);
+    const date = new Date(entry.createdAt);
+    const dateTime = Number.isFinite(date.getTime()) ? timelineDateTime.format(date).replace(',', '') : '-';
+    const price = Number(entry.salePrice);
+    const priceText = asText(entry.salePrice) && Number.isFinite(price)
+      ? `${price.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR`
+      : '-';
+    const unit = (asText(entry.unit) || 'kg').toUpperCase();
+    return [
+      [user, orderIndex, dateTime].filter(Boolean).join(' · '),
+      `${amountText} ${unit} · ${product} · VK ${priceText}`,
+      `BE ${asText(entry.beNumber) || '-'}`,
+    ].join('\n');
   }
 
   return safeLang === 'en'
