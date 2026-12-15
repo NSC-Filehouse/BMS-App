@@ -41,8 +41,8 @@ function nextRetryDate(attemptCount) {
   return new Date(Date.now() + minutes * 60 * 1000).toISOString();
 }
 
-function buildSaleTimelineEntries({ order, positions, database, salesRepresentative, userEmail, nowIso }) {
-  const timestamp = nowIso || new Date().toISOString();
+function buildSaleTimelineEntries({ order, positions, database, salesRepresentative, userEmail, timelineCreatedAt }) {
+  const timestamp = timelineCreatedAt || order?.closingDate || order?.createdAt;
   const shortCode = asText(salesRepresentative);
   return (Array.isArray(positions) ? positions : []).map((position) => ({
     createdAt: timestamp,
@@ -55,6 +55,7 @@ function buildSaleTimelineEntries({ order, positions, database, salesRepresentat
     product: asText(position?.article) || asText(position?.beNumber),
     productId: asText(position?.article) || asText(position?.beNumber),
     beNumber: asText(position?.beNumber),
+    salePrice: position?.price ?? null,
     amountKg: asNumber(position?.amountInKg),
     unit: asText(position?.unit) || 'kg',
     referenceId: String(order?.id),
