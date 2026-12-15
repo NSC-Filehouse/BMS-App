@@ -12,6 +12,8 @@ before(async () => {
     root: fileURLToPath(new URL('..', import.meta.url)),
     configFile: false,
     server: { middlewareMode: true },
+    // Let Vite resolve React Router 7's named ESM re-exports for this server-side render.
+    resolve: { alias: { 'react-router-dom': fileURLToPath(import.meta.resolve('react-router-dom')) } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   ({ default: CustomerInvoiceDocuments } = await server.ssrLoadModule('/src/components/CustomerInvoiceDocuments.jsx'));

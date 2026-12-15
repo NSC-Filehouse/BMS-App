@@ -173,6 +173,13 @@ enthält alle Options-/Bestelltabellen und Verknüpfungen. Einrichtung und isoli
 Neuaufbau-Test stehen in [INSTALLATION.md](INSTALLATION.md). Alte Einmalmigrationen
 und Fristkorrekturen gehören nicht zur Neuinstallation.
 
+Für den separaten SQL-Test wird der Microsoft ODBC Driver 18 für SQL Server
+benötigt. Auf dem Testrechner das Node-Modul im Skriptordner installieren.
+
+```powershell
+npm.cmd install --prefix apps/backend/scripts --no-save --package-lock=false odbc@2.4.9
+```
+
 `node apps/backend/scripts/smoke-option-purchases.js` prüft mit integrierter
 Windows-Anmeldung die echten Sperren in zwei konkurrierenden Verbindungen,
 mandantenübergreifende Mengen, Eigenänderungen und Übermengen. Alle Testzeilen

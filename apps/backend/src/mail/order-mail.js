@@ -1,7 +1,7 @@
 const config = require('../config');
 const { mailForTransport, nsc } = require('../local-test-policy');
 const EWS = require('ews-javascript-api');
-const EWSAuth = require('ews-javascript-api-auth');
+const { XhrApi } = require('@ewsjs/xhr');
 const {
   MailServiceClient,
   MailServiceClientError,
@@ -335,7 +335,7 @@ async function sendOrderMailViaEws({
   }
 
   EWS.EwsLogging.DebugLogEnabled = false;
-  EWS.ConfigurationApi.ConfigureXHR(new EWSAuth.ntlmAuthXhrApi(
+  EWS.ConfigurationApi.ConfigureXHR(new XhrApi({ proxy: false, timeout: 100000 }).useNtlmAuthentication(
     orderMailConfig.ews.username,
     orderMailConfig.ews.password,
   ));
