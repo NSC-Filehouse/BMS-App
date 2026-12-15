@@ -5,6 +5,7 @@ process.env.BMS_DAILY_VL_MAIL_FROM_ADDRESS = ' Verfuegbarkeitsliste@MLHolding.or
 process.env.BMS_DAILY_VL_MAIL_FROM_DISPLAY_NAME = ' Verf\uFFFDgbarkeitsliste - MLHolding GmbH ';
 const config = require('../src/config');
 const EWS = require('ews-javascript-api');
+const { XhrApi } = require('@ewsjs/xhr');
 const { sendOrderMail } = require('../src/mail/order-mail');
 const sqlCalls = [];
 
@@ -76,6 +77,7 @@ test('daily VL repairs the damaged configured sender before submitting to MailSe
 });
 
 test('daily VL retains its sender when a transient failure triggers EWS fallback', async (t) => {
+  const auth = t.mock.method(XhrApi.prototype, 'useNtlmAuthentication');
   t.mock.method(globalThis, 'fetch', async () => ({
     ok: false, status: 503, text: async () => 'Service unavailable',
   }));
@@ -86,6 +88,13 @@ test('daily VL retains its sender when a transient failure triggers EWS fallback
 
   assert.equal((await processDailyVlMail(42, '2026-11-09')).status, 'sent');
   assert.equal(messages.length, 1);
+  assert.equal(auth.mock.callCount(), 1);
+  assert.equal(auth.mock.calls[0].arguments[0], config.orderMail.ews.username);
+  const transport = messages[0].Service.XHRApi;
+  assert.ok(transport instanceof XhrApi);
+  assert.equal(transport.requestOptions.proxy, false);
+  assert.equal(transport.allowUntrustedCertificate, false);
+  assert.ok(transport.requestOptions.timeout > 0);
   for (const sender of [messages[0].From, messages[0].Sender]) {
     assert.equal(sender.Address, 'verfuegbarkeitsliste@mlholding.org');
     assert.equal(sender.Name, 'Verfügbarkeitsliste - MLHolding GmbH');

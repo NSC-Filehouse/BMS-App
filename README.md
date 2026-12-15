@@ -188,7 +188,7 @@ nicht automatisch.
 
 Dieses ZIP enthält ein Grundgerüst für die **BMS-App** als Monorepo (npm workspaces) mit:
 
-- **Backend**: Node.js + Express, Access (ODBC) über UNC-Pfade, Mandant per `x-mandant` Header
+- **Backend** mit Node.js, Express und SQL Server über `mssql`. Der Header `x-mandant` bestimmt den Mandanten. Der App-Betrieb benötigt kein ODBC-Paket.
 - **Frontend**: React + Vite + Material UI (MUI), mobile-first, Burger-Menü, Liste + Detail
 - **Frontend-Server (Prod)**: Express Static Server auf eigenem Port, inkl. Proxy auf das Backend (kein CORS nötig)
 - **PM2 ready**: `ecosystem.config.cjs`

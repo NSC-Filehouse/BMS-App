@@ -2,7 +2,15 @@
 // remains uncommitted and is rolled back; no order hand-off or mail code runs.
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const odbc = require('odbc');
+// This optional integration test uses Windows authentication. Keep the native
+// dependency local to the test tooling, out of the application installation.
+function loadTestDriver() {
+  try {
+    return require('odbc');
+  } catch (cause) {
+    throw new Error('ODBC für den SQL-Test fehlt. Installation siehe docs/OPTIONEN-BESTELLUNGEN.md.', { cause });
+  }
+}
 require('dotenv').config({ path:path.join(__dirname,'../.env'),quiet:true });
 const { loadOptionPosition,loadOptionAvailability,assertOptionQuantities } = require('../src/options/purchase-source');
 const { berlinDate } = require('../src/options/read');
@@ -10,6 +18,7 @@ const {offeredTruckCount}=require('../src/options/purchase-quantity');
 const config = require('../src/config');
 
 async function main() {
+  const odbc = loadTestDriver();
   const server = process.env.OPTION_SMOKE_SQL_SERVER || config.sql.server || config.sql.host || config.sql.instance;
   const target = server.includes('\\') || !config.sql.instanceName ? server : `${server}\\${config.sql.instanceName}`;
   const connectionString = `Driver={ODBC Driver 18 for SQL Server};Server=${target};Database=${config.sql.database};Trusted_Connection=Yes;Encrypt=Yes;TrustServerCertificate=Yes;`;
