@@ -34,3 +34,22 @@ test('the frontend proxy forwards the configured API prefix, query, tenant and r
     url: '/custom/api/orders?q=A%2FB', method: 'POST', tenant: 'Test', body: 'test payload',
   });
 });
+
+test('the proxy preserves binary PDF data and the backend response headers', async (t) => {
+  const pdf = Buffer.from([37, 80, 68, 70, 45, 0, 128, 255]);
+  const backend = await listen(t, (req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'inline; filename="test.pdf"',
+    });
+    res.end(pdf);
+  });
+  const app = express();
+  mountApiProxy(app, '/bms-app', backend, '/api');
+  const frontend = await listen(t, app);
+  const response = await fetch(`${frontend}/bms-app/api/pdf`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  assert.equal(response.headers.get('content-disposition'), 'inline; filename="test.pdf"');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), pdf);
+});
