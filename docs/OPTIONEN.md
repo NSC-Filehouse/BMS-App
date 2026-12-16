@@ -105,7 +105,7 @@ Die unveränderten Original-PDFs bleiben für einen späteren Bearbeitungs- und
 Bestellanhang-Ablauf erhalten. Dieser Schritt enthält ausschließlich die Anzeige;
 Formulare werden nicht als bearbeitet oder an Bestellungen angehängt gespeichert.
 
-Im OptionReader prüft `node --openssl-legacy-provider scripts/backfill-mail-images.js`
+Im OptionReader prüft `node scripts/backfill-mail-images.js`
 die Originalmails der aktuell gültigen Optionen im konfigurierten Mailarchiv.
 `--apply` übernimmt die gefundenen referenzierten Grafiken nach Sicherung und
 Quellvergleich. Es werden keine neuen Angebote angelegt, keine KI-Neuauswertung
