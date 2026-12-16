@@ -11,7 +11,6 @@ module.exports = {
       name: "bms-backend",
       cwd: path.join(__dirname, "apps", "backend"),
       script: "./src/index.js",
-      node_args: "--openssl-legacy-provider",
       watch: false,
       env: {
         NODE_ENV: "production"

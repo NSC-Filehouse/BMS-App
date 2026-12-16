@@ -25,7 +25,7 @@ node.exe server/server.js
 goto finished
 
 :backend
-node.exe --openssl-legacy-provider src/index.js
+node.exe src/index.js
 goto finished
 
 :dev
