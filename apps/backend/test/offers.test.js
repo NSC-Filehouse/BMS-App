@@ -754,22 +754,24 @@ test('a MAJA offer can switch between calendar date and working days through the
   assert.equal(detail.json.data.durationUntil, null);
 });
 
-test('ordinary FRU employees can create and edit offers in FRU, including another employee’s draft', async (t) => {
+for (const [companyId, shortName, workdays] of [
+  [3, 'FRU', 5], [5, 'POL', 10],
+]) test(`ordinary ${shortName} employees can create, edit and release offers including another employee’s draft`, async (t) => {
   const { state, call } = await fixture(t);
-  const headers = { 'x-test-company': '3', 'x-test-mandant': 'FRU', 'x-test-main-company': '3' };
+  const headers = { 'x-test-company': String(companyId), 'x-test-mandant': shortName, 'x-test-main-company': String(companyId) };
   const { status, json } = await call('/temp-offers', 'POST', input(), { ...headers, 'x-test-user': 'AD1' });
   assert.equal(status, 201);
   const offer = json.data;
   const path = `/temp-offers/${offer.id}`;
   const other = { ...headers, 'x-test-user': 'AD2' };
-  assert.equal(offer.durationWorkdays, 5);
+  assert.equal(offer.durationWorkdays, workdays);
   assert.equal(offer.durationUntil, null);
   const detail = await call(path, 'GET', undefined, other);
   assert.equal(detail.status, 200);
   assert.equal(Boolean(detail.json.data.readOnly), false);
   const edited = await call(path, 'PUT', { ...offer, durationWorkdays: null, durationUntil: '2027-01-15' }, other);
   assert.equal(edited.status, 200);
-  assert.equal(edited.json.data.durationWorkdays, 5);
+  assert.equal(edited.json.data.durationWorkdays, workdays);
   assert.equal(edited.json.data.durationUntil, null);
   assert.equal((await call(`${path}/erp-rollback`, 'DELETE', { version: offer.version }, other)).status, 403);
   assert.equal((await call(path, 'GET', undefined, { ...other, 'x-test-main-company': '19' })).status, 403);
@@ -777,7 +779,7 @@ test('ordinary FRU employees can create and edit offers in FRU, including anothe
   const released = await call(`${path}/release`, 'POST', { version: edited.json.data.version }, other);
   assert.equal(released.status, 200);
   assert.equal(state.drafts[0].senderCode, 'AD2');
-  assert.equal(state.drafts[0].senderCompanyId, 3);
+  assert.equal(state.drafts[0].senderCompanyId, companyId);
 });
 
 test('editing retains the stored option position only for the same offer line and article', async (t) => {

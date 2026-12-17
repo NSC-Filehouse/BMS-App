@@ -89,12 +89,18 @@ test('active employees of every Frupack company receive group VL without other p
   }
 });
 
-test('ordinary FRU employees can work with documents in their own active mandant', () => {
+test('ordinary FRU and POL employees can work with documents only in their own active mandant', () => {
   const identity = { active: true, mainCompanyId: 3, shortCode: 'TEST' };
+  const polymer = { ...identity, mainCompanyId: 5 };
+  const pol = { firmaId: 5, shortName: 'POL' };
   const fru = { firmaId: 3, shortName: 'FRU' };
   const pla = { firmaId: 2, shortName: 'PLA' };
   for (const [user, mandant, allowed] of [
     [identity, fru, true],
+    [polymer, pol, true],
+    [polymer, fru, false],
+    [identity, pol, false],
+    [{ ...polymer, active: false }, pol, false],
     [identity, pla, false],
     [identity, undefined, false],
     [{ ...identity, active: false }, fru, false],
@@ -111,9 +117,11 @@ test('ordinary FRU employees can work with documents in their own active mandant
     assert.equal(canEditAllOffers({ userIdentity: user, database: mandant }), allowed);
     assert.equal(canRollbackOwnOffer(user), false);
   }
-  const readOnly = { ...fru, readOnly: true };
-  assert.equal(pilotFeaturesForIdentity(identity, { mandant: readOnly }).offers, true);
-  assert.equal(pilotFeaturesForIdentity(identity, { mandant: readOnly, readOnly: false }).offers, false);
-  assert.equal(canEditAllOffers({ userIdentity: identity, database: readOnly }), false);
-  assert.equal(pilotFeaturesForIdentity({ ...identity, shortCode: null }, { mandant: fru, readOnly: false }).offers, false);
+  for (const [user, mandant] of [[identity, fru], [polymer, pol]]) {
+    const readOnly = { ...mandant, readOnly: true };
+    assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly }).offers, true);
+    assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly, readOnly: false }).offers, false);
+    assert.equal(canEditAllOffers({ userIdentity: user, database: readOnly }), false);
+    assert.equal(pilotFeaturesForIdentity({ ...user, shortCode: null }, { mandant, readOnly: false }).offers, false);
+  }
 });

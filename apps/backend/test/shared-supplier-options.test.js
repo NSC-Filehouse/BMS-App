@@ -10,7 +10,11 @@ const offers = [
   { id: 3, supplierKey: 'borealis', supplierName: 'Borealis', sourceMandantId: 3, positions: [{ id: 30 }] },
 ];
 require.cache[require.resolve('../src/middlewares/mandant.middleware')] = { exports: {
-  requireMandant: (req, res, next) => { Object.assign(req, { userIdentity: identity, database: { firmaId: company, shortName: company === 3 ? 'FRU' : 'PLA' }, mandant: String(company) }); next(); },
+  requireMandant: (req, res, next) => {
+    const shortName = { 2: 'PLA', 3: 'FRU', 5: 'POL' }[company];
+    Object.assign(req, { userIdentity: identity, database: { firmaId: company, shortName }, mandant: String(company) });
+    next();
+  },
 } };
 require.cache[require.resolve('../src/db/customer-access')] = { exports: {
   getCustomerAccessScope: async () => ({}),
@@ -80,9 +84,12 @@ test('removing a shared option does not depend on the currently selected mandant
   assert.deepEqual(deletes[0].params.slice(2), [2]);
   assert.doesNotMatch(deletes[0].sql, /op_MandantID=/);
 });
-test('general FRU access reads shared options but only deletes FRU options and positions', async () => {
-  identity = { active: true, mainCompanyId: 3, shortCode: 'NEW' };
-  company = 3;
+for (const mainCompanyId of [3, 5]) test(`company ${mainCompanyId} reads shared options but only deletes its own options and positions`, async t => {
+  identity = { active: true, mainCompanyId, shortCode: 'NEW' };
+  company = mainCompanyId;
+  const originalSource = offers[0].sourceMandantId;
+  t.after(() => { offers[0].sourceMandantId = originalSource; });
+  offers[0].sourceMandantId = mainCompanyId;
   const read = async id => (await (await fetch(`${base}/options/${id}`)).json()).data;
   assert.equal((await read(1)).canDelete, true);
   assert.equal((await read(2)).canDelete, false);
@@ -91,8 +98,8 @@ test('general FRU access reads shared options but only deletes FRU options and p
   assert.equal((await remove('/options/2/positions/20')).status, 404);
   assert.equal((await remove('/options/1')).status, 204);
   assert.equal((await remove('/options/1/positions/10')).status, 204);
-  assert.ok(deletes.every(({ sql, params }) => sql.includes('o.op_MandantID=?') && params.at(-1) === 3));
-  company = 2;
+  assert.ok(deletes.every(({ sql, params }) => sql.includes('o.op_MandantID=?') && params.at(-1) === mainCompanyId));
+  company = mainCompanyId === 3 ? 5 : 3;
   assert.equal((await fetch(`${base}/options`)).status, 403);
 });
 test('supplier identities normalize family names but do not confuse a reseller with the producer', () => {

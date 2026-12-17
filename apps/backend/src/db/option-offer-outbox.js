@@ -15,6 +15,8 @@ const { apiPendingStatus, offerErpSendEnabled } = require('../offers/erp-submiss
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 
 const FRUPACK_GERMANY_COMPANY_ID = 3;
+const ML_POLYMER_COMPANY_ID = 5;
+const CUSTOMER_MAIL_COMPANY_IDS = [FRUPACK_GERMANY_COMPANY_ID, ML_POLYMER_COMPANY_ID];
 const outbox = 'BMSApp.OptionOfferMailOutbox';
 const documents = 'BMSApp.OptionOfferDocument';
 const mandant = dbIdentifier(config.sql.tables.mandant);
@@ -27,7 +29,7 @@ function optionOfferMailEnabled() {
 
 function offerCustomerReplyAddress(offer) {
   const companyId = Number(offer.companyId);
-  if (companyId !== FRUPACK_GERMANY_COMPANY_ID || !config.optionOfferMail.customerDeliveryEnabled
+  if (!CUSTOMER_MAIL_COMPANY_IDS.includes(companyId) || !config.optionOfferMail.customerDeliveryEnabled
     || !config.optionOfferMail.customerDeliveryMandantIds.includes(companyId)
     || Number(offer.senderCompanyId) !== companyId
     || offer.erpApi !== true

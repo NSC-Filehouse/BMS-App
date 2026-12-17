@@ -148,11 +148,15 @@ Temp-Angebot. Der erfasste FCA-Ladeort und eine
 abweichende Lieferadresse sind Bestandteil des Temp-Angebots. Der MAJA-Request
 enthält dafür derzeit kein Feld.
 
-Der Kundenversand über die produktive MAJA-API ist auf Frupack
-Deutschland (Mandanten-ID `3`) beschränkt. Mitarbeiter mit FRU als Hauptfirma senden
-im Mandanten FRU an den ausgewählten Kundenkontakt und erhalten selbst eine
-Kopie im CC der Angebotsmail. `BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS` muss dafür die
-Mandanten-ID `3` enthalten. `BMS_OFFER_CUSTOMER_MAIL_ENABLED=false` schaltet den
+Aktive Mitarbeiter von Frupack Deutschland (`FRU`, ID `3`) und ML Polymer (`POL`, ID `5`)
+können in ihrem Hauptmandanten Angebote, Bestellungen und Optionen bearbeiten.
+Bei bestehenden Installationen mit eigener Mandantenliste muss die Backend-Konfiguration
+für beide Firmen `BMS_DOCUMENT_MANDANTS=FRU,POL` enthalten.
+
+Über die produktive MAJA-API senden Mitarbeiter beider Firmen im jeweiligen Hauptmandanten
+an den ausgewählten Kundenkontakt und erhalten selbst eine Kopie im CC der Angebotsmail.
+Die Voreinstellung ist `BMS_OFFER_CUSTOMER_MAIL_MANDANT_IDS=3,5`. Eine explizite Liste
+kann den Versand weiter einschränken. `BMS_OFFER_CUSTOMER_MAIL_ENABLED=false` schaltet den
 Kundenversand aus. In den übrigen Fällen erhält der Angebotsersteller die Vorschau.
 Die zwei Antwortbuttons in der Kundenmail adressieren das Angebotspostfach des Mandanten und setzen den
 absendenden AD im Antwortentwurf in CC. Der Mail-Worker prüft die Freigabe für
