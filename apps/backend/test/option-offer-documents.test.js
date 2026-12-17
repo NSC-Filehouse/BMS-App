@@ -1,7 +1,7 @@
 const test = require('node:test');
 const { DOMParser } = require('@xmldom/xmldom');
 const assert = require('node:assert/strict');
-const { assembleOfferMail, offerXml, readBmsOfferDocument, sampleOfferEml } = require('../src/options/offer-documents');
+const { assembleOfferMail, offerMailPreview, customOfferText, offerXml, readBmsOfferDocument, sampleOfferEml } = require('../src/options/offer-documents');
 const { classifyServiceStatus } = require('../src/db/option-offer-outbox');
 
 const offer = {
@@ -26,6 +26,41 @@ const original = {
   source: 'bms', messageKey: offer.messageKey, number: 'AN-123', subject: 'Das freibleibende Angebot',
   body: '<html><body>Originaltext aus BMS.</body></html>', isBodyHtml: true, pdfBase64: pdf.toString('base64'),
 };
+
+test('the editable template resolves to the same German or English mail as the default', async () => {
+  const monday = new Date('2026-12-14T09:00:00Z');
+  const document = { number: 'AN-123', pdf, subject: 'Angebot' };
+  for (const language of ['de', 'en']) {
+    const input = { ...offer, language, contactSalutation: 'Frau', contactLastName: 'Müller' };
+    const preview = offerMailPreview(input, monday);
+    assert.equal(preview.recipientEmail, offer.recipientEmail);
+    assert.equal(preview.subject, language === 'en' ? 'Your offer {Angebotsnummer}' : 'Ihr Angebot {Angebotsnummer}');
+    assert.match(preview.body, language === 'en' ? /Dear Sir or Madam/ : /Sehr geehrte Frau Müller,[\s\S]+Start in die Woche/);
+    assert.match(preview.body, /\{Gültigkeit\}/);
+    for (const durationWorkdays of [null, 3]) {
+      const source = { ...input, header: { ...offer.header, durationWorkdays } };
+      const standard = await assembleOfferMail(source, document, null, monday);
+      const edited = await assembleOfferMail({ ...source, mailText: preview.body }, document);
+      assert.equal(edited.body, standard.body);
+    }
+  }
+});
+
+test('custom plain text cannot inject markup and omitted notices are supplied once', async () => {
+  const mailText = customOfferText('Hello <b> & Co.\r\n{Angebotsnummer}');
+  const document = readBmsOfferDocument(JSON.stringify(original), offer.messageKey);
+  const { body } = await assembleOfferMail({ ...offer, language: 'en', mailText,
+    header: { ...offer.header, durationWorkdays: 3 } }, document);
+  assert.match(body, /Hello &lt;b&gt; &amp; Co\.<br>AN-123/);
+  assert.doesNotMatch(body, /Originaltext|<b>/);
+  assert.equal(body.match(/without engagement/g).length, 1);
+  assert.equal(body.match(/3 working days/g).length, 1);
+  assert.equal(body.match(/href="mailto:/g).length, 2);
+  assert.equal(customOfferText(undefined), undefined);
+  for (const bad of [true, null, {}, ' ', 'a\0b', 'a'.repeat(10001)]) {
+    assert.throws(() => customOfferText(bad), { status: 422 });
+  }
+});
 
 test('ERP wording gets a non-binding notice and separate drafts to accept or decline', async () => {
   const request = await assembleOfferMail(offer, readBmsOfferDocument(JSON.stringify(original), offer.messageKey));

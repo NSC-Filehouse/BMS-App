@@ -24,6 +24,7 @@ import CompactAddressOption from './CompactAddressOption.jsx';
 import LoadingLocationDialog from './LoadingLocationDialog.jsx';
 import SaleMarginHint from './SaleMarginHint.jsx';
 import OfferDurationField from './OfferDurationField.jsx';
+import OfferMailEditor from './OfferMailEditor.jsx';
 import { useTempOfferPreview } from './useTempOfferPreview.jsx';
 
 const emptyDraft = Object.freeze({});
@@ -43,6 +44,7 @@ function offerValues(customerId, draft, defaultTerm, incoterms, loadingLocation,
       durationWorkdays: draft.durationWorkdays, durationUntil: draft.durationUntil,
     }),
     customerId, contactId: contact?.id, hasEmail: Boolean(contact?.hasEmail),
+    mailText: draft.mailText,
     salePrice: draft.salePrice ?? '', quantityKg: draft.quantityKg ?? defaultOfferQuantityKg,
     incotermId: term?.id, isFca: isFcaIncoterm(term?.text),
     pickup: isFcaIncoterm(term?.text) ? (draft.pickup ?? loadingLocation ?? '') : '',
@@ -123,7 +125,7 @@ function OfferCustomerFields({ customer, draft, values, duration, incoterms, loa
     <TextField
       select size="small" fullWidth label={t('contact_label')} value={values.contactId ?? ''}
       InputLabelProps={{ shrink: true }} disabled={!draft.contacts?.length}
-      onChange={event => update({ contactId: event.target.value })}
+      onChange={event => update({ contactId: event.target.value, mailText: undefined })}
       helperText={values.contactId && !values.hasEmail ? t('option_offer_no_email')
         : draft.contacts?.length === 0 ? t('option_offer_no_contacts') : undefined}
       FormHelperTextProps={values.contactId && !values.hasEmail ? { sx: { color: 'error.main' } } : undefined}
@@ -201,6 +203,8 @@ function OptionOfferDialog({ customers, position, duration, loadingLocation, end
     ...drafts[customer.id],
   }, defaultTerm, incoterms, loadingLocation, duration));
   const needsPickup = values.some(row => row.isFca);
+  const canSend = sendEnabled && !busy && packagingId && values.every(row => isValidOffer(row, maxQuantity));
+  const payload = { packagingId, customers: values };
 
   const updateDraft = React.useCallback((id, patch) => setDrafts(previous => ({
     ...previous, [id]: { ...previous[id], ...patch },
@@ -239,7 +243,7 @@ function OptionOfferDialog({ customers, position, duration, loadingLocation, end
     setError('');
     try {
       const response = await apiRequest(`${endpoint}/send${query}`, {
-        method: 'POST', body: JSON.stringify({ packagingId, customers: values }),
+        method: 'POST', body: JSON.stringify(payload),
       });
       onQueued(response.data.customers);
       onClose();
@@ -270,9 +274,11 @@ function OptionOfferDialog({ customers, position, duration, loadingLocation, end
         ))}
       </Stack>
     </DialogContent>
+    <OfferMailEditor path={`${endpoint}/mail-preview${query}`} payload={payload} disabled={!canSend}
+      onApply={mails => mails.forEach(({ customerId, mailText }) => updateDraft(customerId, { mailText }))} />
     <DialogActions>
-      <Button onClick={onClose} disabled={busy}>{t('close_label')}</Button>
-      <Button variant="contained" onClick={send} disabled={!sendEnabled || busy || !packagingId || !values.every(row => isValidOffer(row, maxQuantity))}>
+      <Button onClick={onClose} disabled={busy}>{t('back_label')}</Button>
+      <Button variant="contained" onClick={send} disabled={!canSend}>
         {t('option_offer_send')}
       </Button>
     </DialogActions>

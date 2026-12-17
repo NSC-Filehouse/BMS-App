@@ -49,6 +49,7 @@ const { offerKilogramsPerUnit, canConvertSentOffer, readOfferForOrder, prepareOf
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
 const { isFcaIncoterm } = require('../incoterm');
 const { manualOfferMail } = require('../offers/erp-mail');
+const { offerMailPreview, customOfferText } = require('../options/offer-documents');
 const { queueManualOffer, discardUnsentOfferMail, offerMailSchemaReady, storedPdfSql } = require('../db/option-offer-outbox');
 const { usesBmsOfferApi } = require('../offers/bms-offer-api');
 const {
@@ -697,6 +698,16 @@ function requireFcaLoadingLocation(offer) {
   }
 }
 
+router.post('/temp-offers/:id/mail-preview', ...gate, asyncHandler(async (req, res) => {
+  const current = await read(query, offerId(req), req.database.firmaId, offerOwnerFilter(req));
+  if (!current) notFound();
+  requireVersion(current, req.body?.version);
+  editable(current);
+  await customer(req, current.customerId);
+  const mail = await manualOfferMail(req, current, language(req));
+  res.set('Cache-Control', 'private, no-store');
+  sendEnvelope(res, { data: [offerMailPreview(mail)] });
+}));
 router.post(
   '/temp-offers/:id/release',
   ...gate,
@@ -731,6 +742,7 @@ router.post(
             { code: 'OFFER_ARTICLE_INACTIVE' },
           );
         const mail = await manualOfferMail(req, current, language(req));
+        mail.mailText = customOfferText(req.body?.mailText);
         mail.customerCountry = text(recipientCustomer.kd_LK);
         mail.erpApi = usesBmsOfferApi(req.database.shortName);
         setOfferAmounts(current, current.positions);

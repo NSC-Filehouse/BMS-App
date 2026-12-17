@@ -21,6 +21,7 @@ import { money, offerStatus, OFFER_API_PENDING_STATUS } from '../utils/offers.js
 import { createReturnTo, navigateToReturn } from '../utils/navigation.js';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import { useFeatureAccess } from '../components/FeatureAccess.jsx';
+import OfferMailEditor from '../components/OfferMailEditor.jsx';
 function InfoRow({ label, value }) {
   return (
     <Box
@@ -62,13 +63,15 @@ export default function TempOfferDetail() {
   const [busy, setBusy] = React.useState(false);
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [action, setAction] = React.useState('');
+  const [mailDraft, setMailDraft] = React.useState(null);
+  const mailText = mailDraft?.id === id && mailDraft.version === offer?.version ? mailDraft.mailText : undefined;
   const erp = offer?.erpSubmission;
   const rollback = offer?.erpRollback;
   const waiting = erp?.state !== 'blocked' && (
     [1, OFFER_API_PENDING_STATUS].includes(offer?.status) || ['pending', 'sending', 'submitted'].includes(offer?.mailStatus)
   );
   React.useEffect(() => {
-    if (busy) return;
+    if (busy || action === 'release') return;
     let active = true;
     const refresh = () => apiRequest(`/temp-offers/${id}`)
       .then((r) => {
@@ -83,7 +86,7 @@ export default function TempOfferDetail() {
       active = false;
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [id, waiting, busy]);
+  }, [id, waiting, busy, action]);
   const state = { returnTo: location.state?.returnTo };
   const editable = offer && !offer.readOnly && [0, 3].includes(offer.status);
   const date = (v) => (v ? new Date(v).toLocaleDateString('de-DE') : '-');
@@ -114,10 +117,11 @@ export default function TempOfferDetail() {
         `/temp-offers/${id}${suffix}`,
         {
           method: deleting ? 'DELETE' : 'POST',
-          body: JSON.stringify({ version: offer.version }),
+          body: JSON.stringify({ version: offer.version, mailText: action === 'release' ? mailText : undefined }),
         },
       );
       setAction('');
+      setMailDraft(null);
       if (deleting)
         navigateToReturn(navigate, state.returnTo, '/temp-offers');
       else if (action === 'not-interested')
@@ -429,12 +433,15 @@ export default function TempOfferDetail() {
             : en ? 'The draft and its own reservations will be deleted.' : 'Der Entwurf und seine eigenen Reservierungen werden gelöscht.'}
         </DialogContent>}
         {action === 'erp-rollback' && <DialogContent>{t('offer_erp_rollback_confirm', { number: offer.bmsOfferNumber })}</DialogContent>}
+        {action === 'release' && <OfferMailEditor path={`/temp-offers/${id}/mail-preview`}
+          payload={{ version: offer.version, mailText }} disabled={busy}
+          onApply={([draft]) => setMailDraft({ id, version: offer.version, mailText: draft.mailText })} />}
         <DialogActions>
           <Button disabled={busy} onClick={() => setAction('')}>
             {t('back_label')}
           </Button>
           <Button disabled={busy} variant="contained" onClick={execute}>
-            {en ? 'Confirm' : 'Bestätigen'}
+            {action === 'release' ? (en ? 'Send' : 'Senden') : (en ? 'Confirm' : 'Bestätigen')}
           </Button>
         </DialogActions>
       </Dialog>

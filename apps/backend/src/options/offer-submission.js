@@ -3,7 +3,7 @@ const { runSQLQueryAccess } = require('../db/access');
 const { createHttpError } = require('../utils');
 const { incotermCode } = require('../incoterm');
 const { loadOptionOfferCustomers, loadOfferContacts } = require('./customer-offers');
-const { singleEmail } = require('./offer-documents');
+const { singleEmail, customOfferText } = require('./offer-documents');
 const { selectedOfferDuration } = require('../offers/duration');
 
 const text = value => String(value ?? '').trim();
@@ -78,6 +78,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
     if (salePrice === null || salePrice < 0) throw invalid(`Bitte den Verkaufspreis für ${customer.name} eingeben.`);
     return {
       ...selectedOfferDuration(req.database, row),
+      mailText: customOfferText(row.mailText),
       messageKey: randomUUID(), companyId: Number(req.database.firmaId), positionId: position.id, ...(position.stockPositionKey && {
         stockPositionKey: position.stockPositionKey,
         stockOrderPosition: position.stockOrderPosition,

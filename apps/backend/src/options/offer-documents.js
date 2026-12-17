@@ -7,6 +7,7 @@ const { join } = require('node:path');
 const { normalizeCountryCode } = require('../delivery-calendar');
 const { offerXml } = require('../offers/quotation-xml');
 const { date } = require('../offers/values');
+const { createHttpError } = require('../utils');
 
 const escapeMarkup = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -127,6 +128,27 @@ function defaultOfferBody(offer, number, now, validity) {
   ].filter(Boolean).join('\n\n');
 }
 
+const numberToken = '{Angebotsnummer}';
+const validityToken = '{Gültigkeit}';
+const subjectFor = (offer, number) => offer.language === 'en' ? `Your offer ${number}` : `Ihr Angebot ${number}`;
+
+function offerMailPreview(offer, now = new Date()) {
+  return {
+    customerId: offer.customerId, customerName: offer.customerName,
+    contactName: offer.contactName, recipientEmail: offer.recipientEmail,
+    subject: subjectFor(offer, numberToken),
+    body: defaultOfferBody(offer, numberToken, now, validityToken),
+  };
+}
+
+function customOfferText(value) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !value.trim() || value.length > 10000 || value.includes('\0')) {
+    throw createHttpError(422, 'Bitte einen Mailtext mit maximal 10.000 Zeichen eingeben.', { code: 'INVALID_OFFER_MAIL_TEXT' });
+  }
+  return value.replace(/\r\n?/g, '\n');
+}
+
 async function assembleOfferMail(offer, document, delivery, now = new Date()) {
   const fromAddress = singleEmail(offer.senderEmail);
   const recipient = singleEmail(offer.recipientEmail);
@@ -147,18 +169,24 @@ async function assembleOfferMail(offer, document, delivery, now = new Date()) {
   const en = offer.language === 'en';
   const nonBinding = en ? /\b(?:without\s+engagement|non[\s\u00a0\u2010-\u2011-]+binding)\b/i : /\bfreibleibend\p{L}*\b/iu;
   const validityText = offerValidityNotice(offer);
-  const mailText = document.body || defaultOfferBody(offer, document.number, now, validityText);
-  const visibleText = document.isBodyHtml
+  // Only trusted ERP documents may contain HTML. User edits always remain plain text.
+  const custom = offer.mailText;
+  const isHtml = !custom && document.isBodyHtml;
+  const mailText = custom
+    ? (validityText ? custom : custom.replaceAll(validityToken + '\n\n', ''))
+      .replaceAll(numberToken, () => document.number).replaceAll(validityToken, () => validityText)
+    : document.body || defaultOfferBody(offer, document.number, now, validityText);
+  const visibleText = isHtml
     ? mailText.replace(/<!--[\s\S]*?-->|<[^>]*>/g, '').replace(/&nbsp;/gi, ' ')
     : mailText;
   const notice = nonBinding.test(visibleText) ? '' : en
     ? `<p>${englishNonBindingNotice}</p>`
     : '<p>Dieses Angebot ist freibleibend.</p>';
-  const validity = document.body && validityText
+  const validity = (custom || document.body) && validityText
     && !visibleText.replace(/\s+/g, ' ').includes(validityText.replace(/\s+/g, ' '))
     ? `<p>${escapeMarkup(validityText)}</p>` : '';
   const footer = notice + validity + controls;
-  const body = document.isBodyHtml
+  const body = isHtml
     ? (/<\/body\s*>/i.test(mailText) ? mailText.replace(/<\/body\s*>/i, match => footer + match) : mailText + footer)
     : `<div style="white-space:pre-wrap">${escapeMarkup(mailText).replace(/\r\n|\r|\n/g, '<br>')}</div>${footer}`;
   return {
@@ -200,10 +228,9 @@ function readTempOfferDocument(row, offer) {
     || pdf.length <= 5 || pdf.subarray(0, 5).toString() !== '%PDF-') {
     throw new Error('Das BMS-Angebot mit PDF ist nicht fertig.');
   }
-  const en = offer.language === 'en';
   return {
     number, pdf, isBodyHtml: false,
-    subject: en ? `Your offer ${number}` : `Ihr Angebot ${number}`,
+    subject: subjectFor(offer, number),
   };
 }
 
@@ -282,4 +309,4 @@ async function sampleOfferEml(offer) {
   return parts.concat(`--${boundary}--`, '').join('\r\n');
 }
 
-module.exports = { assembleOfferMail, offerXml, readBmsOfferDocument, readTempOfferDocument, createSampleOfferPdf, sampleOfferEml, singleEmail };
+module.exports = { assembleOfferMail, offerMailPreview, customOfferText, offerXml, readBmsOfferDocument, readTempOfferDocument, createSampleOfferPdf, sampleOfferEml, singleEmail };

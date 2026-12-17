@@ -322,6 +322,13 @@ test('option offers validate the buyer, contact and FCA location independently o
   assert.equal(offer.recipientEmail, 'b@example.invalid');
   assert.equal(offer.incotermText, 'FCA / Frei Frachtführer');
   assert.equal(offer.incotermCode, 'FCA');
+  assert.equal(offer.mailText, undefined);
+  const customReq = { ...req, body: { customers: [{ ...draft, mailText: 'Persönlich für B' }] } };
+  const [custom] = await buildOfferSubmissions(customReq, owner, position);
+  assert.equal(custom.mailText, 'Persönlich für B');
+  const [stock] = await buildCustomerOfferSubmissions(customReq, { stockPositionKey: 'stock', remainingKg: 30000 },
+    () => loadCustomerOfferAudience(sameDatabase, userIdentity, catalogArticle, 'stock'));
+  assert.equal(stock.mailText, 'Persönlich für B');
   assert.equal(offer.quantityKg, 24750);
   for (const remainingKg of [20000, 0]) {
     const [unrestricted] = await buildOfferSubmissions(req, owner, { ...position, remainingKg });
