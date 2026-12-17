@@ -6,7 +6,9 @@ function quoteAlias(alias) {
   return `[${value}]`;
 }
 
-function productAvailabilitySource(alias = 'availability', { includeSearchFields = false, includeOrderDate = false, includePurchasePackaging = false } = {}) {
+function productAvailabilitySource(alias = 'availability', {
+  includeSearchFields = false, includeOrderDate = false, includePurchasePackaging = false, filterStockAge = false,
+} = {}) {
   const safeAlias = quoteAlias(alias);
   const searchFields = {
     masterArticleName: 'agA_Artikelname', supplierArticleName: 'agA_Artikelname_Lieferant',
@@ -143,6 +145,7 @@ function productAvailabilitySource(alias = 'availability', { includeSearchFields
         AND COALESCE([best].[beP_Produktion], 0) = 0
         AND COALESCE([best].[beP_Vorprodukt], 0) = 0
         AND COALESCE([best].[beP_Abgerechnet], 0) = 0
+        ${filterStockAge ? 'AND COALESCE([best].[beP_WareEingang], [best].[beP_Lieferdatum]) < DATEADD(month, -?, CONVERT(date, GETDATE()))' : ''}
     ) AS [base]
     ${includeSearchFields ? 'LEFT JOIN [dbo].[tblArtikelgruppe] AS [search_group] ON [search_group].[ag_Gruppenindex] = [base].[articleGroupId]' : ''}
     LEFT JOIN [dbo].[tblArt5_KunststoffUnter] AS [plastic_sub]
