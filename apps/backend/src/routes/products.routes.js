@@ -32,7 +32,6 @@ const {
 
 const router = express.Router();
 const VIEW_SQL = productAvailabilitySource('availability', { includeSearchFields: true });
-const VIEW_WITH_ORDER_DATE_SQL = productAvailabilitySource('availability', { includeSearchFields: true, includeOrderDate: true });
 const ID_SEPARATOR = '||';
 
 function normalizeDir(dir) {
@@ -357,12 +356,23 @@ const loadVlEntries = ({ allowDateSort = false } = {}) => asyncHandler(async (re
   } else databases = [await resolveVlDatabase(req, req.query?.vlMandantId)];
   const { page, pageSize, q, sort } = parseListParams(req.query, { page: 1, pageSize: 100, sort: 'vl', dir: 'ASC' });
   const byReceivedDate = allowDateSort && sort === 'received';
-  const stockSource = byReceivedDate ? VIEW_WITH_ORDER_DATE_SQL : VIEW_SQL;
+  const { ageMonths, optionsOnly } = req.query;
+  if ((ageMonths !== undefined && !['3', '6', '12', '24'].includes(ageMonths))
+    || (optionsOnly !== undefined && optionsOnly !== '1') || (ageMonths && optionsOnly)) {
+    throw createHttpError(400, 'Ungültige VL-Filter.', { code: 'INVALID_VL_FILTER' });
+  }
+  const { optionsVlPreview } = pilotFeaturesForIdentity(req.userIdentity);
+  if (optionsOnly && !optionsVlPreview) {
+    throw createHttpError(403, 'Dieser Bereich ist nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
+  }
+  const stockSource = productAvailabilitySource('availability', {
+    includeSearchFields: true, includeOrderDate: byReceivedDate, filterStockAge: Boolean(ageMonths),
+  });
   const search = parseProductSearch(q);
   const { whereSql, params } = buildWhereClause(req.query);
-  const { optionsVlPreview } = pilotFeaturesForIdentity(req.userIdentity);
-  const offers = optionsVlPreview ? await loadOffers(null, { includeExpired: false, identity: req.userIdentity }) : [];
-  const batches = await Promise.all(databases.map(async database => {
+  if (ageMonths) params.unshift(Number(ageMonths));
+  const offers = optionsVlPreview && !ageMonths ? await loadOffers(null, { includeExpired: false, identity: req.userIdentity }) : [];
+  const batches = optionsOnly ? [] : await Promise.all(databases.map(async database => {
     const stocks = await runSQLQueryAccess(database, `SELECT * FROM ${stockSource} ${whereSql}`, params).catch(error => {
       if (scope) throw createHttpError(503, 'Frupack Gruppe konnte nicht vollständig geladen werden.', { code: 'FRUPACK_GROUP_UNAVAILABLE', sourceMandantId: database.firmaId });
       throw error;

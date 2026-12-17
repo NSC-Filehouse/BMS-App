@@ -91,6 +91,53 @@ test('ordinary VL users can load stock with their existing mandant and group rig
   await assert.rejects(request('/vl-new/entries', { vlMandantId: '10' }, employee), { status: 403 });
 });
 
+test('options-only VL respects permissions and search without querying stock', async () => {
+  reset();
+  const query = { optionsOnly: '1', vlScope: 'frupack-group', pageSize: 1 };
+  await assert.rejects(request('/vl-new/entries', query, employee), { status: 403 });
+  const first = await request('/vl-new/entries', { ...query, q: 'Shared' });
+  assert.deepEqual(first.data.map(item => item.kind), ['option']);
+  assert.equal(first.meta.total, 1);
+  assert.equal(first.meta.optionPositions, 1);
+  assert.equal(first.meta.includeExpired, false);
+  assert.equal((await request('/vl-new/entries', { ...query, page: 2 })).data.length, 0);
+  assert.equal((await request('/vl-new/entries', { ...query, q: 'unmatched' })).meta.total, 0);
+  assert.equal(queries.length, 0);
+});
+
+test('stock age uses receipt then delivery in each tenant before sorting and paging', async () => {
+  reset();
+  for (const ageMonths of ['3', '6', '12', '24']) {
+    const result = await request('/vl-new/entries', {
+      vlScope: 'frupack-group', ageMonths, sort: 'received', plastic: 'PP', q: 'Shared', pageSize: 1,
+    });
+    assert.equal(result.meta.total, 2);
+    assert.equal(result.meta.optionPositions, 0);
+    assert.deepEqual(result.data.map(item => item.kind), ['stock']);
+    assert.equal(queries.length, databases.length);
+    for (const { sql, params } of queries) {
+      assert.ok(sql.includes('COALESCE([best].[beP_WareEingang], [best].[beP_Lieferdatum]) < DATEADD(month, -?, CONVERT(date, GETDATE()))'));
+      assert.ok(sql.includes('[purchase].[be_Bestelldatum]'));
+      assert.deepEqual(params, [Number(ageMonths), 'PP']);
+    }
+    queries = [];
+  }
+  await request('/vl-new/entries', { ageMonths: '6' }, employee);
+  assert.equal(queries.length, 1);
+  assert.ok(!queries[0].sql.includes('[purchase].[be_Bestelldatum]'));
+  await request('/vl-new/entries', {}, employee);
+  assert.ok(!queries[1].sql.includes('beP_WareEingang'));
+});
+
+test('VL rejects conflicting or invalid filters before any stock query', async () => {
+  reset();
+  for (const query of [{ ageMonths: '0' }, { ageMonths: '9' }, { ageMonths: ['3', '6'] },
+    { optionsOnly: '1', ageMonths: '12' }, { optionsOnly: 'true' }]) {
+    await assert.rejects(request('/vl-new/entries', query), { status: 400 });
+  }
+  assert.equal(queries.length, 0);
+});
+
 test('VL Neu orders filtered stock and options across mandants by date before pagination', async () => {
   reset();
   const original = { ...rows };

@@ -44,6 +44,7 @@ import OptionVlRow from '../components/OptionVlRow.jsx';
 import OptionPositionListCard from '../components/OptionPositionListCard.jsx';
 import PositionListCard from '../components/PositionListCard.jsx';
 import PositionListViewSelector from '../components/PositionListViewSelector.jsx';
+import VlAgeFilter from '../components/VlAgeFilter.jsx';
 import { formatMfiValue, sortVlItems } from '../utils/mfi.js';
 import { optionDate } from '../utils/optionDisplay.js';
 import { formatSearchCondition, formatSearchMatch } from '../utils/productSearch.js';
@@ -506,9 +507,19 @@ export default function VlList({ redesigned = false }) {
   const [vlMandantId, setVlMandantId] = React.useState('');
   const [vlMandantsLoaded, setVlMandantsLoaded] = React.useState(false);
   const [listView, setListView] = React.useState(() => (
-    redesigned && initialReturnState?.listView === 'received' ? 'received' : 'grouped'
+    redesigned && ['received', 'options'].includes(initialReturnState?.listView) ? initialReturnState.listView : 'grouped'
   ));
   const byReceivedDate = redesigned && listView === 'received';
+  const optionsOnly = listView === 'options' && optionsPreview;
+  const [ageMonths, setAgeMonths] = React.useState(() => redesigned ? initialReturnState?.ageMonths || '' : '');
+  const [ageExpanded, setAgeExpanded] = React.useState(() => Boolean(initialReturnState?.ageExpanded));
+  const changeListView = (view) => {
+    setListView(view);
+    if (view === 'options') {
+      setAgeMonths('');
+      setAgeExpanded(false);
+    }
+  };
   const [searchInput, setSearchInput] = React.useState(() => String(initialReturnState?.searchInput || ''));
   const [debouncedSearch, setDebouncedSearch] = React.useState(() => String(initialReturnState?.searchInput || '').trim());
   const [searchMeta, setSearchMeta] = React.useState(null);
@@ -603,7 +614,8 @@ export default function VlList({ redesigned = false }) {
         const groupEnabled = Boolean(meResponse?.identityResolved && meResponse?.features?.frupackGroupVl
           && mandantsResponse?.meta?.vlGroups?.some((group) => group.scope === FRUPACK_GROUP_SCOPE));
         setCanViewFrupackGroup(groupEnabled);
-        setOptionsPreview(Boolean(meResponse?.identityResolved && meResponse?.features?.optionsVlPreview));
+        const canViewOptions = Boolean(meResponse?.identityResolved && meResponse?.features?.optionsVlPreview);
+        setOptionsPreview(canViewOptions);
         const memberIds = mandantsResponse?.meta?.vlGroupMemberships?.[FRUPACK_GROUP_SCOPE] || [];
         setFrupackMandantIds(memberIds);
         const selection = resolveInitialVlSelection({
@@ -611,11 +623,13 @@ export default function VlList({ redesigned = false }) {
           canViewGroup: groupEnabled, returnState: initialReturnState,
         });
         setVlMandantId(selection.id);
-        if (!selection.restore) {
+        if (!selection.restore || (initialReturnState?.listView === 'options' && !canViewOptions)) {
           restorationRef.current = null;
           setSelectedItems([]);
           setSearchInput('');
           setListView('grouped');
+          setAgeMonths('');
+          setAgeExpanded(false);
         }
       } catch {
         if (alive) setVlMandants([]);
@@ -630,11 +644,13 @@ export default function VlList({ redesigned = false }) {
     activeMandantName,
     vlMandantId,
     listView,
+    ageMonths,
+    ageExpanded,
     searchInput,
     page: Math.max(Number(page) || 1, 1),
     scrollTop: Number(listRef.current?.scrollTop || 0),
     selectedItems,
-  }), [activeMandantName, listView, page, searchInput, selectedItems, vlMandantId]);
+  }), [activeMandantName, ageExpanded, ageMonths, listView, page, searchInput, selectedItems, vlMandantId]);
 
   const loadPage = React.useCallback(async (nextPage, query, replace) => {
     if (!vlMandantsLoaded) return;
@@ -654,6 +670,8 @@ export default function VlList({ redesigned = false }) {
         dir: byReceivedDate ? 'DESC' : 'ASC',
       });
       if (query) params.set('q', query);
+      if (optionsOnly) params.set('optionsOnly', '1');
+      else if (ageMonths) params.set('ageMonths', ageMonths);
       if (vlMandantId === FRUPACK_GROUP_SCOPE) params.set('vlScope', FRUPACK_GROUP_SCOPE);
       else if (vlMandantId) params.set('vlMandantId', vlMandantId);
       const endpoint = redesigned ? '/vl-new/entries' : optionsPreview ? '/vl/entries' : '/products';
@@ -676,7 +694,7 @@ export default function VlList({ redesigned = false }) {
         loadingRef.current = false;
       }
     }
-  }, [byReceivedDate, t, vlMandantId, vlMandantsLoaded, optionsPreview, redesigned]);
+  }, [ageMonths, byReceivedDate, optionsOnly, t, vlMandantId, vlMandantsLoaded, optionsPreview, redesigned]);
 
   const loadNextPage = React.useCallback(async () => {
     if (searchPending) return;
@@ -1110,7 +1128,11 @@ export default function VlList({ redesigned = false }) {
             ),
           }}
         />
-        {redesigned && <PositionListViewSelector value={listView} onChange={setListView} t={t} />}
+        {redesigned && <>
+          <PositionListViewSelector value={listView} onChange={changeListView} showOptions={optionsPreview} t={t} />
+          <VlAgeFilter value={ageMonths} onChange={setAgeMonths} disabled={optionsOnly}
+            expanded={ageExpanded} onToggle={() => setAgeExpanded(open => !open)} t={t} />
+        </>}
         {currentSearchMeta?.conditions?.length > 0 && (
           <Box aria-label={t('vl_search_conditions')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.75, maxHeight: 88, overflowY: 'auto' }}>
             {currentSearchMeta.conditions.map((condition) => (
