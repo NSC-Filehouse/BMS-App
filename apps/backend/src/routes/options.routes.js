@@ -12,6 +12,7 @@ const { loadOptionSource, sourceFileType } = require('../options/source');
 const { resolveOfferArticle, loadOptionOfferCustomers } = require('../options/customer-offers');
 const { loadArticleNameConfirmation } = require('../options/article-name-rules');
 const { buildOfferSubmissions } = require('../options/offer-submission');
+const { offerMailPreview } = require('../options/offer-documents');
 const { offerDurationOptions } = require('../offers/duration');
 const { offerMailSendEnabled, queueOptionOffers } = require('../db/option-offer-outbox');
 const { loadOptionPosition, supplierCandidates } = require('../options/purchase-source');
@@ -97,10 +98,18 @@ router.get(`${offerCustomerPath}/pickup-locations`, ...offerCustomerGuard, async
  res.set('Cache-Control', 'private, no-store');
  sendEnvelope(res, { data: locations.map(location => location.text), meta: { mandant: req.mandant } });
 }));
-router.post(`${offerCustomerPath}/send`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
+async function prepareOptionOffers(req) {
  if (!await offerMailSendEnabled(req.database)) throw createHttpError(503, 'Der Versand von Optionsangeboten ist noch nicht freigegeben.', { code: 'OPTION_OFFER_SEND_DISABLED' });
  const { offer, position } = await loadOfferPositionForCustomers(req);
- const submissions = await buildOfferSubmissions(req, offer, position);
+ return buildOfferSubmissions(req, offer, position);
+}
+router.post(`${offerCustomerPath}/mail-preview`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
+ const submissions = await prepareOptionOffers(req);
+ res.set('Cache-Control', 'private, no-store');
+ sendEnvelope(res, { data: submissions.map(offer => offerMailPreview(offer)) });
+}));
+router.post(`${offerCustomerPath}/send`, ...offerCustomerGuard, asyncHandler(async (req, res) => {
+ const submissions = await prepareOptionOffers(req);
  await queueOptionOffers(req.database, submissions);
  res.set('Cache-Control', 'private, no-store');
  sendEnvelope(res, { status: 202, data: { customers: submissions.map(item => item.customerId) } });

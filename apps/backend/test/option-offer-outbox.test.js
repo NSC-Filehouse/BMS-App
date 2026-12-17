@@ -67,6 +67,25 @@ test.beforeEach(() => {
   config.offerApi.environment = 'produktiv';
 });
 
+test('manual mail keeps edits through queueing and retries with the confirmed BMS values', async () => {
+  config.optionOfferMail.customerDeliveryEnabled = true;
+  const input = { ...fruOffer, kind: 'app', mailText: 'Wie besprochen, Angebot {Angebotsnummer}.\n\n{Gültigkeit}' };
+  await withSqlTransaction('mock', ({ query }) => queueManualOffer(query, input, 81, offer.senderCode));
+  const offerJson = calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1];
+  const messages = [];
+  for (const attempt of [1, 2]) {
+    await deliverOffer({ submitMail: async mail => { messages.push(mail); return { id: 'm', status: 'Pending' }; } },
+      { ...row, offerJson, attempt, status: 'sending' });
+  }
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].body, messages[1].body);
+  assert.match(messages[0].body, /Wie besprochen, Angebot AN-42\.<br><br>Dieses Angebot ist bis einschließlich 31\.01\.2027 gültig\./);
+  assert.equal(messages[0].body.match(/31\.01\.2027/g).length, 1);
+  assert.match(messages[0].body, /Dieses Angebot ist freibleibend/);
+  assert.deepEqual(messages[0].to, [{ address: offer.recipientEmail }]);
+  assert.equal(messages[0].attachments.length, 3);
+});
+
 test('accepted mail keeps its MailService ID and creates no ERP activity yet', async () => {
   await deliverOffer({
     submitMail: async request => {

@@ -5,6 +5,7 @@ const { requirePilotFeature } = require('../middlewares/pilot-feature.middleware
 const { resolveVlDatabase } = require('../vl-source');
 const { loadCustomerOfferAudience, loadOfferContacts } = require('../options/customer-offers');
 const { buildCustomerOfferSubmissions } = require('../options/offer-submission');
+const { offerMailPreview } = require('../options/offer-documents');
 const { stockOfferMailEnabled, queueOptionOffers } = require('../db/option-offer-outbox');
 const { loadStockOfferPackaging } = require('../offers/erp-mail');
 const { offerDurationOptions } = require('../offers/duration');
@@ -70,17 +71,26 @@ module.exports = function registerProductOffers(router, loadProductDetail) {
     sendEnvelope(res, { data: item.warehouse ? [item.warehouse] : [] });
   }));
 
-  router.post(`${path}/send`, ...gate, asyncHandler(async (req, res) => {
+  async function prepareStockOffers(req, res) {
     if (!await stockOfferMailEnabled(req.database)) {
       throw createHttpError(503, 'Der Versand von Artikelangeboten ist noch nicht freigegeben.', { code: 'OPTION_OFFER_SEND_DISABLED' });
     }
     const { item, stockPositionKey, readOnly, loadAudience } = await context(req, res, true);
     const remainingKg = item.unit.trim().toLowerCase() === 'kg' ? item.availableAmount : 0;
     if (readOnly || !(remainingKg > 0)) throw createHttpError(422, 'Für diese VL-Position steht keine Angebotsmenge zur Verfügung.');
-    const submissions = await buildCustomerOfferSubmissions(req, {
+    return buildCustomerOfferSubmissions(req, {
       stockPositionKey, remainingKg, stockOrderPosition: item.beNumber, stockStorageId: item.storageId,
       pricePerTonne: item.stockCostPerTonne,
     }, loadAudience);
+  }
+
+  router.post(`${path}/mail-preview`, ...gate, asyncHandler(async (req, res) => {
+    const submissions = await prepareStockOffers(req, res);
+    sendEnvelope(res, { data: submissions.map(offer => offerMailPreview(offer)) });
+  }));
+
+  router.post(`${path}/send`, ...gate, asyncHandler(async (req, res) => {
+    const submissions = await prepareStockOffers(req, res);
     await queueOptionOffers(req.database, submissions);
     sendEnvelope(res, { status: 202, data: { customers: submissions.map(item => item.customerId) } });
   }));
