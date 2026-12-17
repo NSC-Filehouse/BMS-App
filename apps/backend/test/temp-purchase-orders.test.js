@@ -301,11 +301,12 @@ test('every purchase route still rejects ordinary users before accessing data', 
   assert.equal(f.calls.length, 0);
 });
 
-for (const identity of [
-  { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true },
-  { ...ordinaryUser, mainCompanyId: 3 },
-]) test(`${identity.shortCode} can load supplier defaults, save and hand off purchases from ERP history and options in FRU`, async () => {
-  const fru = { companyId: 3, shortName: 'FRU' };
+for (const [identity, companyId, shortName] of [
+  [{ shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true }, 3, 'FRU'],
+  [{ ...ordinaryUser, mainCompanyId: 3 }, 3, 'FRU'],
+  [{ ...ordinaryUser, mainCompanyId: 5 }, 5, 'POL'],
+]) test(`${identity.shortCode} can load supplier defaults, save and hand off purchases from ERP history and options in ${shortName}`, async () => {
+  const mandant = { companyId, shortName };
   for (const fromOption of [false, true]) {
     const f = fixture({ routing: true, supplier: { kd_Name1: 'Lieferant', kd_Zahltext: 19 } });
     const input = body();
@@ -314,9 +315,9 @@ for (const identity of [
       Object.assign(input.positions[0], { articleIndex: 'NEW', optionId: 7, optionPositionId: 11,
         supplierConfirmed: true, articleConfirmed: true, amount: 1000 });
     }
-    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, fru);
+    const defaults = await routedRequest(f.router, 'GET', '/purchase-order-options', identity, mandant);
     assert.equal(defaults.data.defaults.paymentConditionId, 19);
-    const post = (url, body) => routedRequest(f.router, 'POST', url, identity, { ...fru, body });
+    const post = (url, body) => routedRequest(f.router, 'POST', url, identity, { ...mandant, body });
     const { data: draft } = await post('/temp-purchase-orders', input);
     assert.equal(draft.status, 0);
     assert.equal(draft.createdBy, identity.shortCode);

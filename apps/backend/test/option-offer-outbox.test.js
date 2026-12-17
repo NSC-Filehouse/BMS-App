@@ -137,15 +137,19 @@ test('own test-mandant previews stay internal and mark both reply buttons for th
   }
 });
 
-test('new mail is queued for the customer only for a Frupack employee in FRU using productive MAJA', async () => {
+test('only FRU and POL employees in their own mandant can queue customer mail using productive MAJA', async () => {
   config.optionOfferMail.customerDeliveryEnabled = true;
-  config.optionOfferMail.customerDeliveryMandantIds = [3, 5];
-  config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3,angebot@mlpolymer.de|5';
+  config.optionOfferMail.customerDeliveryMandantIds = [2, 3, 5];
+  config.optionOfferMail.replyAddresses = 'angebot@mlplastics.de|2,angebot@frupack.de|3,angebot@mlpolymer.de|5';
   for (const [changes, environment, replyAddress] of [
     [{}, 'produktiv', 'angebot@frupack.de'],
     [{ senderCompanyId: 2 }, 'produktiv', null],
     [{ senderCompanyId: null }, 'produktiv', null],
-    [{ companyId: 5, senderCompanyId: 5 }, 'produktiv', null],
+    [{ companyId: 5, senderCompanyId: 5 }, 'produktiv', 'angebot@mlpolymer.de'],
+    [{ companyId: 5, senderCompanyId: 3 }, 'produktiv', null],
+    [{ companyId: 3, senderCompanyId: 5 }, 'produktiv', null],
+    [{ companyId: 2, senderCompanyId: 2 }, 'produktiv', null],
+    [{ companyId: 5, senderCompanyId: 5 }, 'test', null],
     [{ erpApi: false }, 'produktiv', null],
     [{}, 'test', null],
   ]) {
@@ -155,6 +159,25 @@ test('new mail is queued for the customer only for a Frupack employee in FRU usi
     const stored = JSON.parse(calls.find(call => call.sql.includes('INSERT INTO BMSApp.OptionOfferDocument')).params[1]);
     assert.equal(stored.replyAddress, replyAddress, JSON.stringify({ changes, environment }));
   }
+});
+
+test('POL customer dispatch respects the configured mandants and uses the ML Polymer mailbox', async () => {
+  config.optionOfferMail.customerDeliveryEnabled = true;
+  config.optionOfferMail.replyAddresses = 'angebot@frupack.de|3,angebot@mlpolymer.de|5';
+  const polOffer = { ...fruOffer, companyId: 5, senderCompanyId: 5, replyAddress: 'angebot@mlpolymer.de' };
+  const draft = { ...row, status: 'sending', offerJson: JSON.stringify(polOffer) };
+  const messages = [];
+  const client = { submitMail: async request => { messages.push(request); return { id: 'm', status: 'Pending' }; } };
+  await deliverOffer(client, draft);
+  assert.equal(messages.length, 0);
+  assert.equal(calls.at(-1).params[0], 'failed');
+  config.optionOfferMail.customerDeliveryMandantIds = [3, 5];
+  await deliverOffer(client, draft);
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].to, [{ address: offer.recipientEmail }]);
+  assert.deepEqual(messages[0].cc, [{ address: offer.senderEmail }]);
+  assert.equal(messages[0].body.match(/mailto:angebot@mlpolymer\.de/g)?.length, 2);
+  assert.doesNotMatch(messages[0].body, /@frupack\.de/);
 });
 
 test('disabling customer delivery prevents submission of previously queued customer mails', async () => {
