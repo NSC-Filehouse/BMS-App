@@ -37,7 +37,8 @@ test('shared original mail is returned as uncached JSON, never executable HTML',
   assert.equal((sql.match(/\?/g)||[]).length,params.length);
   assert.match(sql,/op_GeloeschtAm IS NULL/);
   assert.match(sql,/op_IstDemo=0/);
-  assert.match(sql,/op_Pruefstatus IN\(N'approved',N'pending'\)/);
+  assert.match(sql,/op_Pruefstatus=N'approved'/);
+  assert.match(sql,/op_Pruefstatus=N'pending' AND o.op_Geschaeftsstatus=N'review'/);
   assert.match(sql,/op_Geschaeftsstatus=N'open'/);
   assert.match(sql,/op_GueltigAb<=\?/);
   assert.match(sql,/EXISTS\(SELECT 1 FROM/);
@@ -94,4 +95,11 @@ test('active content is rejected; legacy PDFs and source images remain supported
   assert.equal(sourceFileType({mime:'image/png'}),'image/png');
   assert.equal(sourceFileType({fileName:'Offer.jpg'}),'image/jpeg');
   assert.throws(()=>sourceFileType({fileName:'offer.html'}),error=>error.status===415);
+});
+
+test('even executive access to released options does not include pending documents',async()=>{
+  identity={shortCode:'DME',personNumber:2,userId:'meyer',active:true};
+  await fetch(base+'/mail');
+  assert.match(calls[0].sql,/op_Pruefstatus=N'approved'/);
+  assert.doesNotMatch(calls[0].sql,/pending/);
 });

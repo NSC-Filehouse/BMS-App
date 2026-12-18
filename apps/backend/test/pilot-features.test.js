@@ -9,7 +9,7 @@ test('pilot features belong to the three verified employee identities', () => {
     ['AKI', 1, 'Kimaz'], ['MFR', 130, 'M.Frank'], ['NSC', 227, 'n.schroeder'],
   ]) {
     assert.deepEqual(pilotFeaturesForIdentity({ shortCode, personNumber, userId, active: true }), {
-      offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionsVlPreview: true,
+      offers: true, offerToOrder: true, linkedProcurement: true, purchaseOrders: true, options: true, optionReview: true, optionsVlPreview: true,
       vlRedesign: shortCode === 'NSC' || shortCode === 'AKI', forecast: true, frupackGroupVl: true,
     });
   }

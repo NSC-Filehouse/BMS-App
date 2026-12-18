@@ -219,8 +219,8 @@ async function loadPositions(orderId, query = null) {
       [tbp_foreign_stock] AS foreignStock,[OptionID] AS optionId,[OptionPositionID] AS optionPositionId,
       [tbp_option_mfi_acknowledged] AS acknowledgeUnverifiedMfi, ${delivery.loadingLocation} AS optionLoadingLocationText
     FROM ${TEMP_PURCHASE_POSITION_TABLE} p
-    LEFT JOIN ${appTableSql('options')} o ON o.op_id=p.OptionID
-    LEFT JOIN ${appTableSql('optionPositions')} optionPosition ON optionPosition.opp_id=p.OptionPositionID
+    LEFT JOIN ${appTableSql('options')} o ON o.op_id=p.OptionID AND o.op_Pruefstatus=N'approved'
+    LEFT JOIN ${appTableSql('optionPositions')} optionPosition ON optionPosition.opp_id=p.OptionPositionID AND optionPosition.opp_op_id=o.op_id
     WHERE [tbp_tb_id] = ?
     ORDER BY [tbp_line_no] ASC
   `, [orderId]);

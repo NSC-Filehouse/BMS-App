@@ -101,36 +101,46 @@ async function confirmArticleNameRule(database, optionId, positionId, selection,
       || current.opp_AktuellerAbgleichID !== source.opp_AktuellerAbgleichID) {
       throw createHttpError(409, 'Die Option wurde zwischenzeitlich geändert. Bitte erneut laden.', { code: 'OPTION_CHANGED' });
     }
-    const availability = await query(`SELECT COL_LENGTH(N'BMSApp.OptionArticleNameRule', N'SupplierKey') AS ruleTable,
-      OBJECT_ID(N'BMSApp.OptionArticleNameRuleMandant', N'U') AS mandantTable`);
-    if (!availability.rows[0]?.ruleTable || !availability.rows[0]?.mandantTable) {
-      throw createHttpError(503, 'Das Speichern von Artikelregeln ist noch nicht verfügbar.', { code: 'OPTION_ARTICLE_RULE_NOT_READY' });
-    }
-    const rule = await query(`SELECT 1 FROM BMSApp.OptionArticleNameRule WITH (UPDLOCK, HOLDLOCK)
-      WHERE IsTest=? AND OptionNameKey=CONVERT(CHAR(64),?)`, [test, key]);
-    if (!rule.rows.length) {
-      await query(`INSERT BMSApp.OptionArticleNameRule (IsTest, OptionNameKey, OptionName, ArticleName, CreatedBy, SupplierKey)
-        VALUES (?, ?, ?, ?, ?, ?)`, [test, key, source.articleName, article.articleName, actor, supplier]);
-    }
-    const mandantId = Number(database.firmaId);
-    const target = await query(`SELECT ArticleIndex AS articleIndex FROM BMSApp.OptionArticleNameRuleMandant
-      WHERE IsTest=? AND OptionNameKey=? AND MandantId=?`, [test, key, mandantId]);
-    if (target.rows.length && String(target.rows[0].articleIndex) !== index) {
-      // A retired catalog ID can be replaced. A live conflicting confirmation requires review.
-      if (await articleByIndex(database, String(target.rows[0].articleIndex))) {
-        throw createHttpError(409, 'Für diesen Optionsnamen wurde bereits ein anderer Artikel bestätigt.', { code: 'OPTION_ARTICLE_RULE_CONFLICT' });
-      }
-      await query(`UPDATE BMSApp.OptionArticleNameRuleMandant SET ArticleIndex=?, SourcePositionId=?,
-        ConfirmedBy=?, ConfirmedAt=SYSUTCDATETIME() WHERE IsTest=? AND OptionNameKey=? AND MandantId=?`,
-      [index, Number(current.opp_id), actor, test, key, mandantId]);
-    }
-    if (!target.rows.length) {
-      await query(`INSERT BMSApp.OptionArticleNameRuleMandant
-        (IsTest, OptionNameKey, MandantId, ArticleIndex, SourcePositionId, ConfirmedBy) VALUES (?, ?, ?, ?, ?, ?)`,
-      [test, key, mandantId, index, Number(current.opp_id), actor]);
-    }
+    await persistNameRule(query, database, current, article, actor);
   });
   return { articleIndex: index, articleName: article.articleName };
 }
 
-module.exports = { resolveArticleNameRule, confirmArticleNameRule, loadArticleNameConfirmation, revokeArticleNameConfirmation };
+// Called inside the same transaction as the release or individual confirmation.
+async function persistNameRule(query, database, source, article, actor) {
+  const test = isTestMandant(database);
+  const supplier = articleRuleSupplierKey(source);
+  const key = optionNameKey(source.articleName, supplier);
+  if (!key) throw createHttpError(422, 'Bitte Anbieter und Produkt prüfen.');
+  const index = String(article.articleIndex);
+  const availability = await query(`SELECT COL_LENGTH(N'BMSApp.OptionArticleNameRule', N'SupplierKey') AS ruleTable,
+    OBJECT_ID(N'BMSApp.OptionArticleNameRuleMandant', N'U') AS mandantTable`);
+  if (!availability.rows[0]?.ruleTable || !availability.rows[0]?.mandantTable) {
+    throw createHttpError(503, 'Das Speichern von Artikelregeln ist noch nicht verfügbar.', { code: 'OPTION_ARTICLE_RULE_NOT_READY' });
+  }
+  const rule = await query(`SELECT 1 FROM BMSApp.OptionArticleNameRule WITH (UPDLOCK, HOLDLOCK)
+    WHERE IsTest=? AND OptionNameKey=CONVERT(CHAR(64),?)`, [test, key]);
+  if (!rule.rows.length) {
+    await query(`INSERT BMSApp.OptionArticleNameRule (IsTest, OptionNameKey, OptionName, ArticleName, CreatedBy, SupplierKey)
+      VALUES (?, ?, ?, ?, ?, ?)`, [test, key, source.articleName, article.articleName, actor, supplier]);
+  }
+  const mandantId = Number(database.firmaId);
+  const target = await query(`SELECT ArticleIndex AS articleIndex FROM BMSApp.OptionArticleNameRuleMandant
+    WHERE IsTest=? AND OptionNameKey=? AND MandantId=?`, [test, key, mandantId]);
+  if (target.rows.length && String(target.rows[0].articleIndex) !== index) {
+    // A retired catalog ID can be replaced. A live conflicting confirmation requires review.
+    if (await articleByIndex(database, String(target.rows[0].articleIndex))) {
+      throw createHttpError(409, 'Für diesen Optionsnamen wurde bereits ein anderer Artikel bestätigt.', { code: 'OPTION_ARTICLE_RULE_CONFLICT' });
+    }
+    await query(`UPDATE BMSApp.OptionArticleNameRuleMandant SET ArticleIndex=?, SourcePositionId=?,
+      ConfirmedBy=?, ConfirmedAt=SYSUTCDATETIME() WHERE IsTest=? AND OptionNameKey=? AND MandantId=?`,
+    [index, Number(source.opp_id), actor, test, key, mandantId]);
+  }
+  if (!target.rows.length) {
+    await query(`INSERT BMSApp.OptionArticleNameRuleMandant
+      (IsTest, OptionNameKey, MandantId, ArticleIndex, SourcePositionId, ConfirmedBy) VALUES (?, ?, ?, ?, ?, ?)`,
+    [test, key, mandantId, index, Number(source.opp_id), actor]);
+  }
+}
+
+module.exports = { persistNameRule, resolveArticleNameRule, confirmArticleNameRule, loadArticleNameConfirmation, revokeArticleNameConfirmation };

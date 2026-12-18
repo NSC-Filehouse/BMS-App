@@ -27,6 +27,9 @@ export default function Start({ selectionMode = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
+  const from = location.state?.from;
+  const optionPath = /^\/options\/\d+$/.test(from?.pathname)
+    ? from.pathname + (from.search === '?review=1' ? from.search : '') : null;
   const noPermissionText = t('start_no_permission_text');
 
   const [selected, setSelected] = React.useState(() => getMandant());
@@ -76,7 +79,7 @@ export default function Start({ selectionMode = false }) {
         }
 
         if (!selectionMode) {
-          const previousRoute = new URLSearchParams(location.search).get('resume') === '0'
+          const previousRoute = optionPath || new URLSearchParams(location.search).get('resume') === '0'
             ? null
             : getLastRoute({
               userId: meRes?.identityResolved ? meRes.samAccountName : '',
@@ -90,13 +93,13 @@ export default function Start({ selectionMode = false }) {
           }
           const mainMandant = allowed.find((mandant) => mandant.isMain);
           if (!mainMandant) {
-            navigate('/mandants/select', { replace: true });
+            navigate('/mandants/select', { replace: true, ...(optionPath && {state:{from}}) });
             return;
           }
 
           setMandant(mainMandant.name);
           setSelected(mainMandant.name);
-          navigate('/customers', { replace: true });
+          navigate(optionPath || '/customers', { replace: true });
         }
       } catch (e) {
         if (!alive) return;
@@ -108,7 +111,7 @@ export default function Start({ selectionMode = false }) {
     })();
 
     return () => { alive = false; };
-  }, [location.search, navigate, retry, selectionMode, t]);
+  }, [location.search, optionPath, from, navigate, retry, selectionMode, t]);
 
   return (
     <Box sx={{ maxWidth: 720, width: '100%', minWidth: 0, mx: 'auto' }}>
@@ -176,7 +179,7 @@ export default function Start({ selectionMode = false }) {
                   onClick={() => {
                     setSelected(m.name);
                     setMandant(m.name);
-                    navigate('/customers', { replace: true });
+                    navigate(optionPath || '/customers', { replace: true });
                   }}
                 >
                   <ListItemText primary={m.name} />
@@ -188,7 +191,7 @@ export default function Start({ selectionMode = false }) {
               <Button
                 variant="contained"
                 disabled={!selected}
-                onClick={() => navigate('/customers', { replace: true })}
+                onClick={() => navigate(optionPath || '/customers', { replace: true })}
               >
                 {t('start_continue')}
               </Button>

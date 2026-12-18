@@ -6,11 +6,13 @@ const { AKI, PBO, KMU, matchesActiveIdentity, hasDelegatedAkiReadAccess } = requ
 // These identities are resolved from the active FX employee record using the
 // SSO SAM account. Matching all fields avoids granting access to a reused code.
 const OFFER_ORDER_USER = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder' };
-const PILOT_USERS = [
-  AKI,
-  { shortCode: 'MFR', personNumber: 130, userId: 'm.frank' },
-  OFFER_ORDER_USER,
-];
+const MFR = { shortCode: 'MFR', personNumber: 130, userId: 'm.frank' };
+const PILOT_USERS = [AKI, MFR, OFFER_ORDER_USER];
+
+const REVIEW_MAIL_USERS = [PBO, KMU, { shortCode: 'TBR', personNumber: 213, userId: 'techen' }];
+function canReviewOptions(identity) {
+  return [AKI, MFR, OFFER_ORDER_USER, ...REVIEW_MAIL_USERS].some(account => matchesActiveIdentity(identity, account));
+}
 
 function hasDocumentAccess(identity, mandant) {
   return identity?.active === true
@@ -27,6 +29,7 @@ function canBuyForeignStock(identity, mandant) {
 function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const matches = account => matchesActiveIdentity(identity, account);
   const pilot = PILOT_USERS.some(matches);
+  const review = canReviewOptions(identity);
   const enabled = hasExecutiveAccess(identity) || pilot;
   const akiReadAccess = readOnly && hasDelegatedAkiReadAccess(identity);
   const visibleFeatures = enabled || akiReadAccess;
@@ -39,7 +42,8 @@ function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
     offerToOrder: orderPurchasingEnabled,
     linkedProcurement: orderPurchasingEnabled,
     purchaseOrders: purchasingEnabled || akiReadAccess || documentAccess,
-    options: purchasingEnabled || akiReadAccess || documentAccess,
+    ...(review && { optionReview: true }),
+    options: (readOnly && review) || purchasingEnabled || akiReadAccess || documentAccess,
     optionsVlPreview: visibleFeatures,
     vlRedesign: matches(AKI) || matches(OFFER_ORDER_USER),
     forecast: visibleFeatures,
@@ -56,4 +60,4 @@ function optionSourceMandant(identity, mandant) {
   return pilotFeaturesForIdentity(identity, { readOnly: false }).options ? null : Number(mandant.firmaId);
 }
 
-module.exports = { pilotFeaturesForIdentity, canReadProcurement, canBuyForeignStock, hasDocumentAccess, optionSourceMandant };
+module.exports = { canReviewOptions, REVIEW_MAIL_USERS, pilotFeaturesForIdentity, canReadProcurement, canBuyForeignStock, hasDocumentAccess, optionSourceMandant };
