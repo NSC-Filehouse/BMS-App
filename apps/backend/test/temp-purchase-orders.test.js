@@ -308,9 +308,10 @@ for (const [identity, companyId, shortName] of [
   [{ ...ordinaryUser, mainCompanyId: 5 }, 5, 'POL'],
 ]) test(`${identity.shortCode} can load supplier defaults, save and hand off purchases from ERP history and options in ${shortName}`, async () => {
   const mandant = { companyId, shortName };
-  for (const fromOption of [false, true]) {
-    const f = fixture({ routing: true, supplier: { kd_Name1: 'Lieferant', kd_Zahltext: 19 } });
+  for (const [fromOption, reserveOrderPosition] of [[false, false], [true, false], [true, true]]) {
+    const f = fixture({ routing: true, procurementEnabled: reserveOrderPosition, supplier: { kd_Name1: 'Lieferant', kd_Zahltext: 19 } });
     const input = body();
+    input.reserveOrderPosition = reserveOrderPosition;
     if (fromOption) {
       input.addressId = 12;
       Object.assign(input.positions[0], { articleIndex: 'NEW', optionId: 7, optionPositionId: 11,
@@ -323,6 +324,10 @@ for (const [identity, companyId, shortName] of [
     assert.equal(draft.status, 0);
     assert.equal(draft.createdBy, identity.shortCode);
     assert.equal(draft.positions[0].optionId, fromOption ? 7 : null);
+    if (reserveOrderPosition) {
+      assert.equal(draft.positions[0].orderPositionId, 180);
+      assert.equal(f.reservations[0].companyId, companyId);
+    }
     assert.equal(draft.paymentConditionId, 19);
     assert.equal(draft.paymentConditionText, '14 Tage netto');
     assert.equal(draft.paymentConditionChanged, false);

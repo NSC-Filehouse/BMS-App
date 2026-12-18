@@ -14,11 +14,23 @@ function canReviewOptions(identity) {
   return [AKI, MFR, OFFER_ORDER_USER, ...REVIEW_MAIL_USERS].some(account => matchesActiveIdentity(identity, account));
 }
 
-function hasDocumentAccess(identity, mandant) {
+function isOwnMandant(identity, mandant) {
   return identity?.active === true
     && Number(mandant?.firmaId) > 0
-    && Number(identity.mainCompanyId) === Number(mandant.firmaId)
-    && config.featureFlags.documentMandants.includes(mandant.shortName);
+    && Number(identity.mainCompanyId) === Number(mandant.firmaId);
+}
+
+function hasOwnProcurementAccess(identity, mandant) {
+  return isOwnMandant(identity, mandant) && !mandant.readOnly && Boolean(identity.shortCode?.trim())
+    && ((Number(mandant.firmaId) === 3 && mandant.shortName === 'FRU')
+      || (Number(mandant.firmaId) === 5 && mandant.shortName === 'POL'))
+    && config.featureFlags.linkedProcurementMandants.includes(mandant.shortName);
+}
+
+function hasDocumentAccess(identity, mandant) {
+  // The linked workflow also needs offers, options and purchases on older FRU-only installations.
+  return isOwnMandant(identity, mandant) && (config.featureFlags.documentMandants.includes(mandant.shortName)
+    || hasOwnProcurementAccess(identity, mandant));
 }
 
 function canBuyForeignStock(identity, mandant) {
@@ -33,7 +45,7 @@ function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const enabled = hasExecutiveAccess(identity) || pilot;
   const akiReadAccess = readOnly && hasDelegatedAkiReadAccess(identity);
   const visibleFeatures = enabled || akiReadAccess;
-  const orderPurchasingEnabled = pilot || matches(KMU) || matches(PBO);
+  const orderPurchasingEnabled = pilot || matches(KMU) || matches(PBO) || hasOwnProcurementAccess(identity, mandant);
   const purchasingEnabled = enabled || orderPurchasingEnabled;
   const documentAccess = hasDocumentAccess(identity, mandant) && (readOnly || !mandant.readOnly);
   return {
@@ -51,8 +63,8 @@ function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   };
 }
 
-function canReadProcurement(identity) {
-  return pilotFeaturesForIdentity(identity).linkedProcurement || hasDelegatedAkiReadAccess(identity);
+function canReadProcurement(identity, mandant) {
+  return pilotFeaturesForIdentity(identity, { mandant }).linkedProcurement || hasDelegatedAkiReadAccess(identity);
 }
 
 function optionSourceMandant(identity, mandant) {

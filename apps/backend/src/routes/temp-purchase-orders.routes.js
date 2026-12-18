@@ -631,7 +631,7 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
     }
     if (!latestByArticle.has(position.articleIndex)) latestByArticle.set(position.articleIndex, await loadLatestPurchase(req.database, supplierId, position.articleIndex));
     const latest = latestByArticle.get(position.articleIndex);
-    if (!latest && !pilotFeaturesForIdentity(req.userIdentity).linkedProcurement) {
+    if (!latest && !pilotFeaturesForIdentity(req.userIdentity, { mandant: req.database, readOnly: false }).linkedProcurement) {
       throw createHttpError(400, 'Der Artikel gehört nicht zum gewählten Lieferanten.', { code: 'PURCHASE_POSITION_INVALID' });
     }
     const historicalPackaging = latest && (stored ? existing?.packagingType : latest.originalPackagingType);
@@ -754,7 +754,7 @@ router.get('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
       && !(await getCustomerAccessScope(req.userIdentity, req.database)).isFullAccess)) {
     data.readOnly = true;
   }
-  if (canReadProcurement(req.userIdentity) && await procurementSchemaReady()) {
+  if (canReadProcurement(req.userIdentity, req.database) && await procurementSchemaReady()) {
     data.linkedOrderIds = await loadPurchaseOrderLinks(id, companyId);
   }
   sendEnvelope(res, { status: 200, data, meta: { mandant: req.mandant }, error: null });
@@ -826,7 +826,7 @@ router.post('/temp-purchase-orders', requireMandant, requirePurchaseOrders, atta
   parsePurchaseBody(req);
   const reserveOrderPosition = req.body?.reserveOrderPosition === true || req.body?.reserveOrderPosition === 'true';
   if (reserveOrderPosition) {
-    assertProcurementAccess(req.userIdentity);
+    assertProcurementAccess(req.userIdentity, req.database);
     if (!isUuid(req.body?.clientRequestId) || req.body?.positions?.length !== 1) {
       throw createHttpError(400, 'Für die vorgezogene Bestellung ist eine einzelne Auftragsposition erforderlich.', {
         code: 'PURCHASE_RESERVATION_INVALID',
@@ -908,7 +908,7 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
       contact?.id ?? null, loading.warehouseId, loading.customerId, loading.id, reference, currency,
       positions.some(position => position.foreignStock), id, companyId]);
     if (linked.length) {
-      assertProcurementAccess(req.userIdentity);
+      assertProcurementAccess(req.userIdentity, req.database);
       const byId = new Map(positions.map((position) => [Number(position.id), position]));
       if (byId.size !== linked.length || positions.length !== linked.length || linked.some((saved) => {
         const edited = byId.get(Number(saved.id));
@@ -969,7 +969,7 @@ async function finalizePurchase(req, id, { draftOnly = false, linkedOnly = false
     if (!row) throw createHttpError(404, 'Bestellung nicht gefunden.', { code: 'RESOURCE_NOT_FOUND' });
     const positions = await loadPositions(id, query);
     const linked = checkProcurement ? await linkedPurchasePositions(query, id) : [];
-    if (linked.length) assertProcurementAccess(req.userIdentity);
+    if (linked.length) assertProcurementAccess(req.userIdentity, req.database);
     if (linkedOnly && !linked.length) return { mapped: mapOrder(row, positions), alreadyFinalized: true };
     if ((draftOnly && normalizeStatus(row.status) !== STATUS.DRAFT)
       || [STATUS.APP_FINALIZED, STATUS.CS_ACCEPTED].includes(normalizeStatus(row.status))) return { mapped: await withPurchaseOrderAttachments(mapOrder(row, positions), query), alreadyFinalized: true };

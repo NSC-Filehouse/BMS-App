@@ -227,7 +227,7 @@ function payload(overrides = {}) {
 function request(method, body, userIdentity = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true }) {
   const route = router.stack.find(layer => layer.route?.path === (method === 'post' ? '/temp-orders' : '/temp-orders/:id') && layer.route.methods[method]).route;
   return new Promise((resolve, reject) => {
-    const req = { body, params: { id: String(order?.ta_id || 42) }, query: {}, files: [], userIdentity, mandant: 'Frupack', database: { firmaId: 3, databaseName: 'BMS.FRU' } };
+    const req = { body, params: { id: String(order?.ta_id || 42) }, query: {}, files: [], userIdentity, mandant: 'Frupack', database: { firmaId: 3, shortName: 'FRU', databaseName: 'BMS.FRU' } };
     const res = { status: () => res, json: resolve };
     route.stack.at(-1).handle(req, res, reject);
   });
@@ -283,6 +283,8 @@ test('coupled creation stores an explicit VL remainder, both references and one 
     incotermId: 2, procurementRequestId: '35f27c04-0b5f-4367-9f79-2ec0259a5331', positions: [position],
   });
   await assert.rejects(request('post', input, { shortCode: 'AD' }), { status: 403 });
+  const employee = { shortCode: 'AD', mainCompanyId: 3, active: true };
+  await assert.rejects(request('post', input, { ...employee, mainCompanyId: 5 }), { status: 403 });
   failPurchase = true;
   await assert.rejects(request('post', input), /Simulated purchase insert failure/);
   assert.equal(order, null);
@@ -290,7 +292,7 @@ test('coupled creation stores an explicit VL remainder, both references and one 
   assert.equal(purchases.length, 0);
 
   failPurchase = false;
-  const result = await request('post', input);
+  const result = await request('post', input, employee);
   assert.equal(result.data.procurement.status, 'purchase');
   assert.equal(purchases[0].status, 1);
   assert.equal(purchases[0].amount, 60);
@@ -301,7 +303,7 @@ test('coupled creation stores an explicit VL remainder, both references and one 
   assert.equal(savedPositions[1].tap_be_number, base.beNumber);
   assert.deepEqual(savedPositions.map((row) => row.tap_amount_in_kg), [60, 40]);
 
-  const retry = await request('post', input);
+  const retry = await request('post', input, employee);
   assert.equal(retry.data.id, result.data.id);
   assert.equal(purchases.length, 1);
   assert.equal(savedPositions.length, 2);

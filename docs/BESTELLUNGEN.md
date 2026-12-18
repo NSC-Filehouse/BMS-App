@@ -164,7 +164,21 @@ werden weiterhin von dieser Übernahme gesetzt. Schema-Installation, produktive
 Datenänderungen und ein Serverneustart werden durch einen Code-Push nicht
 automatisch ausgeführt.
 
-## Kundenauftrag mit vorgelagerter Beschaffung (NSC-Pilot)
+## Kundenauftrag mit vorgelagerter Beschaffung
+
+Aktive Mitarbeiter mit Kürzel können im eigenen, beschreibbaren Hauptmandanten
+Frupack Deutschland (`FRU`, ID 3) oder ML Polymer (`POL`, ID 5) Kundenaufträge
+und Bestellungen verknüpfen. `BMS_LINKED_PROCUREMENT_MANDANTS` enthält standardmäßig
+`FRU,POL` und schließt die dafür benötigten Belegrechte ein. Eine leere Liste
+deaktiviert diese Firmenfreigabe. Die persönlichen Rechte von AKI, MFR, NSC, PBO
+und KMU sowie der separate Zugriff über `BMS_DOCUMENT_MANDANTS` bleiben bestehen.
+
+In einer freigegebenen Optionsposition startet „Auftrag“ die Bestandsprüfung.
+Ohne verfügbaren Bestand öffnet sich die Bestellung zuerst. Nach dem Speichern
+übernimmt die App die Bestellposition in den Kundenauftrag. Bei vorhandenem
+Bestand wird zunächst die Auftragsmenge erfasst. Falls keine VL-Position die
+Menge deckt, führt die App zur Bestellung. Bei einer Angebotsübernahme sind die
+Mengen bereits bekannt und die App prüft jede Position vor der Auftragserfassung.
 
 Beim Speichern legt die App den Kundenauftrag und je zu beschaffender
 Auftragsposition eine Bestellung mit den beidseitigen Positionsreferenzen in
@@ -189,8 +203,7 @@ bestehende Abschlussaktion an BMS übergeben. Der normale Entwurfs-Reminder
 überspringt verknüpfte Entwürfe. Für NSC zählt er zusätzlich eigenständige
 Bestellentwürfe.
 
-Für den Pilotstart den aktuellen Installer in der zentralen Testdatenbank
-anwenden. Die Rückgabe im Testmandanten mit Status 2, Einzel- und
+Die Rückgabe im Testmandanten mit Status 2, Einzel- und
 Mehrfachpositionen, verzögerter VL und dem bestehenden Mail-/Push-Ablauf
 prüfen.
 

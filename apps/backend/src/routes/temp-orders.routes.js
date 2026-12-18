@@ -1274,7 +1274,7 @@ async function loadPositionSummariesForOrders(orderIds) {
 }
 
 router.get('/temp-orders/procurement/stock', requireMandant, asyncHandler(async (req, res) => {
-  assertProcurementAccess(req.userIdentity);
+  assertProcurementAccess(req.userIdentity, req.database);
   const articleIndex = asText(req.query.articleIndex).slice(0, 50);
   if (!articleIndex) throw createHttpError(400, 'Artikel fehlt.');
   const draft = await prepareOfferOrder(req, { positions: [{ articleIndex, quantity: 1, unit: 'kg' }] });
@@ -1464,7 +1464,7 @@ router.get('/temp-orders', requireMandant, asyncHandler(async (req, res) => {
   const orderIds = (rows || []).map((row) => row.id);
   const [summariesByOrderId, procurementByOrderId] = await Promise.all([
     loadPositionSummariesForOrders(orderIds),
-    orderIds.length && canReadProcurement(req.userIdentity) && await procurementSchemaReady()
+    orderIds.length && canReadProcurement(req.userIdentity, req.database) && await procurementSchemaReady()
       ? loadOrderProcurementStatuses(orderIds, companyId) : new Map(),
   ]);
 
@@ -1558,7 +1558,7 @@ router.get('/temp-orders/:id', requireMandant, asyncHandler(async (req, res) => 
         && !(await getCustomerAccessScope(userIdentity, req.database)).isFullAccess) ? { readOnly: true } : {}),
       mail: await loadOrderMailState(row.ta_id),
       customerRequirements,
-      ...(canReadProcurement(userIdentity) && await procurementSchemaReady()
+      ...(canReadProcurement(userIdentity, req.database) && await procurementSchemaReady()
         ? { procurement: await loadOrderProcurement(id, companyId) } : {}),
     },
     meta: { mandant: req.mandant, id },
@@ -1926,7 +1926,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
     }
   }
   if (hasProcurement) {
-    assertProcurementAccess(userIdentity);
+    assertProcurementAccess(userIdentity, req.database);
     if (!orderRequestUuid.test(procurementRequestId)) {
       throw createHttpError(400, 'Anfragekennung für die Beschaffung fehlt.', { code: 'PROCUREMENT_REQUEST_ID_INVALID' });
     }
@@ -3114,7 +3114,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
   const storedPositionsById = new Map((storedPositionRows || []).map((row) => [Number(row.id), row]));
   const linked = [...storedPositionsById.values()].some((position) => position.purchasePositionId);
   if (linked) {
-    assertProcurementAccess(userIdentity);
+    assertProcurementAccess(userIdentity, req.database);
     const retained = new Set(positionsInput.map((position) => Number(position.id)));
     if (retained.size !== positionsInput.length || retained.size !== storedPositionsById.size
       || positionsInput.some((position) => {
@@ -3613,7 +3613,7 @@ router.delete('/temp-orders/:id', requireMandant, asyncHandler(async (req, res) 
         WHERE p.tap_ta_id=? AND b.tb_company_id=?
       `, [id, companyId])).rows;
       if (purchases.length) {
-        assertProcurementAccess(userIdentity);
+        assertProcurementAccess(userIdentity, req.database);
         await query(`
           UPDATE pp SET tbp_order_position_id=NULL FROM ${PROCUREMENT_PURCHASE_POSITIONS} pp
           JOIN ${TEMP_ORDER_POSITION_TABLE} p ON p.tap_id=pp.tbp_order_position_id

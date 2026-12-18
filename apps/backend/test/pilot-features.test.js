@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const config = require('../src/config');
-const { canBuyForeignStock, pilotFeaturesForIdentity } = require('../src/pilot-features');
+const { canBuyForeignStock, canReadProcurement, optionSourceMandant, pilotFeaturesForIdentity } = require('../src/pilot-features');
 const { canViewAllOffers, canEditAllOffers, canRollbackOwnOffer } = require('../src/offers/read-access');
 
 test('pilot features belong to the three verified employee identities', () => {
@@ -109,17 +109,45 @@ test('ordinary FRU and POL employees can work with documents only in their own a
     assert.equal(features.offers, allowed);
     assert.equal(features.purchaseOrders, allowed);
     assert.equal(features.options, allowed);
-    assert.equal(features.offerToOrder, false);
-    assert.equal(features.linkedProcurement, false);
+    assert.equal(features.offerToOrder, allowed);
+    assert.equal(features.linkedProcurement, allowed);
+    assert.equal(canReadProcurement(user, mandant), allowed);
+    assert.equal(features.optionReview, undefined);
+    assert.equal(features.foreignStockPurchase, undefined);
     assert.equal(canViewAllOffers({ userIdentity: user, database: mandant }), allowed);
     assert.equal(canEditAllOffers({ userIdentity: user, database: mandant }), allowed);
     assert.equal(canRollbackOwnOffer(user), false);
   }
   for (const [user, mandant] of [[identity, fru], [polymer, pol]]) {
     const readOnly = { ...mandant, readOnly: true };
+    assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly }).linkedProcurement, false);
+    assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly }).offerToOrder, false);
+    assert.equal(pilotFeaturesForIdentity({ ...user, shortCode: ' ' }, { mandant }).linkedProcurement, false);
+    assert.equal(optionSourceMandant(user, mandant), mandant.firmaId);
     assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly }).offers, true);
     assert.equal(pilotFeaturesForIdentity(user, { mandant: readOnly, readOnly: false }).offers, false);
     assert.equal(canEditAllOffers({ userIdentity: user, database: readOnly }), false);
     assert.equal(pilotFeaturesForIdentity({ ...user, shortCode: null }, { mandant, readOnly: false }).offers, false);
   }
+});
+
+test('POL procurement includes the required documents on a legacy FRU installation and can be disabled separately', t => {
+  const { featureFlags } = config;
+  t.after(() => { config.featureFlags = featureFlags; });
+  config.featureFlags = { ...featureFlags, documentMandants: ['FRU'] };
+  const user = { active: true, mainCompanyId: 5, shortCode: 'AD' };
+  const mandant = { firmaId: 5, shortName: 'POL' };
+  for (const readOnly of [true, false]) {
+    const features = pilotFeaturesForIdentity(user, { mandant, readOnly });
+    for (const name of ['offers', 'purchaseOrders', 'options', 'offerToOrder', 'linkedProcurement']) {
+      assert.equal(features[name], true, name);
+    }
+  }
+  assert.equal(pilotFeaturesForIdentity(user, { mandant: { ...mandant, shortName: 'FRU' } }).linkedProcurement, false);
+  config.featureFlags.linkedProcurementMandants = ['FRU'];
+  assert.equal(pilotFeaturesForIdentity(user, { mandant }).linkedProcurement, false);
+  assert.equal(pilotFeaturesForIdentity(user, { mandant }).offers, false);
+  config.featureFlags.documentMandants = ['FRU', 'POL'];
+  assert.equal(pilotFeaturesForIdentity(user, { mandant }).offers, true);
+  assert.equal(pilotFeaturesForIdentity(user, { mandant }).offerToOrder, false);
 });

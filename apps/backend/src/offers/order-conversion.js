@@ -36,8 +36,8 @@ function canConvertSentOffer(req, offer) {
 }
 
 async function readOfferForOrder(query, req, offerId, owner, locked = false) {
-  const pilot = pilotFeaturesForIdentity(req.userIdentity).offerToOrder;
-  if (!pilot && (req.database.readOnly || Number(req.database.firmaId) === 0 || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).offers)) {
+  const { offerToOrder, offers } = pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database });
+  if (!offerToOrder && (req.database.readOnly || Number(req.database.firmaId) === 0 || !offers)) {
     throw createHttpError(403, 'Angebotsübernahme nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
   }
   if (!await hasOfferOrderSchema(query)) {
@@ -49,7 +49,7 @@ async function readOfferForOrder(query, req, offerId, owner, locked = false) {
   if (!offer) {
     throw createHttpError(404, 'Angebot nicht gefunden.', { code: 'OFFER_NOT_FOUND' });
   }
-  if (!pilot && !canConvertSentOffer(req, offer)) {
+  if (!offerToOrder && !canConvertSentOffer(req, offer)) {
     throw createHttpError(403, 'Angebotsübernahme nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
   }
   if ([1, apiPendingStatus].includes(offer.status)) {

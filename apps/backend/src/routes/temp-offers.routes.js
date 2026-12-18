@@ -367,7 +367,7 @@ router.get(
     await customer(req, offer.customerId);
     const draft = await prepareOfferOrder(req, offer);
     if (req.query?.preparePurchases === '1' && draft.positions.some((position) => position.requiresPurchase)) {
-      if (!pilotFeaturesForIdentity(req.userIdentity).linkedProcurement) {
+      if (!pilotFeaturesForIdentity(req.userIdentity, { mandant: req.database, readOnly: false }).linkedProcurement) {
         throw createHttpError(403, 'Für diesen Auftrag fehlt Bestand. Bitte die Beschaffung durch einen berechtigten Mitarbeiter veranlassen.', { code: 'PROCUREMENT_REQUIRED' });
       }
       if (!await procurementSchemaReady()) throw createHttpError(503, 'Die Datenbank muss für die Auftragsbeschaffung aktualisiert werden.', { code: 'PROCUREMENT_SCHEMA_MISSING' });
@@ -436,7 +436,7 @@ router.get(
       && row.status !== 0 && await offerErpSchemaReady(query)) {
       row.erpSubmission = await loadErpSubmission(row.id);
     }
-    if (canReadProcurement(req.userIdentity) && (!row.readOnly || hasDelegatedAkiReadAccess(req.userIdentity))
+    if (canReadProcurement(req.userIdentity, req.database) && (!row.readOnly || hasDelegatedAkiReadAccess(req.userIdentity))
       && await hasOfferOrderSchema(query)) {
       const ids = await loadOfferOrderIds(query, row.id, req.database.firmaId);
       const linkedSchema = ids.length > 0 && await procurementSchemaReady();
