@@ -10,7 +10,7 @@ import { useI18n } from '../utils/i18n.jsx';
 import { getMandant } from '../utils/mandant.js';
 import { navigateToReturn } from '../utils/navigation.js';
 import { confirmedTotalKg, defaultOptionPackagingId, truckOptionAvailability } from '../utils/optionQuantityConfirmation.js';
-import { optionPackagingText } from '../utils/optionDisplay.js';
+import { optionPackagingText, optionPurchaseHint } from '../utils/optionDisplay.js';
 import { purchaseOrderRequestBody } from '../utils/purchaseOrderAttachments.js';
 
 export default function OptionOrderPurchase() {
@@ -103,7 +103,7 @@ export function PurchaseForOrder({ state, offerPosition, directPosition, stockLo
   const remainder = directAmount - requestedAmount;
   const usableLots = remainder > 0 ? stockLots.filter(lot => lot.available >= remainder) : [];
   const selectedLot = usableLots.find(lot => lot.key === stockKey) || (usableLots.length === 1 ? usableLots[0] : null);
-  const stockHint = remainingKg == null ? undefined : t('purchase_max_available', { amount: Number(remainingKg).toLocaleString(lang) });
+  const stockHint = optionPurchaseHint({ remainingKg, orderedKg: availability?.orderedKg }, t, lang) || undefined;
 
   const submit = async (values, sendToBms = false) => {
     if (saving) return;

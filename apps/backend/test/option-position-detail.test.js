@@ -80,12 +80,21 @@ test('partial allocations keep the remaining amount accurate and hide order deta
  assert.deepEqual(purchaseReads[1].params, [3, 1895, 621]);
 });
 
-test('position detail stays unavailable if a purchase reaches status 2 during the detail read', async () => {
- Object.assign(offers[0].positions[0], { quantityMaxKg: 100, orderedKg: 50 });
- optionBecameUnavailable = true;
+test('BMS acceptance during the detail read leaves the remainder orderable and protects only the purchased source', async () => {
+ Object.assign(offers[0].positions[0], { quantityMaxKg: 25000, orderedKg: 10000 });
+ purchases = [{ id: 29, companyId: 3, owner: 'NSC', status: 2, amountKg: 10000 }];
  const response = await fetch(`${base}/options/621/positions/1895`);
- assert.equal(response.status, 404);
- assert.match(purchaseReads[0].sql, /optionPosition\.opp_op_id=o\.op_id AND b\.tb_status=2/);
+ assert.equal(response.status, 200);
+ const { data } = await response.json();
+ assert.equal(data.positions[0].remainingKg, 15000);
+ assert.deepEqual(data.positions[0].purchaseCommitments, [{ orderId: 29, status: 2, amountKg: 10000 }]);
+ assert.equal(data.canDelete, false);
+ assert.equal(data.actionsReadOnly, false);
+ assert.doesNotMatch(purchaseReads[0].sql, /b\.tb_status\s*=\s*2/);
+ const sibling = await (await fetch(`${base}/options/621/positions/1896`)).json();
+ assert.equal(sibling.data.canDelete, true);
+ optionBecameUnavailable = true;
+ assert.equal((await fetch(`${base}/options/621/positions/1895`)).status, 404);
 });
 
 test('deletion requires confirmation and affects only the selected position',async()=>{
@@ -93,6 +102,7 @@ test('deletion requires confirmation and affects only the selected position',asy
  assert.equal((await fetch(url,{method:'DELETE'})).status,422);assert.equal(writes.length,0);
  assert.equal((await fetch(url,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})})).status,204);
  assert.deepEqual(offers[0].positions,[{id:1896}]);
+ assert.match(writes[0].sql,/sourcePosition\.opp_id=p\.opp_id[\s\S]*b\.tb_status=2/);
  assert.match(writes[0].sql,/p\.opp_GeloeschtAm IS NULL/);assert.match(writes[0].sql,/WHERE o\.op_id=\? AND p\.opp_id=\?/);
  assert.equal((await fetch(url)).status,404);
 });

@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { createReturnTo } from '../utils/navigation.js';
-import { optionDate, optionPrice, optionQuantity, optionPositionTitle } from '../utils/optionDisplay.js';
+import { optionDate, optionPrice, optionQuantitySummary, optionPositionTitle } from '../utils/optionDisplay.js';
 import ExpandCollapseIndicator from './ExpandCollapseIndicator.jsx';
 import { useOptionValidityRefresh } from '../utils/useOptionValidityRefresh.js';
 
@@ -74,7 +74,7 @@ export default function SupplierOptions({ supplierId, mandant }) {
           {position.mfiTestCondition && <Typography variant="caption" color="text.secondary" sx={{display:'block'}}>{lang==='en'?'Test method':'Messmethode'}: {position.mfiTestCondition}</Typography>}
           <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{t('option_from')}: {offer.supplierName}</Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
-            {[optionQuantity(position, t), optionPrice(position, t), `${t('option_valid_until')} ${optionDate(position.validUntil || offer.validUntil)}`].filter(Boolean).join(' · ')}
+            {[optionQuantitySummary(position, t, lang), optionPrice(position, t), `${t('option_valid_until')} ${optionDate(position.validUntil || offer.validUntil)}`].filter(Boolean).join(' · ')}
           </Typography>
         </Box>
         <ChevronRightIcon color="action" sx={{ flexShrink: 0 }} />

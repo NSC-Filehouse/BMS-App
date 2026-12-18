@@ -20,6 +20,7 @@ import { hasRecordedOffer, optionDate, optionNumber, optionPrice, optionQuantity
 const commitmentLabels = {
   [TEMP_ORDER_STATUS.DRAFT]: 'option_purchase_amount_draft',
   [TEMP_ORDER_STATUS.APP_FINALIZED]: 'option_purchase_amount_sent',
+  [TEMP_ORDER_STATUS.CS_ACCEPTED]: 'option_purchase_amount_accepted',
   [TEMP_ORDER_STATUS.NEEDS_REWORK]: 'option_purchase_amount_rework',
 };
 

@@ -10,7 +10,7 @@ const { articleByIndex, candidatesFor } = require('./matching-service');
 const { articleSelect } = require('./article-catalog');
 const { checkMfi } = require('./mfi-compatibility');
 const { checkMaterial, deriveMaterialFacts, quality } = require('./material-facts');
-const { quantityAvailability, fitsQuantity,offeredQuantityKg,quantitySourceHashSql,confirmedQuantitySql,orderedOptionKgSql,optionAvailableForPurchaseSql,quantityInputKg,isTruckOffer,offeredTruckCount } = require('./purchase-quantity');
+const { quantityAvailability, fitsQuantity,offeredQuantityKg,quantitySourceHashSql,confirmedQuantitySql,orderedOptionKgSql,quantityInputKg,isTruckOffer,offeredTruckCount } = require('./purchase-quantity');
 const {loadPurchasePackagingOptions,purchaseTruckLoadKg}=require('../db/purchase-order-values');
 
 const text = value => String(value ?? '').trim();
@@ -53,7 +53,6 @@ async function loadOptionPosition(optionId, positionId, query = null, { lock = f
     WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_IstDemo=0 AND o.op_GeloeschtAm IS NULL
       AND o.op_Pruefstatus IN(N'approved',N'pending') AND o.op_Geschaeftsstatus=N'open'
       AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?
-      AND ${optionAvailableForPurchaseSql('o', { lock })}
       ${excludeTestMandantSql(identity, 'o.op_MandantID')}`,
   [positiveId(optionId), positiveId(positionId), today, today]);
   const row = (result.rows || result)[0];

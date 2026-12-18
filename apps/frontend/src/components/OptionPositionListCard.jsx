@@ -1,7 +1,7 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
 import PositionListCard from './PositionListCard.jsx';
-import { optionDate, optionPrice, optionQuantity, optionPositionTitle, optionPackaging, optionDeliveryTerm } from '../utils/optionDisplay.js';
+import { optionDate, optionPrice, optionQuantitySummary, optionPositionTitle, optionPackaging, optionDeliveryTerm } from '../utils/optionDisplay.js';
 
 export default function OptionPositionListCard({ offer, position, onOpen, source, highlighted, showChevron, t, lang }) {
   const validity = optionDate(position.validUntil || offer.validUntil);
@@ -23,7 +23,7 @@ export default function OptionPositionListCard({ offer, position, onOpen, source
       </Typography>}
       <Typography component="span" variant="body2" sx={{ display: 'block', fontWeight: 600 }}>{t('option_from')}: {offer.supplierName}</Typography>
       <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-        {[optionQuantity(position, t), optionPrice(position, t), optionPackaging(position, lang),
+        {[optionQuantitySummary(position, t, lang), optionPrice(position, t), optionPackaging(position, lang),
           position.mfiTestCondition ? `${method}: ${position.mfiTestCondition}` : null,
           position.deliveryTermDisplay ?? optionDeliveryTerm(offer.incoterm, offer.loadingLocation),
           validity ? `${t('option_valid_until')} ${validity}` : null].filter(Boolean).join(' · ')}

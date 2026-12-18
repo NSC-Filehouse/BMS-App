@@ -11,7 +11,7 @@ import {confirmedTotalKg,defaultOptionPackagingId,truckOptionAvailability} from 
 import {createReturnTo} from '../utils/navigation.js';
 import {optionPurchaseReturnTo} from '../utils/optionPurchaseNavigation.js';
 import {useI18n} from '../utils/i18n.jsx';
-import {optionArticleBlocked,optionPositionTitle,optionQuantity} from '../utils/optionDisplay.js';
+import {optionArticleBlocked,optionPositionTitle,optionQuantity,optionPurchaseHint} from '../utils/optionDisplay.js';
 
 const fieldFontSize='0.8125rem';
 
@@ -177,9 +177,8 @@ export default function OptionPurchaseDialog({ offer, position, preferredSupplie
       </Box>}
       <TextField label={t('purchase_order_quantity')} type="number" required size="small" value={requestedAmount} disabled={busy || unavailable}
         error={!unavailable && invalidAmount} inputProps={{min:0.001,max:effectiveAvailability.remainingKg??undefined,step:0.001}}
-        helperText={stockHint || (effectiveAvailability.remainingKg!=null?t('purchase_max_available', { amount: Number(effectiveAvailability.remainingKg).toLocaleString(locale) }):(availability.quantityText || optionQuantity(position,t)))}
+        helperText={stockHint || optionPurchaseHint(effectiveAvailability, t, locale) || availability.quantityText || optionQuantity(position,t)}
         onChange={e=>setOrderAmount(e.target.value)} />
-      {effectiveAvailability.orderedKg>0 && <Typography variant="body2">{t('purchase_remaining', { amount: Number(effectiveAvailability.remainingKg).toLocaleString(locale) })}</Typography>}
       {!automaticTruck && availability.remainingKg===null && <Alert severity="warning">{availability.truckOffer?t('purchase_missing_trucks'):t('purchase_missing_quantity')}</Alert>}
       {enteringQuantity && <Box sx={{display:'grid',gap:1}}>
         {(availability.quantityText || position.quantityText) && <Typography variant="body2">{t('purchase_source_quantity')}: {availability.quantityText || position.quantityText}</Typography>}
