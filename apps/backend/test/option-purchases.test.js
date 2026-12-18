@@ -155,6 +155,7 @@ test('locks the source and sums saved purchases across productive tenants; the c
   assert.match(f.calls[0].sql,/COALESCE\(p.opp_GueltigBis,o.op_GueltigBis\)>=\?/);
   assert.deepEqual(f.calls[1].params,[10,99]);
   assert.match(f.calls[1].sql,/JOIN .*tbl_Temp_Bestellung.* b ON b\.tb_id=bp\.tbp_tb_id/);
+  assert.doesNotMatch(f.calls[0].sql, /tb_status|optionPosition\.opp_op_id/);
   assert.match(f.calls[1].sql,/bp\.OptionPositionID=\? AND b\.tb_company_id<>0/);
   assert.match(f.calls[1].sql,/AND bp\.tbp_tb_id<>\?/);
   assert.doesNotMatch(f.calls[1].sql,/status|tb_company_id\s*=\s*\?/i);

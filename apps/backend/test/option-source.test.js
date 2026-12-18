@@ -42,7 +42,7 @@ test('shared original mail is returned as uncached JSON, never executable HTML',
   assert.match(sql,/op_GueltigAb<=\?/);
   assert.match(sql,/EXISTS\(SELECT 1 FROM/);
   assert.match(sql,/COALESCE\(p\.opp_GueltigBis,o\.op_GueltigBis\)>=\?/);
-  assert.doesNotMatch(sql,/op_MandantID=|op_QuelleDatei AS content/);
+  assert.doesNotMatch(sql,/op_MandantID=|op_QuelleDatei AS content|tb_status/);
 });
 
 test('original file keeps its bytes and uses a fixed safe filename and passive MIME',async()=>{

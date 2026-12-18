@@ -7,7 +7,6 @@ const { runSQLQueryAccess, runSQLQuerySqlServer, withSqlTransaction } = require(
 const { loadOffers, berlinDate } = require('../options/read');
 const { enrichOptionContactPhone } = require('../options/contact-display');
 const { loadOptionPurchaseCommitments } = require('../options/purchase-commitments');
-const { optionAvailableForPurchaseSql } = require('../options/purchase-quantity');
 const { loadOptionSource, sourceFileType } = require('../options/source');
 const { resolveOfferArticle, loadOptionOfferCustomers } = require('../options/customer-offers');
 const { loadArticleNameConfirmation } = require('../options/article-name-rules');
@@ -23,12 +22,22 @@ const { articleHash, queueSql } = require('../options/matching-contract');
 const { checkMfi } = require('../options/mfi-compatibility');
 const {checkMaterial}=require('../options/material-facts');
 const { appTableSql } = require('../db/app-tables');
-const { excludeTestMandantSql } = require('../executive-access');
+const { excludeTestMandantSql, TEST_MANDANT_ID } = require('../executive-access');
 const { pilotFeaturesForIdentity, optionSourceMandant } = require('../pilot-features');
 const router = express.Router();
 const OPTIONS = appTableSql('options'), POSITIONS = appTableSql('optionPositions');
 const optionActionsReadOnly = req => Boolean(req.database.readOnly)
  || !pilotFeaturesForIdentity(req.userIdentity, { readOnly: false, mandant: req.database }).options;
+// An accepted purchase protects its source from deletion, not from further orders.
+function deletionAllowedSql(positionOnly) {
+ return `NOT EXISTS (
+   SELECT 1 FROM ${POSITIONS} sourcePosition
+   JOIN ${appTableSql('tempPurchaseOrderPosition')} bp ON bp.OptionPositionID=sourcePosition.opp_id
+   JOIN ${appTableSql('tempPurchaseOrder')} b ON b.tb_id=bp.tbp_tb_id
+   WHERE sourcePosition.opp_op_id=o.op_id ${positionOnly ? 'AND sourcePosition.opp_id=p.opp_id' : ''}
+     AND b.tb_status=2 AND (b.tb_company_id<>${TEST_MANDANT_ID} OR o.op_MandantID = ${TEST_MANDANT_ID})
+ )`;
+}
 function optionAccess(req, offer) {
  const sourceMandant = optionSourceMandant(req.userIdentity, req.database);
  const readOnly = Number(offer.sourceMandantId) !== Number(req.database.firmaId);
@@ -51,7 +60,7 @@ router.get('/options/:id',requireMandant,requirePilotFeature('options'),asyncHan
   meta:{mandant:req.mandant,viewMandantId:offers[0].sourceMandantId,sharedOptions:true}});
 }));
 router.get('/options/:id/positions/:positionId',requireMandant,requirePilotFeature('options'),asyncHandler(async(req,res)=>{
- const offers=await loadOffers(null,{optionId:positiveId(req.params.id),includeMatchInputs:true,identity:req.userIdentity});
+ const offers=await loadOffers(null,{optionId:positiveId(req.params.id),includeMatchInputs:true,includeAllocated:true,identity:req.userIdentity});
  const offer=offers[0],positionId=positiveId(req.params.positionId);
  const position=offer?.positions.find(row=>Number(row.id)===positionId);
  if(!position)throw createHttpError(404,'Optionsposition nicht gefunden.',{code:'OPTION_NOT_FOUND'});
@@ -60,16 +69,18 @@ router.get('/options/:id/positions/:positionId',requireMandant,requirePilotFeatu
    position.orderedKg > 0 ? loadOptionPurchaseCommitments(req.database, req.userIdentity, offer.id, position) : {},
  ]);
  if (!commitments) throw createHttpError(404, 'Optionsposition nicht gefunden.', { code: 'OPTION_NOT_FOUND' });
- const { sourceMeasurementsJson, singleCandidateIndex, ...publicPosition } = { ...position, ...commitments };
+ const { sourceMeasurementsJson, singleCandidateIndex, hasAcceptedPurchase, ...publicPosition } = { ...position, ...commitments };
  publicPosition.matchedArticle = article ? { articleIndex: String(article.articleIndex), articleName: article.articleName } : null;
  if (confirmationIndex) publicPosition.articleConfirmationIndex = confirmationIndex;
  res.set('Cache-Control', 'private, no-store');
- sendEnvelope(res,{data:{...detail,positions:[publicPosition],...optionAccess(req,offer)},meta:{mandant:req.mandant,sharedOptions:true}});
+ const access = optionAccess(req,offer);
+ if (hasAcceptedPurchase) access.canDelete = false;
+ sendEnvelope(res,{data:{...detail,positions:[publicPosition],...access},meta:{mandant:req.mandant,sharedOptions:true}});
 }));
 async function loadOfferPositionForCustomers(req) {
  const optionId = positiveId(req.params.id);
  const positionId = positiveId(req.params.positionId);
- const [offer] = await loadOffers(null, { optionId, includeMatchInputs: true, identity: req.userIdentity });
+ const [offer] = await loadOffers(null, { optionId, includeMatchInputs: true, includeAllocated: true, identity: req.userIdentity });
  const position = offer?.positions.find(row => row.id === positionId);
  if (!position) throw createHttpError(404, 'Optionsposition nicht gefunden.', { code: 'OPTION_NOT_FOUND' });
  return { offer, position };
@@ -153,7 +164,7 @@ async function scopedPosition(req,database=req.database){
   LEFT JOIN BMSApp.tblOptionenAbgleichAuftrag j ON j.oaa_MandantID=o.op_MandantID
   WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_MandantID=? AND o.op_GeloeschtAm IS NULL
   AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus IN(N'approved',N'pending')
-  AND ${optionAvailableForPurchaseSql('o')} AND o.op_IstDemo=0 AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?`,
+  AND o.op_IstDemo=0 AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?`,
   [positiveId(req.params.id),positiveId(req.params.positionId),Number(database.firmaId),berlinDate(),berlinDate()]);
  if(!rows.length)throw createHttpError(404,'Position nicht gefunden.',{code:'OPTION_POSITION_NOT_FOUND'});
  return rows[0];
@@ -223,7 +234,6 @@ router.post('/options/:id/positions/:positionId/article',requireMandant,requireP
    opp_LernenAngefordert=1,opp_LernregelHinweis=NULL
    FROM ${POSITIONS} p JOIN ${OPTIONS} o WITH(UPDLOCK,HOLDLOCK) ON o.op_id=p.opp_op_id
    WHERE p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_id=? AND o.op_MandantID=? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
-   AND ${optionAvailableForPurchaseSql('o', { lock: true })}
    AND p.opp_GeaendertAm=CONVERT(DATETIME2(7),?) AND o.op_IstDemo=0
    AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?`,
    [index,article.articleName,actor,article.polymerCategory||'Optionen',sub??'',Number(position.id),positiveId(req.params.id),Number(req.database.firmaId),position.originalChanged,berlinDate(),berlinDate()]);
@@ -238,7 +248,7 @@ router.delete('/options/:id',requireMandant,requirePilotFeature('options'),async
  const rows=await runSQLQuerySqlServer(config.sql.database,`UPDATE o SET op_GeloeschtAm=SYSUTCDATETIME(),op_GeloeschtVon=?,
   op_GeaendertVon=?,op_GeaendertAm=SYSUTCDATETIME() OUTPUT inserted.op_id AS id
   FROM ${OPTIONS} o WHERE o.op_id=? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
-   AND ${optionAvailableForPurchaseSql('o')}
+   AND ${deletionAllowedSql(false)}
    ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
    ${excludeTestMandantSql(req.userIdentity, 'op_MandantID')}`,
   [actor,actor,positiveId(req.params.id),...(sourceMandant === null ? [] : [sourceMandant])]);
@@ -254,7 +264,7 @@ router.delete('/options/:id/positions/:positionId',requireMandant,requirePilotFe
   FROM ${POSITIONS} p JOIN ${OPTIONS} o ON o.op_id=p.opp_op_id
   WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0
    AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus IN(N'approved',N'pending')
-   AND ${optionAvailableForPurchaseSql('o')}
+   AND ${deletionAllowedSql(true)}
    ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
    ${excludeTestMandantSql(req.userIdentity, 'o.op_MandantID')}`,
   [actor,actor,positiveId(req.params.id),positiveId(req.params.positionId),...(sourceMandant === null ? [] : [sourceMandant])]);

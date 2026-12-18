@@ -40,6 +40,20 @@ export function optionCategory(position) {
 
 export const optionPositionPath=(offerId,positionId)=>`/options/${encodeURIComponent(offerId)}/positions/${encodeURIComponent(positionId)}`;
 
+export function optionPurchaseHint({ orderedKg, remainingKg }, t, locale) {
+  if (remainingKg == null) return '';
+  const amount = Number(remainingKg).toLocaleString(locale);
+  return orderedKg > 0 && remainingKg > 0
+    ? `${t('option_remaining_quantity')}: ${amount} kg`
+    : t('purchase_max_available', { amount });
+}
+
+export function optionQuantitySummary(position, t, lang) {
+  const quantity = optionQuantity(position, t);
+  if (!(position.orderedKg > 0 && position.remainingKg > 0)) return quantity;
+  return [quantity, optionPurchaseHint(position, t, lang)].filter(Boolean).join(' · ');
+}
+
 export function optionQuantity(position, t) {
   if(position?.quantityKind==='minimum-and-stock' && (position.minimumOrderKg!=null || position.stockKg!=null)) {
     return [position.minimumOrderKg!=null ? `Mindestabnahme ${optionNumber(position.minimumOrderKg)} kg` : null,

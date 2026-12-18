@@ -105,6 +105,18 @@ in der zentralen BMS-Datenbank aus. Die Neuinstallation enthält die Spalte bere
 
 ## Teilmengen und Gleichzeitigkeit
 
+Eine von BMS übernommene Bestellung (Status 2) belegt nur die bestellten
+Mengen der jeweiligen Optionspositionen. Die Optionsliste, die VL und die
+Lieferantenansicht zeigen jede gültige Position mit Restmenge oder noch
+ungeklärter Gesamtmenge. Ausgeschöpfte Positionen entfallen in der Auswahl.
+Sind alle Positionen ausgeschöpft, entfällt dort auch die Option.
+
+Bei Teilbestellungen bleibt die ursprüngliche Menge sichtbar. „Verfügbare Menge“
+zeigt den verbleibenden Anteil. Dieser ist im Bestelldialog vorbelegt und
+kann erneut reduziert werden. Über einen direkten Positionslink bleiben
+Belegungen auch bei 0 kg nachvollziehbar. Eine weitere Bestellung ist dann
+gesperrt. Die Regeln für unverbindliche Kundenangebote bleiben unverändert.
+
 Die Obergrenze gilt pro Optionsposition gemeinsam für alle Mandanten/Lieferanten.
 Ein belegter Chargenbestand ist die Gesamtgrenze; sonst gilt die angebotene maximale
 kg-Menge, bei einer Einzelmenge diese. Eine Mindestabnahme ist keine Gesamtmenge.

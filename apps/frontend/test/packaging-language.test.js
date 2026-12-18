@@ -525,7 +525,7 @@ test('option details explain an allocated quantity and link only readable orders
     return element.type(element.props).props;
   };
   await view.flush();
-  assert.equal(quantityRow().label, 'Noch verfügbar');
+  assert.equal(quantityRow().label, 'Verfügbare Menge');
   const readable = JSON.stringify(quantityRow().value);
   assert.match(readable, /0 kg/);
   assert.match(readable, /1\.400\.000 kg sind durch eine Bestellung in Nacharbeit belegt/);
@@ -535,6 +535,7 @@ test('option details explain an allocated quantity and link only readable orders
   view.updateProps({ position: { ...position, orderedKg: 900000, remainingKg: 500000,
     purchaseCommitments: [], hasRestrictedPurchaseCommitments: true } });
   await view.flush();
+  assert.equal(quantityRow().label, 'Verfügbare Menge');
   const restricted = JSON.stringify(quantityRow().value);
   assert.match(restricted, /500\.000 kg/);
   assert.match(restricted, /Menge durch bestehende Bestellungen belegt/);
@@ -838,6 +839,29 @@ test('option purchase waits for the matching menu item before displaying the def
   assert.equal(view.field('Verpackungsart').props.disabled, false);
   assert.equal(view.field('Verpackungsart').props.value, 78);
   assert.equal(view.field('Bestellmenge (kg)').props.value, 49500);
+});
+
+test('the purchase dialog defaults to the remainder, including the selected truck packaging', async () => {
+  const view = await mount('../src/components/OptionPurchaseDialog.jsx', { offer: { id: 1 }, position: { id: 10 } }, async (path, lang) => {
+    if (path === '/packaging-types') return { data: choices(lang) };
+    if (path.includes('/suppliers?')) return { data: [], meta: {
+      packagingTypes: choices(lang), sourcePackagingSource: 'original', sourcePackagingTypeId: 78,
+      offeredKg: 25000, remainingKg: 15000, orderedKg: 10000, truckOffer: true, offeredTrucks: 1,
+    } };
+    throw new Error(path);
+  });
+  await view.flush();
+  const amount = () => view.field('Bestellmenge (kg)').props;
+  assert.equal(amount().value, 14750);
+  assert.equal(amount().inputProps.max, 14750);
+  assert.equal(amount().helperText, 'Verfügbare Menge: 14.750 kg');
+  view.field('Verpackungsart').props.onChange({ target: { value: 79 } });
+  await view.flush();
+  assert.equal(amount().value, 15000);
+  assert.equal(amount().helperText, 'Verfügbare Menge: 15.000 kg');
+  amount().onChange({ target: { value: '15001' } });
+  await view.flush();
+  assert.equal(amount().error, true);
 });
 
 test('an open option purchase refreshes packaging labels while retaining manual quantity and selected ID', async () => {

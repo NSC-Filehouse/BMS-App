@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {optionDeliveryTerm,optionPackagingText,optionPackaging,optionPackagingLayout,optionArticleBlocked,optionArticleUnverified,optionPositionTitle,optionCategory,optionPositionPath,optionMfi,optionQuantity} from '../src/utils/optionDisplay.js';
+import {optionDeliveryTerm,optionPackagingText,optionPackaging,optionPackagingLayout,optionArticleBlocked,optionArticleUnverified,optionPositionTitle,optionCategory,optionPositionPath,optionMfi,optionQuantity,optionQuantitySummary} from '../src/utils/optionDisplay.js';
 import {optionMailDocument} from '../src/utils/optionSource.js';
 
 test('titles include the prepared MFI once with spaces and categories use BMS names',()=>{
@@ -16,6 +16,15 @@ test('MFI methods follow the value in parentheses and missing methods leave no p
  assert.equal(optionMfi({mfi:8,mfiTo:10}),'8–10');
  assert.equal(optionMfi({mfi:null,mfiTestCondition:'230 °C'}),'');
  assert.equal(optionPositionTitle({articleName:'PPCP',mfi:8,mfiTestCondition:'230 °C / 2,16 kg'}),'PPCP MFI 8 (230 °C / 2,16 kg)');
+});
+
+test('only partially purchased items add the remaining quantity to the list description', () => {
+ const t = key => ({option_remaining_quantity:'Verfügbare Menge'})[key];
+ const position = {quantityMaxKg:25000, orderedKg:10000, remainingKg:15000};
+ assert.equal(optionQuantitySummary(position,t,'de'), '25.000 kg · Verfügbare Menge: 15.000 kg');
+ assert.equal(optionQuantitySummary({...position,orderedKg:0,remainingKg:25000},t,'de'), '25.000 kg');
+ assert.equal(optionQuantitySummary({...position,remainingKg:null},t,'de'), '25.000 kg');
+ assert.equal(optionQuantitySummary({...position,remainingKg:0.001},t,'de'), '25.000 kg · Verfügbare Menge: 0,001 kg');
 });
 
 test('truck quantities use compact LKW labels with a bags mass default and respect recognized loading weights',()=>{

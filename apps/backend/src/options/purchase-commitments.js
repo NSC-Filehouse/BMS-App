@@ -5,7 +5,7 @@ const { getCustomerAccessScope } = require('../db/customer-access');
 const { purchaseOrderOwnerFilter } = require('../db/purchase-order-access');
 const { pilotFeaturesForIdentity } = require('../pilot-features');
 const {
-  optionAvailableForPurchaseSql, optionPurchaseRowsSql, quantityAvailability, SUM_PURCHASE_KG_SQL,
+  optionPurchaseRowsSql, quantityAvailability, SUM_PURCHASE_KG_SQL,
 } = require('./purchase-quantity');
 
 async function loadOptionPurchaseCommitments(database, identity, optionId, position) {
@@ -31,7 +31,7 @@ async function loadOptionPurchaseCommitments(database, identity, optionId, posit
       GROUP BY b.tb_id, b.tb_company_id, b.tb_created_by, b.tb_status
       HAVING ${SUM_PURCHASE_KG_SQL} > 0
     ) purchase
-    WHERE o.op_id = ? AND ${optionAvailableForPurchaseSql('o')}
+    WHERE o.op_id = ? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
     ORDER BY purchase.id`, [...params, position.id, optionId]);
 
   if (!rows.length) return null;
@@ -50,6 +50,7 @@ async function loadOptionPurchaseCommitments(database, identity, optionId, posit
   }
   return {
     ...quantityAvailability(position, orderedKg, position.truckLoadKg ?? 24750),
+    hasAcceptedPurchase: rows.some(row => Number(row.status) === 2),
     purchaseCommitments,
     hasRestrictedPurchaseCommitments,
   };

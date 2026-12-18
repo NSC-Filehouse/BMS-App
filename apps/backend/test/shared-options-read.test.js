@@ -44,9 +44,31 @@ test('shared pool returns different sources with canonical suppliers and applies
     assert.match(sql, /o\.op_GueltigAb<=\?/);
     assert.match(sql, /o\.op_id=\?/);
     assert.match(sql, /o\.op_Geschaeftsstatus=N'open'/);
-    assert.match(sql, /NOT EXISTS \([\s\S]+OptionPositionID=optionPosition\.opp_id[\s\S]+optionPosition\.opp_op_id=o\.op_id AND b\.tb_status=2/);
+    assert.doesNotMatch(sql, /tb_status|optionPosition\.opp_op_id/);
   }
   assert.match(calls[1].sql, /COALESCE\(p\.opp_GueltigBis,o\.op_GueltigBis\)>=\?/);
+});
+
+test('selection lists retain only remaining or unconfirmed positions, independent of sibling purchases', async () => {
+  positions = [
+    { id: 10, optionId: 1, quantityMaxKg: 25000, orderedKg: 10000 },
+    { id: 11, optionId: 1, quantityMaxKg: 20000, orderedKg: 20000 },
+    { id: 12, optionId: 1, quantityMaxKg: 50000, orderedKg: 0 },
+    { id: 20, optionId: 2, quantityMaxKg: 1000, orderedKg: 1001 },
+  ];
+  const listed = async () => (await loadOffers(null)).map(o => [o.id, o.positions.map(p => [p.id, p.remainingKg])]);
+  assert.deepEqual(await listed(), [[1, [[10, 15000], [12, 50000]]]]);
+  assert.match(calls[1].sql, /bp\.OptionPositionID=p\.opp_id AND b\.tb_company_id<>0/);
+  positions[0].orderedKg += 7500;
+  positions[2].orderedKg = 50000;
+  assert.deepEqual(await listed(), [[1, [[10, 7500]]]]);
+  positions[0].orderedKg += 7500;
+  assert.deepEqual(await listed(), []);
+  const [detail] = await loadOffers(null, { optionId: 1, includeAllocated: true });
+  assert.deepEqual(detail.positions.map(p => p.remainingKg), [0, 0, 0]);
+  positions[0].orderedKg -= 1000;
+  positions.push({ id: 13, optionId: 1, quantityKind: 'minimum-and-stock', minimumOrderKg: 2000 });
+  assert.deepEqual(await listed(), [[1, [[10, 1000], [13, null]]]]);
 });
 
 test('shared option reads add dictionary labels without replacing original packaging values',async()=>{

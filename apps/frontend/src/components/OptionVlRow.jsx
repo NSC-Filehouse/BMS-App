@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { optionDate, optionPrice, optionQuantity, optionPackaging, optionPositionTitle, optionDeliveryTerm } from '../utils/optionDisplay.js';
+import { optionDate, optionPrice, optionQuantitySummary, optionPackaging, optionPositionTitle, optionDeliveryTerm } from '../utils/optionDisplay.js';
 
 export default function OptionVlRow({ item, onOpen, source, t, lang }) {
   const p = item.option;
@@ -18,7 +18,7 @@ export default function OptionVlRow({ item, onOpen, source, t, lang }) {
     </Typography>
     <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('option_from')}: {p.supplierName}</Typography>
     <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-      {[optionQuantity(p, t), optionPrice(p, t),
+      {[optionQuantitySummary(p, t, lang), optionPrice(p, t),
         p.deliveryTermDisplay ?? optionDeliveryTerm(p.incoterm, p.loadingLocation),
         p.validUntil ? `${en ? 'Valid until' : 'Gültig bis'} ${optionDate(p.validUntil)}` : null].filter(Boolean).join(' · ')}
     </Typography>

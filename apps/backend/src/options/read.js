@@ -5,7 +5,7 @@ const { excludeTestMandantSql } = require('../executive-access');
 const { supplierKey } = require('./supplier-identity');
 const { normalizePosition } = require('./normalization');
 const { optionPriceNeedsReview, optionPriceWarning } = require('./price-plausibility');
-const { quantityAvailability,confirmedQuantitySql,orderedOptionKgSql,optionAvailableForPurchaseSql,offeredTruckCount } = require('./purchase-quantity');
+const { quantityAvailability,confirmedQuantitySql,orderedOptionKgSql,offeredTruckCount } = require('./purchase-quantity');
 const {purchaseTruckLoadKg,loadPurchasePackagingOptions}=require('../db/purchase-order-values');
 const {createPackagingDisplay}=require('./packaging-display');
 const {checkMfi}=require('./mfi-compatibility');
@@ -62,7 +62,7 @@ function mapPosition(row,today,includeMatchInputs) {
   Object.assign(position,quantityAvailability(position,Number(row.orderedKg || 0),truckLoadKg));
   return position;
 }
-async function loadOffers(companyIds = [], { optionId = null, includeMatchInputs = false, identity } = {}) {
+async function loadOffers(companyIds = [], { optionId = null, includeAllocated = false, includeMatchInputs = false, identity } = {}) {
   if (companyIds && !companyIds.length) return [];
   // null selects the shared pool; arrays retain explicit source filtering.
   const today = berlinDate();
@@ -80,7 +80,6 @@ async function loadOffers(companyIds = [], { optionId = null, includeMatchInputs
     FROM ${appTableSql('options')} o WHERE ${scope}
       AND o.op_Pruefstatus IN (N'approved',N'pending') AND o.op_Geschaeftsstatus=N'open'
       AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0 AND o.op_GueltigAb<=? ${optionId == null ? '' : 'AND o.op_id=?'}
-      AND ${optionAvailableForPurchaseSql('o')}
       ${excludeTestMandantSql(identity, 'o.op_MandantID')}
     ORDER BY o.op_GueltigBis,o.op_id DESC`, [...scopeParams, today, ...(optionId == null ? [] : [optionId])]);
   if (!heads.length) return [];
@@ -126,7 +125,6 @@ async function loadOffers(companyIds = [], { optionId = null, includeMatchInputs
     LEFT JOIN BMSApp.tblOptionenAbgleichAuftrag j ON j.oaa_MandantID=o.op_MandantID
     WHERE ${scope} AND o.op_Pruefstatus IN (N'approved',N'pending') AND o.op_Geschaeftsstatus=N'open'
       AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0 AND o.op_GueltigAb<=? ${optionId == null ? '' : 'AND o.op_id=?'}
-      AND ${optionAvailableForPurchaseSql('o')}
       ${excludeTestMandantSql(identity, 'o.op_MandantID')}
       AND p.opp_GeloeschtAm IS NULL AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?
     ORDER BY p.opp_op_id,p.opp_Positionsnummer`, [...scopeParams, today, ...(optionId == null ? [] : [optionId]), today]);
@@ -137,7 +135,16 @@ async function loadOffers(companyIds = [], { optionId = null, includeMatchInputs
     supplierKey: supplierKey(row.supplierName, row.supplierReplyTo || row.supplierKey),
     isDemo: Boolean(row.isDemo), receivedDate: dateOnly(row.receivedDate),
     validUntil: dateOnly(row.validUntil), sourceValidUntil: dateOnly(row.sourceValidUntil), positions: [] }]));
-  positions.forEach(row => byId.get(Number(row.optionId))?.positions.push({ ...mapPosition(row,today,includeMatchInputs), packagingDisplay: packagingDisplay(row.positionPackaging) }));
+  for (const row of positions) {
+    const offer = byId.get(Number(row.optionId));
+    if (!offer) continue;
+    const position = mapPosition(row, today, includeMatchInputs);
+    // Unknown totals still need to be confirmable. Direct links and customer
+    // offers may also need fully allocated positions outside the selection lists.
+    if (!includeAllocated && position.remainingKg === 0) continue;
+    position.packagingDisplay = packagingDisplay(row.positionPackaging);
+    offer.positions.push(position);
+  }
   return [...byId.values()].filter(offer => offer.positions.length);
 }
 module.exports = { loadOffers, berlinDate, dateOnly };
