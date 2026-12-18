@@ -629,6 +629,8 @@ async function fixture(t) {
               ? { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true }
               : who === 'KMU'
               ? { shortCode: 'KMU', personNumber: 126, userId: 'musah', active: true }
+              : who === 'PBO'
+              ? { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true }
               : {
                   shortCode: who,
                   personNumber: 999,
@@ -679,6 +681,7 @@ async function fixture(t) {
         }),
       },
       '../offers/order-conversion': conversion,
+      '../db/linked-procurement': { procurementSchemaReady: async () => state.schemaReady },
       '../db/foreign-stock-purchase': foreignStock,
       '../db/delivery-addresses': {
         loadCustomerDeliveryAddresses: async () => [{ id: 357, text: 'Werkstraße 2' }],
@@ -871,6 +874,18 @@ test('a foreign VL offer preserves its source and requires purchase even when TE
   assert.equal(draft.json.data.positions[0].requiresPurchase, true);
   assert.deepEqual(draft.json.data.positions[0].candidates, []);
   assert.equal(draft.json.data.positions[0].optionSupplier.id, 'DK1111');
+});
+
+test('PBO can convert a Frupack offer and prepare a purchase for the uncovered line', async t => {
+  const { state, call } = await fixture(t);
+  const headers = { 'x-test-user': 'PBO', 'x-test-company': '3', 'x-test-mandant': 'FRU', 'x-test-main-company': '3' };
+  const created = await call('/temp-offers', 'POST', input(), headers);
+  assert.equal(created.status, 201);
+  state.schemaReady = true;
+  state.stock = [{ articleIndex: 'A', beNumber: '3-02-26-001-01', warehouseId: 'A1', amount: 12000 }];
+  const draft = await call(`/temp-offers/${created.json.data.id}/order-draft?preparePurchases=1`, 'GET', null, headers);
+  assert.equal(draft.status, 200);
+  assert.deepEqual(draft.json.data.positions.map(line => line.requiresPurchase), [false, true]);
 });
 
 test('authorized purchasers can open a scoped order draft, which retains prices and leaves insufficient stock unresolved', async (t) => {
