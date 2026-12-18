@@ -1,9 +1,10 @@
 # Angebote in der App
 
-Die Funktion ist für die vier Geschäftsführer und die verifizierten aktiven
-Identitäten MFR, NSC und AKI freigeschaltet. Die Geschäftsführer können alle
-App-Angebote im aktiven regulären Mandanten sehen und im Rahmen des jeweiligen
-Status bearbeiten. MFR, NSC und AKI greifen auf ihre eigenen App-Angebote zu.
+Mitarbeiter von Frupack Deutschland und ML Polymer können im eigenen Hauptmandanten
+Angebote bearbeiten und in Kundenaufträge übernehmen. Bei fehlendem Bestand führt
+die App zur [verknüpften Bestellung](BESTELLUNGEN.md#kundenauftrag-mit-vorgelagerter-beschaffung).
+Die Geschäftsführer können alle App-Angebote im aktiven regulären Mandanten sehen
+und im Rahmen des jeweiligen Status bearbeiten. Persönliche Freigaben bleiben erhalten.
 Die lesende Anzeige von BMS-Angeboten beim Kunden folgt dem Kundenzugriff.
 
 ## Bedienung wie beim Auftrag
@@ -150,8 +151,9 @@ enthält dafür derzeit kein Feld.
 
 Aktive Mitarbeiter von Frupack Deutschland (`FRU`, ID `3`) und ML Polymer (`POL`, ID `5`)
 können in ihrem Hauptmandanten Angebote, Bestellungen und Optionen bearbeiten.
-Bei bestehenden Installationen mit eigener Mandantenliste muss die Backend-Konfiguration
-für beide Firmen `BMS_DOCUMENT_MANDANTS=FRU,POL` enthalten.
+`BMS_DOCUMENT_MANDANTS` steuert den eigenständigen Belegzugriff.
+Die Freigabe über `BMS_LINKED_PROCUREMENT_MANDANTS=FRU,POL` umfasst die benötigten
+Belegrechte auch bei der früheren Einstellung `BMS_DOCUMENT_MANDANTS=FRU`.
 
 Über die produktive MAJA-API senden Mitarbeiter beider Firmen im jeweiligen Hauptmandanten
 an den ausgewählten Kundenkontakt und erhalten selbst eine Kopie im CC der Angebotsmail.

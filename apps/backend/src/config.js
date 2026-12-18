@@ -246,6 +246,7 @@ const config = {
   featureFlags: {
     filterUnavailableMandants: toBool(process.env.MANDANTS_FILTER_UNAVAILABLE, false),
     documentMandants: String(process.env.BMS_DOCUMENT_MANDANTS ?? 'FRU,POL').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
+    linkedProcurementMandants: String(process.env.BMS_LINKED_PROCUREMENT_MANDANTS ?? 'FRU,POL').toUpperCase().split(',').map(value => value.trim()).filter(Boolean),
   },
 
   // DB config file (databases.json)

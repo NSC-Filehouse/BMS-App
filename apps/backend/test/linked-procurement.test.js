@@ -30,7 +30,10 @@ test('the single-position fallback requires a matching active article on an unam
   assert.equal(selectBmsPosition({ ...purchase, purchaseLineCount: 2 }, [{ beNumber: 'BE-1', articleIndex: 'A' }]), null);
 });
 
-test('the background check binds the exact USD lot and EUR cost and sends a single ready notification', async () => {
+for (const [identity, database] of [
+  [{ active: true, shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', email: 'nsc@example.test' }, { firmaId: 3, shortName: 'FRU' }],
+  [{ active: true, shortCode: 'AD', mainCompanyId: 5, email: 'ad@example.test' }, { firmaId: 5, shortName: 'POL' }],
+]) test(`the background check for ${database.shortName} binds the exact USD lot and EUR cost and sends a single ready notification`, async () => {
   const purchase = {
     id: 1, purchaseId: 42, purchasePositionId: 11, purchaseStatus: 1, purchaseLineCount: 2,
     bmsPurchaseIndex: 'BE', bmsPositionId: 'BE-2', supplierId: 'SUP', articleIndex: 'A',
@@ -42,8 +45,6 @@ test('the background check binds the exact USD lot and EUR cost and sends a sing
   let pushes = 0;
   let orderStatus = 0;
   let euroCost;
-  const identity = { active: true, shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', email: 'nsc@example.test' };
-  const database = { firmaId: 3 };
   const dependencies = {
     '../config': { sql: { database: 'test' } },
     '../logger': { warn(message) { throw new Error(message); } },
@@ -63,7 +64,7 @@ test('the background check binds the exact USD lot and EUR cost and sends a sing
         }
         if (sql.includes('SELECT o.ta_id AS id')) {
           assert.match(sql, /o.ta_Status=1 AND b.tb_status=2/);
-          return purchase.purchaseStatus === 2 && !notified ? [{ id: 10, companyId: 3, owner: 'NSC', orderStatus }] : [];
+          return purchase.purchaseStatus === 2 && !notified ? [{ id: 10, companyId: database.firmaId, owner: identity.shortCode, orderStatus }] : [];
         }
         throw new Error('Unexpected SQL outside transaction');
       },

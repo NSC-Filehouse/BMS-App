@@ -35,8 +35,8 @@ async function procurementSchemaReady() {
   return Number(row?.ready) === 1;
 }
 
-function assertProcurementAccess(identity) {
-  if (!pilotFeaturesForIdentity(identity).linkedProcurement) {
+function assertProcurementAccess(identity, mandant) {
+  if (!pilotFeaturesForIdentity(identity, { mandant, readOnly: false }).linkedProcurement) {
     throw createHttpError(403, 'Dieser Bereich ist nicht freigeschaltet.', { code: 'PILOT_FEATURE_FORBIDDEN' });
   }
 }
@@ -248,9 +248,8 @@ async function runLinkedProcurement(finalizePurchase) {
     for (const row of pending) {
       try {
         const identity = await getUserIdentityByShortCode(row.owner, row.companyId);
-        if (!pilotFeaturesForIdentity(identity).linkedProcurement) continue;
         const database = await getDatabaseConnectionForCompanyId(row.companyId);
-        if (!database) continue;
+        if (!database || !pilotFeaturesForIdentity(identity, { mandant: database, readOnly: false }).linkedProcurement) continue;
         if (finalizePurchase && Number(row.orderStatus) !== 1) {
           const current = await loadOrderProcurement(row.id, row.companyId);
           for (const id of current?.draftPurchaseIds || []) {

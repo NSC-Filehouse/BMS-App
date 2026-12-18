@@ -91,7 +91,7 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     '../utils/deliveryAddressOperation.js': deliveryAddressOperation,
     '../utils/optionPurchaseNavigation.js': { optionPurchaseReturnTo: () => ({ pathname: '/test' }) },
     '../utils/navigation.js': { createReturnTo: () => ({}), navigateToReturn: navigate },
-    '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc', features: {} }) },
+    '../components/FeatureAccess.jsx': { useFeatureAccess: () => ({ userId: 'nsc', features: env.features || {} }) },
   };
   async function loadModule(path) {
     const module = { exports: {} };
@@ -270,13 +270,38 @@ test('supplier search fills an empty proposal list and passes the chosen supplie
   searchField().props.onChange(null, supplier);
   await view.flush();
   assert.equal(order().props.disabled, false);
-  view.find(node => node.type === 'Button' && node.props.children.includes('Auftrag')).props.onClick();
+  const salesOrder = view.find(node => node.type === 'Button' && node.props.children.includes('Auftrag'));
+  assert.notEqual(salesOrder.props.sx?.display, 'none');
+  assert.equal(salesOrder.props.disabled, false);
+  salesOrder.props.onClick();
   assert.deepEqual(customerOrder, [article, supplier]);
   order().props.onClick();
   await view.flush();
   const dialog = view.find(node => node.props?.supplier && node.props?.onClose);
   assert.equal(dialog.props.supplier, supplier);
   assert.equal(dialog.props.supplierEditable, false);
+});
+
+test('option sales orders check stock and only open purchasing first when no stock is available', async () => {
+  const article = { articleIndex: 'A1', articleName: 'Grade' };
+  const supplier = { id: 'LF1', name: 'Supplier' };
+  for (const available of [0, 100]) {
+    const view = await mount('../src/pages/OptionDetail.jsx', {}, async path => {
+      if (path === '/options/1/positions/10?') return { data: { id: 1, positions: [{ id: 10, matchedArticle: article }] } };
+      assert.equal(path, '/temp-orders/procurement/stock?articleIndex=A1&checkPurchaseLink=1');
+      return { data: [{ available }] };
+    }, { id: '1', positionId: '10' }, 'default', {});
+    view.env.features = { purchaseOrders: true, linkedProcurement: true };
+    await view.flush();
+    const controls = view.find(node => node.props?.onCustomerOrder);
+    assert.equal(controls.props.enabled, true);
+    await controls.props.onCustomerOrder(article, supplier);
+    const [navigation] = view.navigations;
+    assert.equal(navigation.path, available ? '/temp-orders/new' : '/options/1/positions/10/order-purchase');
+    assert.equal(navigation.options.state.procurementOption.optionPositionId, 10);
+    assert.equal(navigation.options.state.procurementOption.optionSupplier, supplier);
+    if (!available) assert.ok(navigation.options.state.clientRequestId);
+  }
 });
 
 test('the purchase-first editor saves the fixed option line and opens the customer order with only line data', async () => {

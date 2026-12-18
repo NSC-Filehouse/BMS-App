@@ -260,8 +260,9 @@ export default function OptionPurchaseControls({ enabled, offer, position, prefe
     </Box>}
     <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, mt: 2 }}>
       {enabled && offer.canProposeToTotal && <TotalProposal offer={offer} position={position} />}
-      {onCustomerOrder && <Button variant="outlined" sx={{ display: 'none' }} onClick={() => onCustomerOrder(article, supplier)}
-        disabled={checkingStock || !article || optionArticleBlocked(article)}>{t('procurement_customer_order')}</Button>}
+      {enabled && onCustomerOrder && <Button variant="outlined" onClick={() => onCustomerOrder(article, supplier)}
+        disabled={Boolean(checkingStock || confirmingArticle || position.expired || position.remainingKg === 0
+          || !article || optionArticleBlocked(article))}>{t('procurement_customer_order')}</Button>}
       <Button variant="contained" onClick={() => setPurchaseOpen(true)}
         disabled={!enabled || confirmingArticle || !supplier || !article || optionArticleBlocked(article) || position.remainingKg === 0}>{t('purchase_order_action')}</Button>
     </Box>
