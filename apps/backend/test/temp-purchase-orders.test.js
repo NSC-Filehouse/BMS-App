@@ -175,6 +175,7 @@ function fixture(options = {}) {
         try { return await work({ query }); } catch (error) { arrays.forEach((items, index) => items.splice(0, items.length, ...before[index])); throw error; }
       },
     },
+    '../db/article-text': require('../src/db/article-text'),
     '../db/app-tables': { appTableSql: (name) => name === 'tempPurchaseOrder' ? 'orders' : name === 'tempPurchaseOrderPosition' ? 'positions' : name },
     '../db/customer-access': { getCustomerAccessScope: async () => ({ isFullAccess: options.fullAccess !== false }), loadVisibleCustomer: async () => options.supplier || ({ kd_Name1: 'Lieferant', kd_Zahltext: 17 }) },
     '../db/purchase-order-values': values, '../db/holidays': {}, '../delivery-calendar': require('../src/delivery-calendar'),
@@ -288,10 +289,27 @@ test('ordinary users reach the delivery calendar and other routes mounted after 
   }
 });
 
+test('purchase texts retain line breaks, intentional blanks and the first default across edits and handoff', async () => {
+  const f = fixture();
+  const input = body();
+  const text = '  Qualität\r\n\r\n## Einkauf ##  ';
+  Object.assign(input.positions[0], { articleText: text, articleTextOriginal: 'Stamm' });
+  const created = (await f.request(input)).data;
+  assert.equal(created.positions[0].articleText, text);
+  assert.equal(created.positions[0].articleTextOriginal, 'Stamm');
+  created.positions[0].articleText = '';
+  created.positions[0].articleTextOriginal = 'Kein neuer Standard';
+  const updated = (await f.request(created, 'put', '/temp-purchase-orders/:id')).data;
+  assert.equal(updated.positions[0].articleText, '');
+  assert.equal(updated.positions[0].articleTextOriginal, 'Stamm');
+  await f.request({}, 'post', '/temp-purchase-orders/:id/finalize');
+  assert.equal(f.lines[0].tbp_Zusatztext, '');
+});
+
 test('every purchase route still rejects ordinary users before accessing data', async () => {
   const f = fixture({ routing: true });
   const routes = f.router.stack.filter((layer) => layer.route).map((layer) => layer.route);
-  assert.equal(routes.length, 11);
+  assert.equal(routes.length, 12);
   for (const route of routes) {
     const url = route.path.replace(/:[^/]+/g, '1');
     for (const method of Object.keys(route.methods)) {

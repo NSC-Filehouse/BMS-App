@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText from './ArticleText.jsx';
 import {
   AccordionDetails,
   AccordionSummary,
@@ -119,6 +120,7 @@ export function OfferPositionFields({ position: p, onChange, fieldErrors = {}, r
 }
 export default function OfferPositionEditor({
   position: p,
+  textProps,
   onChange,
   onRemove,
   defaultExpanded = false,
@@ -285,6 +287,7 @@ export default function OfferPositionEditor({
         </Box>
       </AccordionSummary>
       <AccordionDetails sx={{ display: 'grid', gap: 1.1, minWidth: 0 }}>
+        <ArticleText {...textProps} onChange={onChange} />
         <OfferPositionFields position={p} onChange={onChange} fieldErrors={fieldErrors} />
         {!p.foreignStock && <FormControlLabel
           sx={{ m: 0 }}

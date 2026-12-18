@@ -286,7 +286,7 @@ export function OptionPositionDetails({ offer, position, supplierField, purchase
       <OptionOfferCustomers key={JSON.stringify([requestKey, audience?.article?.index])}
         customers={audience?.customers ?? recordedOffers} salesFilter={audience?.salesFilter}
         readOnly={offer.actionsReadOnly || !audience?.article} returnTo={createReturnTo(location)}
-        position={position} loadingLocation={offer.loadingLocation}
+        position={{ ...position, articleIndex: audience?.article?.index }} loadingLocation={offer.loadingLocation}
         loading={!audience} error={audience?.error} endpoint={audienceEndpoint} query={query}
         newCustomersEnabled={Boolean(audience?.article)} duration={audience?.duration} sendEnabled={audience?.sendEnabled} onQueued={offersQueued}
       />

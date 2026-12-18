@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText, { useArticleTexts } from './ArticleText.jsx';
 import { Alert, Autocomplete, Box, Button, Card, CardContent, CircularProgress, IconButton, MenuItem, TextField, Typography } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import UndoIcon from '@mui/icons-material/Undo';
@@ -28,6 +29,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     paymentConditionId: initialOrder.paymentConditionText ? initialOrder.paymentConditionId : null,
   }));
   const [options, setOptions] = React.useState({ packagingTypes: [], incoterms: [], warehouses: [] });
+  const texts = useArticleTexts('temp-purchase-orders', order.positions, order.supplierId, order.supplierContactId);
   const [history, setHistory] = React.useState({});
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
@@ -167,7 +169,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
       return;
     }
     setRejectedDeliveryDate(null);
-    const saveFailure = await action({ ...order, positions: order.positions.map(position => ({ ...position, reservedFor: '', comment: '' })) });
+    const saveFailure = await action({ ...order, positions: order.positions.map(position => ({ ...position, ...texts.fields(position), reservedFor: '', comment: '' })) });
     const date = saveFailure?.payload?.error?.details?.date;
     if (saveFailure?.code === 'PURCHASE_DELIVERY_DATE_NON_WORKING' && date) {
       setRejectedDeliveryDate({ date, loadingLocationText: order.loadingLocationText });
@@ -306,6 +308,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     {splitAttempted && splitFieldsMissing && <Alert severity="error">{fieldErrors.articleType ? t('purchase_one_article_type')
       : t('purchase_truck_split_required', { fields: new Intl.ListFormat(locale).format(splitMissingFields) })}</Alert>}
     {splitAttempted && !splitFieldsMissing && !truckPlan && <Alert severity="error">{t('purchase_delivery_split_invalid_amount')}</Alert>}
+    {texts.status}
     {order.positions.map((p, index) => {
       const last = history[p.articleIndex] || p;
       const priceHint = p.foreignStock ? options.foreignStockPrice : last.lastPurchasePrice;
@@ -322,6 +325,7 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
         {p.optionId == null && (p.masterArticleName || last.masterArticleName) && !same(p.article, p.masterArticleName || last.masterArticleName) &&
           <Typography variant="caption" color="text.secondary" sx={{ mt: -0.75, overflowWrap: 'anywhere' }}>{t('purchase_internal_name')}: {p.masterArticleName || last.masterArticleName}</Typography>}
         <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{!isNew?`${t('product_article_index')}: ${p.articleIndex} · `:''}{t('original_packaging_type_label')}: {p.originalPackagingType || '–'}</Typography>
+        <ArticleText {...texts.props(p)} disabled={disabled} onChange={patch => patchPosition(p.lineId, patch)} />
         {!isNew && p.optionId!=null && <Typography variant="caption" color="primary">{t('purchase_option_title')}{p.remainingKg!=null?` · ${t('purchase_available_at_selection')}: ${Number(p.remainingKg).toLocaleString(locale)} kg`:''}</Typography>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1, alignItems: 'end' }}>
           <TextField label={t('purchase_quantity_kg')} required type="number" size="small" error={showPositionErrors && errors.amount} value={p.amount} onChange={(e) => patchPosition(p.lineId, { amount: e.target.value, amountTouched: true })} disabled={disabled || linkedOrder} InputProps={{ readOnly: fixedQuantity }} helperText={stockHint} inputProps={{ min: fixedPosition ? 1 : 0.001, step: fixedPosition ? 1 : 0.001 }} />
@@ -345,9 +349,9 @@ export default function PurchaseOrderEditor({ initialOrder, attachmentInputRef, 
     {attempted && missing.length > 0 && <Alert severity="error">{fieldErrors.articleType ? t('purchase_one_article_type') : t('purchase_missing_fields')}</Alert>}
     <PurchaseOrderActions>
       {!onSend && <Button variant="outlined" onClick={onContinue} disabled={disabled}>{fixedPosition ? t('back_label') : t('cart_continue_shopping')}</Button>}
-      <Button variant={onSend ? 'outlined' : 'contained'} onClick={() => submit()} disabled={saving || (!locked && (loading || Boolean(error)))}>{saving ? <CircularProgress size={20} /> : savedForHandoff ? t('purchase_continue_to_order') : locked ? t('purchase_retry_save') : onSend ? t('save_label') : isNew ? t('purchase_save_draft') : t('save_label')}</Button>
+      <Button variant={onSend ? 'outlined' : 'contained'} onClick={() => submit()} disabled={saving || texts.pending || (!locked && (loading || Boolean(error)))}>{saving ? <CircularProgress size={20} /> : savedForHandoff ? t('purchase_continue_to_order') : locked ? t('purchase_retry_save') : onSend ? t('save_label') : isNew ? t('purchase_save_draft') : t('save_label')}</Button>
       {onSend && <Button variant="contained" onClick={() => submit(onSend)}
-        disabled={saving || (!locked && (loading || Boolean(error)))}>{t('temp_order_send_to_bms')}</Button>}
+        disabled={saving || texts.pending || (!locked && (loading || Boolean(error)))}>{t('temp_order_send_to_bms')}</Button>}
       {onSend && <Button variant="outlined" onClick={onContinue} disabled={disabled}>{t('back_label')}</Button>}
       {!isNew && onDelete && <Button variant="outlined" color="error" onClick={onDelete} disabled={disabled}>{t('delete_label')}</Button>}
     </PurchaseOrderActions>

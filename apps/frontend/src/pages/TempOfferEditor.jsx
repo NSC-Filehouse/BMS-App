@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText, { useArticleTexts } from '../components/ArticleText.jsx';
 import {
   Alert,
   Autocomplete,
@@ -47,6 +48,7 @@ const dates = (o) => ({
   durationUntil: o.durationUntil?.slice(0, 10) || null,
   positions: o.positions.map((p) => ({
     ...p,
+    articleText: p.description,
     deliveryDate: p.deliveryDate ? String(p.deliveryDate).slice(0, 10) : '',
     valutaDate: p.valutaDate ? String(p.valutaDate).slice(0, 10) : '',
     reserveUntil: p.reserveUntil ? String(p.reserveUntil).slice(0, 10) : '',
@@ -113,6 +115,8 @@ export default function TempOfferEditor() {
   const [articleOpen, setArticleOpen] = React.useState(false);
   const [pending, setPending] = React.useState([]);
   const [candidate, setCandidate] = React.useState(null);
+  const texts = useArticleTexts('temp-offers', form.positions, form.customerId, form.contactId);
+  const candidateTexts = useArticleTexts('temp-offers', candidate ? [candidate] : [], form.customerId, form.contactId);
   const [positionError, setPositionError] = React.useState('');
   const [dirty, setDirty] = React.useState(false);
   const [leave, setLeave] = React.useState(false);
@@ -294,6 +298,7 @@ export default function TempOfferEditor() {
     );
   async function save(e) {
     e.preventDefault();
+    if (texts.pending) return;
     const firstError = Object.entries(headerErrors).find(([, invalid]) => invalid)?.[0];
     const hasPositionErrors = positionErrors.some(fields => Object.values(fields).some(Boolean));
     if (firstError || hasPositionErrors) {
@@ -306,7 +311,9 @@ export default function TempOfferEditor() {
     try {
       const result = await apiRequest(
         id ? `/temp-offers/${id}` : '/temp-offers',
-        { method: id ? 'PUT' : 'POST', body: JSON.stringify(form) },
+        { method: id ? 'PUT' : 'POST', body: JSON.stringify({
+          ...form, positions: form.positions.map(p => ({ ...p, ...texts.fields(p) })),
+        }) },
       );
       clearDraft();
       setDirty(false);
@@ -718,10 +725,12 @@ export default function TempOfferEditor() {
               </IconButton>
             </Box>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {texts.status}
               {form.positions.map((p, i) => (
                 <OfferPositionEditor
                   key={p.lineKey}
                   position={p}
+                  textProps={{ ...texts.props(p), disabled: saving }}
                   defaultExpanded={Boolean(!id && p.sourceSupplierId)}
                   validationAttempt={validationAttempt}
                   fieldErrors={validationAttempt ? positionErrors[i] : undefined}
@@ -741,7 +750,7 @@ export default function TempOfferEditor() {
             <Button
               type="submit"
               variant="contained"
-              disabled={saving || !form.positions.length}
+              disabled={saving || texts.pending || !form.positions.length}
             >
               {t('save_label')}
             </Button>
@@ -778,6 +787,8 @@ export default function TempOfferEditor() {
                 InputProps={{ readOnly: true }}
                 fullWidth
               />
+              {candidateTexts.status}
+              <ArticleText {...candidateTexts.props(candidate)} onChange={patch => setCandidate(p => ({ ...p, ...patch }))} />
               <OfferPositionFields
                 position={candidate}
                 requireDeliveryDate

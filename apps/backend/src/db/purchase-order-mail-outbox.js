@@ -55,7 +55,7 @@ async function loadOrder(orderId) {
   if (!order) return null;
   const positions = await runSQLQuerySqlServer(config.sql.database, `
     SELECT [tbp_id] AS id, [tbp_line_no] AS [lineNo], [tbp_article_index] AS articleIndex,
-      [tbp_article] AS article, [tbp_amount] AS amount, [tbp_unit] AS unit,
+      [tbp_article] AS article, [tbp_Zusatztext] AS articleText, [tbp_amount] AS amount, [tbp_unit] AS unit,
       [tbp_purchase_price] AS purchasePrice, [tbp_currency] AS currency,
       [tbp_place_at_supplier] AS placeAtSupplier, [tbp_pickup_reference] AS pickupReference,
       [tbp_availability_note] AS availabilityNote,

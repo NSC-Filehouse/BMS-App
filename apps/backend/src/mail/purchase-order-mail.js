@@ -50,6 +50,7 @@ function formatPurchaseOrderCsMailBody({ order, positions, mandantName, mandantS
       '',
       `Position ${position?.lineNo || index + 1}`,
       line('Material', position?.article),
+      ...(position?.articleText != null ? [line('Artikeltext', position.articleText)] : []),
       line('Artikelindex', position?.articleIndex),
       ...(source ? [line('BE-Position beim internen Lieferanten', source.beNumber), line('Lager der Quellposition', source.warehouseId)] : []),
       ...(position?.optionId != null ? [line('Option-ID',position.optionId),line('Optionsposition',position.optionPositionId)] : []),

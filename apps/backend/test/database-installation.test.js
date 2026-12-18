@@ -53,7 +53,13 @@ test('incompatible installations abort atomically instead of altering or deletin
  const supportedOfferUpgrade='ALTER TABLE [BMSApp].[OptionOfferMailOutbox] ALTER COLUMN [OptionPositionId] INT NULL;';
  assert.doesNotMatch(sql.replace(supportedOfferUpgrade,''),/ALTER TABLE[^\n]*(?:DROP COLUMN|ALTER COLUMN)/i);
  const manifest=JSON.parse(sql.match(/DECLARE @expectedColumns NVARCHAR\(MAX\)=N'((?:''|[^'])*)';/s)[1].replaceAll("''","'"));
- assert.equal(manifest.length,945);
+ assert.equal(manifest.length,950);
+ const articleTexts = manifest.filter(c => /^(?:t[ab]p_Zusatztext(?:_Original)?|tagp_description_original)$/.test(c.column));
+ assert.equal(articleTexts.length,5);
+ for (const c of articleTexts) {
+  assert.deepEqual([c.type,c.length,c.nullable],['nvarchar',-1,true]);
+  assert.ok(sql.includes('ALTER TABLE [BMSApp].[' + c.table + '] ADD [' + c.column + '] nvarchar(max)'));
+ }
  const intercompanyColumns = manifest.filter(c => c.column.endsWith('_is_intercompany'));
  assert.deepEqual(Object.fromEntries(intercompanyColumns.map(c => [c.table, [c.type, c.nullable]])), {
   tbl_Temp_Auftrag: ['bit', false], tbl_Temp_Auf_Position: ['bit', false],

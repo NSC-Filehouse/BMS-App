@@ -1545,6 +1545,18 @@ END;
   );');
  -- END INTERCOMPANY FLAGS
 
+ -- Per-position ERP text and original suggestion for explicit reset.
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Ang_Position',N'tagp_description_original') IS NULL
+  ALTER TABLE [BMSApp].[tbl_Temp_Ang_Position] ADD [tagp_description_original] nvarchar(max) COLLATE Latin1_General_CI_AS NULL;
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auf_Position',N'tap_Zusatztext') IS NULL
+  ALTER TABLE [BMSApp].[tbl_Temp_Auf_Position] ADD [tap_Zusatztext] nvarchar(max) COLLATE Latin1_General_CI_AS NULL;
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Auf_Position',N'tap_Zusatztext_Original') IS NULL
+  ALTER TABLE [BMSApp].[tbl_Temp_Auf_Position] ADD [tap_Zusatztext_Original] nvarchar(max) COLLATE Latin1_General_CI_AS NULL;
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_Zusatztext') IS NULL
+  ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_Zusatztext] nvarchar(max) COLLATE Latin1_General_CI_AS NULL;
+ IF COL_LENGTH(N'BMSApp.tbl_Temp_Best_Position',N'tbp_Zusatztext_Original') IS NULL
+  ALTER TABLE [BMSApp].[tbl_Temp_Best_Position] ADD [tbp_Zusatztext_Original] nvarchar(max) COLLATE Latin1_General_CI_AS NULL;
+
  -- Fail before adding constraints/indexes to incompatible existing tables.
  IF OBJECT_ID(N'BMSApp.OptionArticleNameRule', N'U') IS NULL
    CREATE TABLE [BMSApp].[OptionArticleNameRule] (
@@ -1576,6 +1588,11 @@ END;
   ALTER TABLE BMSApp.OptionArticleNameRule ADD SupplierKey NVARCHAR(255) COLLATE Latin1_General_CI_AS NULL;
 
  DECLARE @expectedColumns NVARCHAR(MAX)=N'[
+{"table":"tbl_Temp_Ang_Position","column":"tagp_description_original","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Auf_Position","column":"tap_Zusatztext","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Auf_Position","column":"tap_Zusatztext_Original","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Best_Position","column":"tbp_Zusatztext","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
+{"table":"tbl_Temp_Best_Position","column":"tbp_Zusatztext_Original","type":"nvarchar","length":-1,"precision":0,"scale":0,"nullable":true,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},
 {"table":"CreditLimitMailOutbox","column":"clm_ID","type":"bigint","length":8,"precision":19,"scale":0,"nullable":false,"identity":true,"computed":false,"collation":null},
 {"table":"CreditLimitMailOutbox","column":"clm_CompanyID","type":"int","length":4,"precision":10,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":null},
 {"table":"CreditLimitMailOutbox","column":"clm_CustomerID","type":"nvarchar","length":200,"precision":0,"scale":0,"nullable":false,"identity":false,"computed":false,"collation":"Latin1_General_CI_AS"},

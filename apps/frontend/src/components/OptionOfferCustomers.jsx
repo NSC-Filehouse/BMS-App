@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText, { useArticleTexts } from './ArticleText.jsx';
 import {
   Alert, Box, Button, Card, CardContent, Checkbox, CircularProgress, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, IconButton, InputAdornment,
@@ -97,7 +98,7 @@ function PickupFields({ draft, loadingLocation, pickupLocations, pickup, update 
   </Stack>;
 }
 
-function OfferCustomerFields({ customer, draft, values, duration, incoterms, loadingLocation, pickupLocations, updateDraft, costPrice, maxQuantity, previousPrice, contactsEndpoint }) {
+function OfferCustomerFields({ customer, draft, values, textProps, duration, incoterms, loadingLocation, pickupLocations, updateDraft, costPrice, maxQuantity, previousPrice, contactsEndpoint }) {
   const { t, lang } = useI18n();
   const [contactError, setContactError] = React.useState('');
   const update = patch => updateDraft(customer.id, patch);
@@ -121,6 +122,7 @@ function OfferCustomerFields({ customer, draft, values, duration, incoterms, loa
 
   return <Stack spacing={1.25}>
     <Typography component="h3" variant="subtitle2">{customer.name}</Typography>
+    {textProps && <ArticleText {...textProps} onChange={update} />}
     {contactError && <Alert severity="error">{contactError}</Alert>}
     <TextField
       select size="small" fullWidth label={t('contact_label')} value={values.contactId ?? ''}
@@ -203,8 +205,19 @@ function OptionOfferDialog({ customers, position, duration, loadingLocation, end
     ...drafts[customer.id],
   }, defaultTerm, incoterms, loadingLocation, duration));
   const needsPickup = values.some(row => row.isFca);
-  const canSend = sendEnabled && !busy && packagingId && values.every(row => isValidOffer(row, maxQuantity));
-  const payload = { packagingId, customers: values };
+  const batch = String(position.batchNo ?? '').trim();
+  const lines = position.articleIndex ? values.map(row => {
+    const draft = drafts[row.customerId];
+    return {
+      articleIndex: position.articleIndex, textCustomerId: row.customerId, textContactId: row.contactId,
+      articleText: draft?.articleText ?? (batch ? 'Charge ' + batch : undefined),
+      articleTextOriginal: draft?.articleTextOriginal,
+    };
+  }) : [];
+  const texts = useArticleTexts('temp-offers', lines);
+  const canSend = sendEnabled && !busy && !texts.pending && packagingId && values.every(row => isValidOffer(row, maxQuantity));
+  const payload = { packagingId, customers: values.map((value, i) =>
+    lines[i] ? { ...value, ...texts.fields(lines[i]) } : value) };
 
   const updateDraft = React.useCallback((id, patch) => setDrafts(previous => ({
     ...previous, [id]: { ...previous[id], ...patch },
@@ -265,10 +278,12 @@ function OptionOfferDialog({ customers, position, duration, loadingLocation, end
           <MenuItem value="" disabled>{t('packaging_type_select')}</MenuItem>
           {packagingTypes.map(type => <MenuItem key={type.id} value={type.id}>{type.text}</MenuItem>)}
         </TextField>
+        {texts.status}
         {customers.map((customer, index) => (
           <OfferCustomerFields key={customer.id} customer={customer} draft={drafts[customer.id] ?? emptyDraft}
             values={values[index]} duration={duration} incoterms={incoterms} loadingLocation={loadingLocation} updateDraft={updateDraft}
             pickupLocations={pickupLocations ?? []} costPrice={costPrice} maxQuantity={maxQuantity}
+            textProps={lines[index] && { ...texts.props(lines[index]), disabled: busy }}
             previousPrice={values[index - 1]?.salePrice}
             contactsEndpoint={stock ? `${endpoint}/contacts/${encodeURIComponent(customer.id)}${query}` : undefined} />
         ))}

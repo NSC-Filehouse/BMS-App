@@ -35,6 +35,7 @@ const { manualPurchaseLocation } = require('../options/manual-purchase-location'
 const TIMELINE_TABLE = appTableSql('timeline');
 
 const router = express.Router();
+const { articleTextPreview, articleTextFields } = require('../db/article-text');
 const requirePurchaseOrders = requirePilotFeature('purchaseOrders');
 const TEMP_PURCHASE_ORDER_TABLE = appTableSql('tempPurchaseOrder');
 const TEMP_PURCHASE_POSITION_TABLE = appTableSql('tempPurchaseOrderPosition');
@@ -124,6 +125,7 @@ function mapOrder(row, positions = []) {
       isIntercompany: Boolean(position.isIntercompany),
       lineNo: Number(position.lineNo),
       articleIndex: asText(position.articleIndex),
+      ...articleTextFields(position),
       article: asText(position.article),
       masterArticleName: asText(position.masterArticleName),
       amount: asNumber(position.amount, 0) * (/^(t|to|tonne[n]?)$/i.test(asText(position.unit)) ? 1000 : 1),
@@ -204,6 +206,7 @@ async function loadPositions(orderId, query = null) {
       [tbp_line_no] AS [lineNo],
       [tbp_article_index] AS articleIndex,
       [tbp_article] AS article,
+      [tbp_Zusatztext] AS articleText, [tbp_Zusatztext_Original] AS articleTextOriginal,
       [tbp_amount] AS amount,
       [tbp_unit] AS unit,
       [tbp_purchase_price] AS purchasePrice,
@@ -423,6 +426,7 @@ function normalizePositions(rawPositions) {
     return {
       id: asNumber(item?.id),
       articleIndex: asText(item?.articleIndex),
+      ...articleTextFields(item),
       article,
       amount: ['t', 'to', 'tonne', 'tonnen'].includes(unit) ? amount * 1000 : amount,
       unit: 'kg',
@@ -490,6 +494,8 @@ async function deletePurchaseForUser(id, companyId, userShortCode, isFullAccess)
     return { id, deleted: true };
   });
 }
+
+router.post('/temp-purchase-orders/article-texts', requireMandant, requirePurchaseOrders, articleTextPreview('purchase'));
 
 router.get('/purchase-order-loading-locations', requireMandant, requirePurchaseOrders, asyncHandler(async (req, res) => {
   const accessScope = await getCustomerAccessScope(req.userIdentity, req.database, { readOnly: true });
@@ -602,6 +608,7 @@ async function preparePurchase(req, supplierId, { supplier, existing = null, sto
     if (!position.articleIndex) throw createHttpError(400, 'Artikelindex fehlt.', { code: 'PURCHASE_POSITION_INVALID' });
     const previousPosition = storedPositions.find(p => p.id === (position.id || position.copyOfPositionId));
     const stored = previousPosition?.articleIndex === position.articleIndex ? previousPosition : null;
+    if (stored) Object.assign(position, articleTextFields(position, stored));
     let stock;
     if (position.foreignStock || previousPosition?.foreignStock) {
       if ((previousPosition && (!stored || !sameForeignStock(position.foreignStock, previousPosition.foreignStock)))
@@ -678,12 +685,12 @@ async function insertPurchasePositions(query, id, positions, currency, user, now
   for (let i = 0; i < positions.length; i += 1) {
     const p = positions[i];
     await query(`INSERT INTO ${TEMP_PURCHASE_POSITION_TABLE} (
-      [tbp_tb_id],[tbp_line_no],[tbp_article_index],[tbp_article],[tbp_amount],[tbp_unit],[tbp_purchase_price],[tbp_currency],
+      [tbp_tb_id],[tbp_line_no],[tbp_article_index],[tbp_article],[tbp_Zusatztext],[tbp_Zusatztext_Original],[tbp_amount],[tbp_unit],[tbp_purchase_price],[tbp_currency],
       [tbp_requested_delivery_date],[tbp_reserved_for],[tbp_comment],[tbp_original_packaging_type],[tbp_original_packaging_type_id],[tbp_packaging_type_changed],
       [tbp_created_by],[tbp_create_date],[tbp_last_modified_by],[tbp_last_modified_date],
       [OptionID],[OptionPositionID],[tbp_option_mfi_acknowledged],[tbp_place_at_supplier],[tbp_pickup_reference],[tbp_availability_note],[tbp_foreign_stock],[tbp_is_intercompany])
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id, i + 1, p.articleIndex, p.article, p.amount, p.unit, p.purchasePrice, currency, p.requestedDeliveryDate, p.reservedFor, p.comment,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id, i + 1, p.articleIndex, p.article, p.articleText, p.articleTextOriginal, p.amount, p.unit, p.purchasePrice, currency, p.requestedDeliveryDate, p.reservedFor, p.comment,
       p.originalPackagingType, p.originalPackagingTypeId, p.packagingTypeChanged ? 1 : 0, createdBy, createdAt, user, now,
       p.optionId,p.optionPositionId,p.acknowledgeUnverifiedMfi ? 1 : 0,p.placeAtSupplier,p.pickupReference,p.availabilityNote,p.foreignStock,Boolean(p.foreignStock)]);
   }
@@ -917,12 +924,12 @@ router.put('/temp-purchase-orders/:id', requireMandant, requirePurchaseOrders, a
         throw createHttpError(409, 'Artikel und Menge der verknüpften Bestellung bleiben erhalten.', { code: 'PURCHASE_ORDER_LINKED' });
       }
       for (const position of positions) {
-        await query(`UPDATE ${TEMP_PURCHASE_POSITION_TABLE} SET tbp_article=?,tbp_purchase_price=?,
+        await query(`UPDATE ${TEMP_PURCHASE_POSITION_TABLE} SET tbp_article=?,tbp_Zusatztext=?,tbp_Zusatztext_Original=?,tbp_purchase_price=?,
           tbp_requested_delivery_date=?,tbp_reserved_for=?,tbp_comment=?,tbp_packaging_type_changed=?,
           tbp_option_mfi_acknowledged=?,tbp_last_modified_by=?,tbp_last_modified_date=?,
           tbp_currency=?,tbp_place_at_supplier=?,tbp_pickup_reference=?,tbp_availability_note=?
           WHERE tbp_id=? AND tbp_tb_id=?`,
-        [position.article, position.purchasePrice, position.requestedDeliveryDate, position.reservedFor,
+        [position.article, position.articleText, position.articleTextOriginal, position.purchasePrice, position.requestedDeliveryDate, position.reservedFor,
           position.comment, position.packagingTypeChanged ? 1 : 0, position.acknowledgeUnverifiedMfi ? 1 : 0, user, now,
           currency, position.placeAtSupplier, position.pickupReference, position.availabilityNote, position.id, id]);
       }

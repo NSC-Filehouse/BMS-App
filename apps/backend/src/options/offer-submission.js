@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const { articleTextFields } = require('../db/article-text');
 const { runSQLQueryAccess } = require('../db/access');
 const { createHttpError } = require('../utils');
 const { incotermCode } = require('../incoterm');
@@ -78,6 +79,7 @@ async function buildCustomerOfferSubmissions(req, position, loadAudience) {
     if (salePrice === null || salePrice < 0) throw invalid(`Bitte den Verkaufspreis für ${customer.name} eingeben.`);
     return {
       ...selectedOfferDuration(req.database, row),
+      ...articleTextFields(row),
       mailText: customOfferText(row.mailText),
       messageKey: randomUUID(), companyId: Number(req.database.firmaId), positionId: position.id, ...(position.stockPositionKey && {
         stockPositionKey: position.stockPositionKey,

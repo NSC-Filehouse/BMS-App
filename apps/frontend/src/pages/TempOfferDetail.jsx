@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText from '../components/ArticleText.jsx';
 import {
   Alert,
   Box,
@@ -302,6 +303,7 @@ export default function TempOfferDetail() {
                   >
                     {p.article}
                   </Typography>
+                  <ArticleText articleText={p.description} articleTextOriginal={p.articleTextOriginal} />
                   <Typography variant="caption" sx={{ opacity: 0.75 }}>
                     {t('product_article_index')}: {p.articleIndex}
                   </Typography>

@@ -40,6 +40,7 @@ const positionFields = {
   priceBasis: 'tagp_price_basis',
   total: 'tagp_total',
   description: 'tagp_description',
+  articleTextOriginal: 'tagp_description_original',
   deliveryDate: 'tagp_delivery_date',
   valutaDate: 'tagp_valuta_date',
   costPrice: 'tagp_cost_price',
