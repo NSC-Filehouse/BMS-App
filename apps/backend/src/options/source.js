@@ -11,7 +11,9 @@ async function loadOptionSource(id, kind, identity) {
   // Fetch large mail/file contents only when the user opens that source.
   const columns = kind === 'mail'
     ? 'o.op_QuelleMailtext AS body,o.op_QuelleMailformat AS format,o.op_QuelleMailbilderJson AS imagesJson'
-    : 'o.op_QuelleDatei AS content,o.op_QuelleDateiname AS fileName,o.op_QuelleDateiMime AS mime';
+    : `o.op_QuelleDatei AS content,o.op_QuelleDateiname AS fileName,o.op_QuelleDateiMime AS mime,
+       o.op_Lieferantenkennung AS supplierKey,o.op_KundennummerLieferant AS buyerNumber,
+       o.op_Angebotsnummer AS reference,o.op_Pruefstatus AS reviewStatus`;
   const rows = await runSQLQuerySqlServer(config.sql.database, `SELECT ${columns}
     FROM ${appTableSql('options')} o
     WHERE o.op_id=? AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0 ${excludeTestMandantSql(identity, 'o.op_MandantID')}

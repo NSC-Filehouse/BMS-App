@@ -8,6 +8,7 @@ const { loadOffers, berlinDate } = require('../options/read');
 const { enrichOptionContactPhone } = require('../options/contact-display');
 const { loadOptionPurchaseCommitments } = require('../options/purchase-commitments');
 const { loadOptionSource, sourceFileType } = require('../options/source');
+const { eligibleTotalOffer, prepareTotalProposal, validateProposal, submitTotalTest } = require('../options/total-proposal');
 const { resolveOfferArticle, loadOptionOfferCustomers } = require('../options/customer-offers');
 const { loadArticleNameConfirmation } = require('../options/article-name-rules');
 const { buildOfferSubmissions } = require('../options/offer-submission');
@@ -74,6 +75,7 @@ router.get('/options/:id/positions/:positionId',requireMandant,requirePilotFeatu
  if (confirmationIndex) publicPosition.articleConfirmationIndex = confirmationIndex;
  res.set('Cache-Control', 'private, no-store');
  const access = optionAccess(req,offer);
+ if (!access.actionsReadOnly && eligibleTotalOffer(offer, req.database)) access.canProposeToTotal = true;
  if (hasAcceptedPurchase) access.canDelete = false;
  sendEnvelope(res,{data:{...detail,positions:[publicPosition],...access},meta:{mandant:req.mandant,sharedOptions:true}});
 }));
@@ -85,6 +87,25 @@ async function loadOfferPositionForCustomers(req) {
  if (!position) throw createHttpError(404, 'Optionsposition nicht gefunden.', { code: 'OPTION_NOT_FOUND' });
  return { offer, position };
 }
+const totalPath = '/options/:id/total-proposal';
+const totalGuard = [requireMandant, requirePilotFeature('options'), asyncHandler(async (req, res, next) => {
+  if (optionActionsReadOnly(req)) throw createHttpError(403, 'Für Gegenoptionen ist Schreibzugriff erforderlich.');
+  const optionId = positiveId(req.params.id);
+  const [offer] = await loadOffers(null, { optionId, includeAllocated: true, identity: req.userIdentity });
+  if (!eligibleTotalOffer(offer, req.database)) throw createHttpError(404, 'Keine passende Total-Option gefunden.');
+  const source = await loadOptionSource(optionId, 'file', req.userIdentity);
+  res.locals.total = await prepareTotalProposal(offer, source, req.database, req.userIdentity, berlinDate());
+  res.set('Cache-Control', 'private, no-store');
+  next();
+})];
+router.get(totalPath, ...totalGuard, (req, res) => sendEnvelope(res, { data: res.locals.total.data }));
+router.post(`${totalPath}/preview`, ...totalGuard, asyncHandler(async (req, res) => {
+  sendEnvelope(res, { data: validateProposal(res.locals.total.data, req.body) });
+}));
+router.post(`${totalPath}/send-test`, ...totalGuard, asyncHandler(async (req, res) => {
+  const data = await submitTotalTest(res.locals.total, req.body, req.userIdentity);
+  sendEnvelope(res, { status: 202, data });
+}));
 const offerCustomerPath = '/options/:id/positions/:positionId/offer-customers';
 const offerCustomerGuard = [requireMandant, requirePilotFeature('options')];
 router.get(offerCustomerPath, ...offerCustomerGuard, asyncHandler(async (req, res) => {
