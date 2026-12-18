@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText, { useArticleTexts } from '../components/ArticleText.jsx';
 import CompactAddressOption from '../components/CompactAddressOption.jsx';
 import DeliveryAddressDialog from '../components/DeliveryAddressDialog.jsx';
 import { BackAwareAccordion as Accordion, DisclosureBackButton } from '../components/DisclosureBack.jsx';
@@ -423,6 +424,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
     deliveryAddressManual: false,
     deliveryAddressNewlyCreated: false,
   });
+  const texts = useArticleTexts('temp-orders', positions, form.clientReferenceId, form.clientRepresentativeId);
   const isFca = isFcaIncoterm(form.incotermText);
   const addressModeCacheRef = React.useRef({});
   const [pickupAddressStatus, setPickupAddressStatus] = React.useState({ loading: false, conflict: false, error: '' });
@@ -999,6 +1001,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             warehouseId: p.warehouse || p.warehouseId,
             articleIndex: p.articleIndex || '',
             article: p.article,
+            articleText: p.articleText, articleTextOriginal: p.articleTextOriginal,
             articleOriginal: p.articleOriginal || '',
             articleChanged: Boolean(p.articleChanged),
             amountInKg: p.amountInKg,
@@ -1091,6 +1094,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           warehouseId: x.savedPurchase ? '' : x.warehouseId || x.warehouse,
           articleIndex: x.articleIndex || '',
           article: x.article,
+          articleText: x.articleText, articleTextOriginal: x.articleTextOriginal,
           articleOriginal: x.articleOriginal || '',
           articleChanged: Boolean(x.articleChanged),
           amountInKg: x.amountInKg,
@@ -1136,6 +1140,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             warehouseId: x.warehouseId,
             articleIndex: x.articleIndex || '',
             article: x.article,
+            articleText: x.articleText, articleTextOriginal: x.articleTextOriginal,
             articleOriginal: x.articleOriginal || '',
             articleChanged: Boolean(x.articleChanged),
             amountInKg: x.amountInKg,
@@ -1703,7 +1708,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
   }, []);
 
   const submit = async () => {
-    if (saveInFlight.current) return;
+    if (saveInFlight.current || texts.pending) return;
     if (nextPurchase) {
       openPurchase(nextPurchase);
       return;
@@ -1838,6 +1843,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
           warehouseId: x.warehouseId,
           articleIndex: x.articleIndex || null,
           article: String(x.article || '').trim(),
+          ...texts.fields(x),
           amountInKg: Number(x.amountInKg),
           salePricePerKg: Number(x.price),
           costPricePerKg: Number(x.costPrice),
@@ -2385,6 +2391,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
 
             {isPositionsMode && (
               <Box sx={{ mt: 1 }}>
+                {texts.status}
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25, minWidth: 0 }}>
                   <Typography variant="subtitle2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                     {t('order_positions_count')}: {positions.length}
@@ -2522,6 +2529,8 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
                           </Box>
                         </AccordionSummary>
                         <AccordionDetails sx={{ display: 'grid', gap: 1.1, minWidth: 0 }}>
+                          <ArticleText {...texts.props(x)} disabled={saving}
+                            onChange={patch => setPositions(prev => prev.map((p, i) => i === idx ? { ...p, ...patch } : p))} />
                           {showProcurement && <Button size="small" sx={{ justifySelf: 'start' }} onClick={() => openPurchase(x)}>
                             {t(x.procurement ? 'procurement_edit' : 'procurement_action')}
                           </Button>}
@@ -2644,7 +2653,7 @@ export default function TempOrderForm({ preparedOfferOrder } = {}) {
             )}
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button variant="contained" onClick={submit} disabled={saving || deletingOrder || !draftDecisionReady}>
+              <Button variant="contained" onClick={submit} disabled={saving || texts.pending || deletingOrder || !draftDecisionReady}>
                 {t(nextPurchase ? 'procurement_continue_to_purchase' : 'save_label')}
               </Button>
             </Box>

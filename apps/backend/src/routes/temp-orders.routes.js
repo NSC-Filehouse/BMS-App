@@ -48,6 +48,7 @@ const { assertProcurementAccess, procurementSchemaReady, loadOrderProcurement,
 const { PURCHASE_RESERVATION_STATUS, removePurchaseReservation } = require('../db/purchase-order-reservation');
 const { canReadProcurement } = require('../pilot-features');
 const { hasDelegatedAkiReadAccess } = require('../aki-read-access');
+const { articleTextPreview, articleTextFields } = require('../db/article-text');
 const PROCUREMENT_PURCHASE_POSITIONS = appTableSql('tempPurchaseOrderPosition');
 const PROCUREMENT_PURCHASES = appTableSql('tempPurchaseOrder');
 const { sameForeignStock, foreignStockReference } = require('../db/foreign-stock-purchase');
@@ -805,6 +806,7 @@ function normalizePositionsInput(body) {
     beNumber: body?.beNumber,
     warehouseId: body?.warehouseId,
     article: body?.article,
+    ...articleTextFields(body),
     deliveryDate: body?.deliveryDate,
     amountInKg: body?.amountInKg,
     pricePerKg: body?.pricePerKg,
@@ -1178,6 +1180,7 @@ async function loadOrderPositions(orderId) {
         ${pick(cBeNumber, 'beNumber')},
         ${pick(cArticleIndex, 'articleIndex')},
         ${pick(cArticle, 'article')},
+        [tap_Zusatztext] AS articleText, [tap_Zusatztext_Original] AS articleTextOriginal,
         ${pick(cArticleOriginal, 'articleOriginal')},
         ${pick(cArticleChanged, 'articleChanged')},
         ${pick(cAmount, 'amountInKg')},
@@ -1284,6 +1287,8 @@ router.get('/temp-orders/procurement/stock', requireMandant, asyncHandler(async 
   }
   sendEnvelope(res, { data: candidates });
 }));
+
+router.post('/temp-orders/article-texts', requireMandant, articleTextPreview('order'));
 
 router.post('/temp-orders/pickup-addresses', requireMandantRead, asyncHandler(async (req, res) => {
   const positions = req.body?.positions;
@@ -2048,6 +2053,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         savedPurchasePositionId, beNumber: '', warehouseId: '', articleIndex,
         deliveryDate: deliveryDate.toISOString(), valutaDate: valutaDateState.storedDate,
         amountInKg, salePricePerKg, costPricePerKg, reservationInKg: null, reservationDate: null,
+        ...articleTextFields(raw),
         ...resolveArticleName({ requestedArticle: raw.article, canonicalArticle: raw.article }),
         wpzId: null, wpzOriginal: null, wpzComment: asText(raw.wpzComment) || null, productContext: {},
       });
@@ -2072,6 +2078,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         beNumber: '', warehouseId: '', articleIndex: purchase.articleIndex,
         deliveryDate: deliveryDate.toISOString(), valutaDate: valutaDateState.storedDate,
         amountInKg, salePricePerKg, costPricePerKg, reservationInKg: null, reservationDate: null,
+        ...articleTextFields(raw),
         ...resolveArticleName({ requestedArticle: raw.article, canonicalArticle: raw.article || purchase.article }),
         wpzId: null, wpzOriginal: null, wpzComment: asText(raw.wpzComment) || null,
         originalPackagingType, originalPackagingTypeId,
@@ -2116,6 +2123,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
     normalizedPositions.push({
       beNumber,
       warehouseId,
+      ...articleTextFields(raw),
       articleIndex: asText(productContext.articleIndex) || null,
       deliveryDate: deliveryDate.toISOString(),
       valutaDate: valutaDateState.storedDate,
@@ -2278,7 +2286,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
       }
       if (pos.purchaseDraft && !purchasePositionId) throw createHttpError(500, 'Bestellposition konnte nicht angelegt werden.');
       const posInsertColumns = [
-        '[tap_ta_id]', '[tap_line_no]', '[tap_be_number]', '[tap_Artikelindex]', '[tap_article]', '[tap_Artikelname_Original]', '[tap_Artikelname_Gewechselt]', '[tap_amount_in_kg]', '[tap_warehouse]', '[tap_price]',
+        '[tap_ta_id]', '[tap_line_no]', '[tap_be_number]', '[tap_Artikelindex]', '[tap_article]', '[tap_Zusatztext]', '[tap_Zusatztext_Original]', '[tap_Artikelname_Original]', '[tap_Artikelname_Gewechselt]', '[tap_amount_in_kg]', '[tap_warehouse]', '[tap_price]',
         '[tap_ep]', '[tap_reservation_in_kg]', '[tap_reservation_date]',
         ...(hasPositionDeliveryDate ? ['[tap_delivery_date]'] : []),
         '[tap_ValutaDatum]',
@@ -2294,7 +2302,7 @@ router.post('/temp-orders', requireMandant, attachmentUploadMiddleware, asyncHan
         i + 1,
         pos.beNumber,
         pos.articleIndex,
-        pos.article,
+        pos.article, pos.articleText, pos.articleTextOriginal,
         pos.articleOriginal,
         pos.articleChanged,
         pos.amountInKg,
@@ -2638,7 +2646,7 @@ router.post('/temp-orders/:id/finalize', requireMandant, asyncHandler(async (req
           [tap_line_no] AS [lineNo],
           [tap_be_number] AS beNumber,
           [tap_Artikelindex] AS articleIndex,
-          [tap_article] AS article,
+          [tap_article] AS article, [tap_Zusatztext] AS articleText,
           [tap_amount_in_kg] AS amountInKg,
           [tap_warehouse] AS warehouse,
           [tap_price] AS price,
@@ -3081,6 +3089,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
       p.[tap_Artikelindex] AS articleIndex,
       p.[tap_warehouse] AS warehouseId,
       p.[tap_article] AS article,
+      p.[tap_Zusatztext] AS articleText, p.[tap_Zusatztext_Original] AS articleTextOriginal,
       p.[tap_Artikelname_Original] AS articleOriginal,
       p.[tap_Artikelname_Gewechselt] AS articleChanged,
       p.[tap_ValutaDatum] AS valutaDate,
@@ -3145,7 +3154,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
       const valuta = normalizeTempOrderValutaDate(raw?.valutaDate, deliveryDate, stored.valutaDate);
       if (!valuta.valid) throw createHttpError(400, 'Invalid valuta date.', { code: 'INVALID_TEMP_ORDER_PAYLOAD' });
       normalizedPositions.push({
-        ...stored, deliveryDate: deliveryDate.toISOString(), valutaDate: valuta.storedDate,
+        ...stored, ...articleTextFields(raw, stored), deliveryDate: deliveryDate.toISOString(), valutaDate: valuta.storedDate,
         amountInKg, salePricePerKg, costPricePerKg, reservationInKg: null, reservationDate: null,
         ...resolveArticleName({ requestedArticle: raw.article, storedArticle: stored.article, storedOriginalArticle: stored.articleOriginal }),
         packagingTypeChanged: packagingTypesChanged(orderLevel.packagingType, orderLevel.packagingTypeId, stored.originalPackagingType, stored.originalPackagingTypeId),
@@ -3218,6 +3227,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
     normalizedPositions.push({
       beNumber,
       warehouseId,
+      ...articleTextFields(raw, snapshotPosition || {}),
       articleIndex: asText(snapshotPosition?.articleIndex) || asText(productContext.articleIndex) || null,
       deliveryDate: deliveryDate.toISOString(),
       valutaDate: valutaDateState.storedDate,
@@ -3436,6 +3446,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
           '[tap_be_number] = ?',
           '[tap_Artikelindex] = ?',
           '[tap_article] = ?',
+          '[tap_Zusatztext] = ?', '[tap_Zusatztext_Original] = ?',
           '[tap_Artikelname_Original] = ?',
           '[tap_Artikelname_Gewechselt] = ?',
           '[tap_amount_in_kg] = ?',
@@ -3466,7 +3477,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
           i + 1,
           pos.beNumber,
           pos.articleIndex,
-          pos.article,
+          pos.article, pos.articleText, pos.articleTextOriginal,
           pos.articleOriginal,
           pos.articleChanged,
           pos.amountInKg,
@@ -3494,7 +3505,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
       }
 
       const posInsertColumns = [
-        '[tap_ta_id]', '[tap_line_no]', '[tap_be_number]', '[tap_Artikelindex]', '[tap_article]', '[tap_Artikelname_Original]', '[tap_Artikelname_Gewechselt]', '[tap_amount_in_kg]', '[tap_warehouse]', '[tap_price]',
+        '[tap_ta_id]', '[tap_line_no]', '[tap_be_number]', '[tap_Artikelindex]', '[tap_article]', '[tap_Zusatztext]', '[tap_Zusatztext_Original]', '[tap_Artikelname_Original]', '[tap_Artikelname_Gewechselt]', '[tap_amount_in_kg]', '[tap_warehouse]', '[tap_price]',
         '[tap_ep]', '[tap_reservation_in_kg]', '[tap_reservation_date]',
         ...(hasPositionDeliveryDate ? ['[tap_delivery_date]'] : []),
         '[tap_ValutaDatum]',
@@ -3513,7 +3524,7 @@ router.put('/temp-orders/:id', requireMandant, attachmentUploadMiddleware, async
         i + 1,
         pos.beNumber,
         pos.articleIndex,
-        pos.article,
+        pos.article, pos.articleText, pos.articleTextOriginal,
         pos.articleOriginal,
         pos.articleChanged,
         pos.amountInKg,

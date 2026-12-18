@@ -204,6 +204,7 @@ function formatOrderMailBody({
       '',
       `Position ${position?.lineNo || index + 1}`,
       line('Artikel', position?.article),
+      ...(position?.articleText != null ? [line('Artikeltext', position.articleText)] : []),
       line('Artikelindex', position?.articleIndex),
       line('BE-Nummer', position?.beNumber),
       line('Lager', position?.warehouse),

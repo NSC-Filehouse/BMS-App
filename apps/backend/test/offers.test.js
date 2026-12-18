@@ -856,6 +856,24 @@ test('manual release enqueues a verified recipient and the detail serves only th
   assert.equal(conversion.json.code, 'OFFER_ORDER_NOT_INTERESTED');
   assert.deepEqual((await call(`${url}/pdf`)).pdf, pdf);
 });
+test('order drafts carry edited and explicitly blank offer texts but let stock supply unchanged defaults', async t => {
+  const { call, state } = await fixture(t);
+  const payload = input();
+  Object.assign(payload.positions[0], { articleText: 'Vom AD\nErste Wahl', articleTextOriginal: 'Stamm' });
+  Object.assign(payload.positions[1], { articleText: '', articleTextOriginal: 'Stamm' });
+  const created = await call('/temp-offers', 'POST', payload);
+  assert.equal(created.status, 201);
+  state.schemaReady = true;
+  state.stock = [{ articleIndex: 'A', beNumber: '0-02-26-001-01', warehouseId: 'A1', amount: 25000 }];
+  const url = '/temp-offers/' + created.json.data.id + '/order-draft';
+  const draft = await call(url);
+  assert.equal(draft.status, 200);
+  assert.deepEqual(draft.json.data.positions.map(p => p.articleText), ['Vom AD\nErste Wahl', '']);
+  state.positions[0].tagp_description = 'Stamm';
+  const restored = await call(url);
+  assert.equal(restored.json.data.positions[0].articleText, undefined);
+});
+
 test('a foreign VL offer preserves its source and requires purchase even when TES has the article', async (t) => {
   const { call, state } = await fixture(t);
   const source = { mandantId: 10, beNumber: '10-02-26-001-01', warehouseId: 'A1', group: false };
@@ -1169,9 +1187,12 @@ test('editing another author’s offer keeps reservation ownership and records t
 test('saving preserves repeated articles, validates customer, retries without duplicates and rejects stale edits', async (t) => {
   const { state, call } = await fixture(t);
   const body = input();
+  Object.assign(body.positions[0], { articleText: 'Stamm', articleTextOriginal: 'Stamm' });
+  Object.assign(body.positions[1], { articleText: 'Zweite\nZeile', articleTextOriginal: 'Stamm' });
   let result = await call('/temp-offers', 'POST', body);
   assert.equal(result.status, 201);
   assert.equal(state.positions.length, 2);
+  assert.equal(result.json.data.positions[1].description, 'Zweite\nZeile');
   const replay = await call('/temp-offers', 'POST', body);
   assert.equal(replay.json.data.id, result.json.data.id);
   assert.equal(state.headers.length, 1);
@@ -1185,10 +1206,13 @@ test('saving preserves repeated articles, validates customer, retries without du
   result = await call(`/temp-offers/${id}`, 'PUT', {
     ...body,
     version: originalVersion,
+    positions: result.json.data.positions.map((p, index) => ({ ...p, articleText: index ? '' : 'Manuell' })),
     internalNote: 'Geändert',
   });
   assert.equal(result.status, 200);
   assert.equal(result.json.data.internalNote, 'Geändert');
+  assert.deepEqual(result.json.data.positions.map(p => p.description), ['Manuell', '']);
+  assert.deepEqual(result.json.data.positions.map(p => p.articleTextOriginal), ['Stamm', 'Stamm']);
   assert.equal(state.positions.length, 2);
   assert.equal(
     (

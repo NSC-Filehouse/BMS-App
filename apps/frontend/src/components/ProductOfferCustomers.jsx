@@ -35,7 +35,7 @@ export default function ProductOfferCustomers({ item, query, readOnly }) {
 
   return <OptionOfferCustomers stock endpoint={endpoint} query={query} customers={audience?.customers ?? []}
     salesFilter={audience?.salesFilter} position={{
-      remainingKg: audience?.remainingKg, pricePerTonne: audience?.pricePerTonne, positionPackaging: audience?.packaging,
+      articleIndex: audience?.article?.index, remainingKg: audience?.remainingKg, pricePerTonne: audience?.pricePerTonne, positionPackaging: audience?.packaging,
     }}
     loadingLocation={item.warehouse} readOnly={readOnly || audience?.readOnly} sendEnabled={audience?.sendEnabled}
     newCustomersEnabled={Boolean(audience?.article)} duration={audience?.duration}

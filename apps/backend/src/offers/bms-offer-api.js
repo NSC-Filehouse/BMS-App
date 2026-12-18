@@ -155,7 +155,7 @@ function offerRequest(offer, header, positions, id) {
       preis: position.price * 1000 / position.priceBasis,
       artikeltext: position.article || undefined,
       einheit: position.unit || undefined,
-      zusatztext: position.description || undefined,
+      zusatztext: position.description ?? undefined,
       lieferdatum: date(position.deliveryDate) ?? undefined,
     })),
   };

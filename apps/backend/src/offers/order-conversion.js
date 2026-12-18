@@ -284,6 +284,9 @@ async function prepareOfferOrder(req, offer) {
     return {
       foreignStock: position.foreignStock,
       offerPositionId: position.id, articleIndex: position.articleIndex, article: position.article,
+      // Explicit offer edits (including clearing the text) take precedence over stock defaults.
+      ...(position.description != null && position.description !== position.articleTextOriginal
+        ? { articleText: position.description, articleTextOriginal: position.articleTextOriginal } : {}),
       optionId: position.optionId, optionPositionId: position.optionPositionId,
       offerQuantity: position.quantity, offerUnit: position.unit, amountInKg,
       price: kgPerUnit ? (Number(position.price) * 1000) / (Number(position.priceBasis) * kgPerUnit) : null,

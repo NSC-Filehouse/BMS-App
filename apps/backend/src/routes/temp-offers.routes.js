@@ -58,8 +58,10 @@ const {
 const offerDownloadPdfSql = `h.tag_status IN (2,4,5) AND ${storedPdfSql}`;
 const notInterestedSourceStatuses = [2, 3, 4];
 
+const { articleTextPreview, articleTextFields } = require('../db/article-text');
 const router = express.Router();
 const gate = [requireMandant, requirePilotFeature('offers')];
+router.post('/temp-offers/article-texts', ...gate, articleTextPreview('offer'));
 const query = async (sql, params = []) => ({
   rows: await runSQLQuerySqlServer(config.sql.database, sql, params),
 });
@@ -490,6 +492,11 @@ router.post(
 
 async function save(req) {
   const { header, positions } = normalize(req.body);
+  positions.forEach((position, index) => {
+    const fields = articleTextFields(req.body.positions[index]);
+    position.description = fields.articleText;
+    position.articleTextOriginal = fields.articleTextOriginal;
+  });
   const c = await customer(req, header.customerId);
   header.customerId = c.kd_KdNR;
   header.language = language(req);
@@ -625,7 +632,8 @@ async function save(req) {
         const previous = oldPositionsByKey.get(position.lineKey.toLowerCase());
         if (previous?.articleIndex.toLowerCase() === position.articleIndex.toLowerCase()) {
           position.optionPositionId = previous.optionPositionId;
-          position.description = previous.description;
+          position.description ??= previous.description;
+          position.articleTextOriginal = previous.articleTextOriginal ?? position.articleTextOriginal;
         }
       }
     } else {

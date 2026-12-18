@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText from '../components/ArticleText.jsx';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import {
   Alert,
@@ -503,6 +504,7 @@ export default function TempOrderDetail() {
                   <Typography variant="body2" sx={{ minWidth: 0, fontWeight: 700, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                     {pos.article || '-'}
                   </Typography>
+                  <ArticleText articleText={pos.articleText} articleTextOriginal={pos.articleTextOriginal} />
                   {pos.offerPositionId && (
                     <Typography variant="caption" color="text.secondary">{t('offer_order_position_copied')}</Typography>
                   )}

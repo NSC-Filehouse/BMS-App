@@ -1,4 +1,5 @@
 import React from 'react';
+import ArticleText from '../components/ArticleText.jsx';
 import { DisclosureBackButton } from '../components/DisclosureBack.jsx';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Divider, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -126,6 +127,7 @@ export default function TempPurchaseOrderDetail() {
           <Typography variant="caption" color="text.secondary">Menge: {formatPurchaseNumber(p.amount)} kg · EK: {formatPurchasePrice(p.purchasePrice, p.currency)}</Typography>
           {p.placeAtSupplier && <InfoRow label="Lager bei Strecke" value={p.placeAtSupplier} />}
           {p.pickupReference && <InfoRow label="Abholreferenz" value={p.pickupReference} />}
+          <ArticleText articleText={p.articleText} articleTextOriginal={p.articleTextOriginal} />
           {p.availabilityNote && <InfoRow label="Bemerkung für die Verfügbarkeitsliste" value={p.availabilityNote} />}
           <Typography variant="caption" color="text.secondary">Ursprüngliche Verpackung: {p.originalPackagingType || item.packagingType || '–'}<br />Verpackung geändert: {p.packagingTypeChanged ? 'Ja' : 'Nein'}</Typography>
           {p.reservedFor && <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-wrap' }}>Reserviert für: {p.reservedFor}</Typography>}

@@ -115,7 +115,8 @@ async function createGeneratedTempOffer(query, offer, header, database) {
     priceBasis: 1000, costPrice: offer.costPrice || 0, wpzOriginal: true, wpzComment: 'Original verwenden', reserve: false,
     sourceBeNumber: offer.stockOrderPosition || null,
     optionPositionId: offer.stockPositionKey ? null : offer.positionId,
-    description: offer.batch ? `Charge ${offer.batch}` : null,
+    description: offer.articleText ?? (offer.batch ? `Charge ${offer.batch}` : null),
+    articleTextOriginal: offer.articleTextOriginal ?? null,
   };
   setOfferAmounts(header, [position]);
   const result = await insert(query, H, headerFields, header, {

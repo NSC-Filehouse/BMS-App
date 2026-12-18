@@ -70,6 +70,10 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     '../config.js': { SEARCH_MIN: 2 },
     '../api/client.js': { apiRequest: (path, options) => {
       calls.push({ path, lang: env.lang });
+      if (path.endsWith('/article-texts')) {
+        const { positions } = JSON.parse(options.body);
+        return Promise.resolve({ data: positions.map(p => ({ text: 'Original ' + p.articleIndex })) });
+      }
       return request(path, env.lang, options);
     }, apiRequestBlob: (path, options) => request(path, env.lang, options) },
     '../utils/i18n.jsx': { useI18n: () => ({ lang: env.lang, t }) },
@@ -108,6 +112,11 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     dependencies['./useTempOfferPreview.jsx'] = preview;
     dependencies['../components/useTempOfferPreview.jsx'] = preview;
   }
+  if (['TempOfferEditor', 'PurchaseOrderEditor', 'OptionOfferCustomers'].some(name => relativePath.endsWith('/' + name + '.jsx'))) {
+    const articleText = await loadModule('../src/components/ArticleText.jsx');
+    dependencies['./ArticleText.jsx'] = articleText;
+    dependencies['../components/ArticleText.jsx'] = articleText;
+  }
   const component = (await loadModule(relativePath))[exportName];
   const render = () => {
     cursor = 0; dirty = false;
@@ -141,6 +150,26 @@ async function mount(relativePath, props, request, params = {}, exportName = 'de
     text() { return JSON.stringify(tree); },
   };
 }
+
+test('item text starts collapsed, can be cleared, and can be restored explicitly', async () => {
+  let patch;
+  const view = await mount('../src/components/ArticleText.jsx', {
+    articleText: 'Zeile 1\nZeile 2', articleTextOriginal: 'Stamm', onChange: value => { patch = value; },
+  });
+  await view.flush();
+  const link = () => view.find(n => n.type === 'Link');
+  assert.equal(link().props['aria-expanded'], false);
+  link().props.onClick();
+  await view.flush();
+  const box = view.find(n => n.type === 'TextField');
+  assert.equal(box.props.multiline, true);
+  box.props.onChange({ target: { value: '' } });
+  assert.deepEqual(patch, { articleText: '', articleTextOriginal: 'Stamm' });
+  view.updateProps(patch);
+  await view.flush();
+  view.find(n => n.type === 'Button').props.onClick();
+  assert.equal(patch.articleText, 'Stamm');
+});
 
 test('an open offer reloads English choices without resetting packaging, comments or positions', async () => {
   const order = { ...offers.blankOffer(), id: 7, status: 0, packagingId: 79, packaging: 'Siloware',
@@ -1202,6 +1231,11 @@ test('a server-rejected non-working delivery date marks the matching field until
   });
   const dateField = (date) => view.find((node) => node.props.type === 'date' && node.props.value === date);
   await view.flush();
+  const text = value => view.find(node => node.props?.articleText === value);
+  text('Original A').props.onChange({ articleText: '', articleTextOriginal: 'Original A' });
+  await view.flush();
+  assert.equal(text('').props.articleTextOriginal, 'Original A');
+  assert.equal(text('Original A').props.articleText, 'Original A');
   await view.find((node) => node.type === 'Button' && node.props.children.includes('Speichern')).props.onClick();
   await view.flush();
   assert.equal(dateField('2026-11-28').props.error, true);
