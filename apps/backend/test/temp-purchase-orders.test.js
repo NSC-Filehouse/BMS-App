@@ -696,8 +696,10 @@ test('rejects historical free text and pickup addresses owned by another custome
   assert.equal(f.headers.length, 0);
 });
 
-test('purchase-first save reserves a real position before finalization and reuses it on retries', async () => {
-  const identity = { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true };
+for (const identity of [
+  { shortCode: 'NSC', personNumber: 227, userId: 'n.schroeder', active: true },
+  { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true },
+]) test(`${identity.shortCode} can reserve an order position before finalization and reuse it on retries`, async () => {
   const context = { companyId: 0, userIdentity: identity };
   const f = fixture({ procurementEnabled: true, queueCsMail: async ({ positions }) => {
     assert.equal(positions[0].orderPositionId, 180);

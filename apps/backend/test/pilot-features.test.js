@@ -26,6 +26,7 @@ test('foreign-stock purchasing is restricted to the local test mode', () => {
     assert.equal(pilotFeaturesForIdentity(identity, { mandant: tes }).foreignStockPurchase, undefined);
     config.localTest = true;
     assert.equal(pilotFeaturesForIdentity(identity, { mandant: frupack }).foreignStockPurchase, true);
+    assert.equal(canBuyForeignStock({ shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true }, frupack), false);
     assert.equal(canBuyForeignStock(identity, { ...frupack, readOnly: true }), false);
     assert.equal(canBuyForeignStock({ ...identity, active: false }, frupack), false);
   } finally {
@@ -34,20 +35,17 @@ test('foreign-stock purchasing is restricted to the local test mode', () => {
   }
 });
 
-test('PBO and KMU retain purchasing access and stay outside the VL redesign pilot', () => {
+test('PBO and KMU can convert offers and link purchases without joining the VL redesign pilot', () => {
   const aki = { shortCode: 'AKI', personNumber: 1, userId: 'kimaz', active: true };
   const pbo = { shortCode: 'PBO', personNumber: 81, userId: 'bohmbach', active: true, mainCompanyId: 3 };
   const kmu = { shortCode: 'KMU', personNumber: 126, userId: 'musah', active: true, mainCompanyId: 3 };
   const expected = { ...pilotFeaturesForIdentity(aki), vlRedesign: false };
-  assert.deepEqual(pilotFeaturesForIdentity(kmu), expected);
-  assert.deepEqual(pilotFeaturesForIdentity(pbo), { ...expected, offerToOrder: false, linkedProcurement: false });
-  assert.deepEqual(pilotFeaturesForIdentity(pbo, { readOnly: false }), {
-    offers: false, offerToOrder: false, linkedProcurement: false, purchaseOrders: true, options: true,
-    optionsVlPreview: false, vlRedesign: false, forecast: false, frupackGroupVl: true,
-  });
-  assert.deepEqual(pilotFeaturesForIdentity(kmu, { readOnly: false }), {
-    ...expected, optionsVlPreview: false, forecast: false,
-  });
+  for (const identity of [pbo, kmu]) {
+    assert.deepEqual(pilotFeaturesForIdentity(identity), expected);
+    assert.deepEqual(pilotFeaturesForIdentity(identity, { readOnly: false }), {
+      ...expected, optionsVlPreview: false, forecast: false,
+    });
+  }
 });
 
 test('a matching short code alone never opens pilot features', () => {

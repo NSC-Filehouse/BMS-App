@@ -26,11 +26,12 @@ function canBuyForeignStock(identity, mandant) {
 
 function pilotFeaturesForIdentity(identity, { readOnly = true, mandant } = {}) {
   const matches = account => matchesActiveIdentity(identity, account);
-  const enabled = hasExecutiveAccess(identity) || PILOT_USERS.some(matches);
+  const pilot = PILOT_USERS.some(matches);
+  const enabled = hasExecutiveAccess(identity) || pilot;
   const akiReadAccess = readOnly && hasDelegatedAkiReadAccess(identity);
   const visibleFeatures = enabled || akiReadAccess;
-  const purchasingEnabled = enabled || matches(KMU) || matches(PBO);
-  const orderPurchasingEnabled = PILOT_USERS.some(matches) || matches(KMU);
+  const orderPurchasingEnabled = pilot || matches(KMU) || matches(PBO);
+  const purchasingEnabled = enabled || orderPurchasingEnabled;
   const documentAccess = hasDocumentAccess(identity, mandant) && (readOnly || !mandant.readOnly);
   return {
     ...(canBuyForeignStock(identity, mandant) && { foreignStockPurchase: true }),
