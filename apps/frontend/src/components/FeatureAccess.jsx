@@ -30,6 +30,7 @@ export function FeatureProvider({ children }) {
           foreignStockPurchase: Boolean(me?.identityResolved && me?.features?.foreignStockPurchase),
           linkedProcurement: Boolean(me?.identityResolved && me?.features?.linkedProcurement),
           purchaseOrders: Boolean(me?.identityResolved && me?.features?.purchaseOrders),
+          optionReview: Boolean(me?.identityResolved && me?.features?.optionReview),
           options: Boolean(me?.identityResolved && me?.features?.options),
           forecast: Boolean(me?.identityResolved && me?.features?.forecast),
         } });

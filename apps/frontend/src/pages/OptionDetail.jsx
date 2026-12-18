@@ -1,3 +1,4 @@
+import OptionReviewFields from '../components/OptionReviewFields.jsx';
 import React from 'react';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, Tooltip, Typography } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
@@ -47,6 +48,14 @@ function OptionRemainingQuantity({ position, returnTo, t }) {
 }
 
 export default function OptionDetail() {
+  const {features}=useFeatureAccess();
+  const {id}=useParams();
+  const location=useLocation();
+  return features.optionReview && new URLSearchParams(location.search).get('review')==='1'
+    ? <OptionReviewFields key={id} id={id} /> : <ReleasedOptionDetail />;
+}
+
+function ReleasedOptionDetail() {
   const { id, positionId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();

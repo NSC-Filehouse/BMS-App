@@ -158,6 +158,7 @@ app.use(config.apiBasePath, tempOrdersRouter);
 app.use(config.apiBasePath, tempOffersRouter);
 app.use(config.apiBasePath, tempPurchaseOrdersRouter);
 app.use(config.apiBasePath, optionsRouter);
+app.use(config.apiBasePath, require('./routes/option-review.routes'));
 app.use(config.apiBasePath, optionPurchasesRouter);
 app.use(config.apiBasePath, deliveryCalendarRouter);
 app.use(config.apiBasePath, timelineRouter);
@@ -179,6 +180,7 @@ function startWorkers() {
   if (!config.localTest) startDailyVlMailWorker();
   startPurchaseOrderMailWorker();
   startOptionOfferMailWorker();
+  require('./db/option-review-mail').startReviewMailWorker();
   startOfferReplyNotifications();
   if (!config.localTest) startOfferErpWorker();
 }

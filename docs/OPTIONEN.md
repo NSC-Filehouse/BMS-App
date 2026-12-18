@@ -143,8 +143,8 @@ kann mehrere Positionen haben. Alle Spalten tragen `op_` beziehungsweise `opp_`.
 
 ## Gemeinsamer Lieferantenbestand (29.10.2026)
 
-Optionen gelten mandantenübergreifend. `op_MandantID` dokumentiert weiterhin
-die Importherkunft und den Kontext bestehender Artikelabgleiche; es begrenzt
+Freigegebene Optionen gelten mandantenübergreifend. `op_MandantID` dokumentiert
+den Zielmandanten und den Kontext bestehender Artikelabgleiche; es begrenzt
 die Sichtbarkeit von Optionen nicht. Optionsübersicht, Details und die
 Optionszeilen der VL lesen den gemeinsamen Bestand. Lagerbestände behalten
 ihre bisherigen Mandantengrenzen. Die bestehende Pilotfreigabe bleibt bestehen.
@@ -176,9 +176,32 @@ die Sichtbarkeit nicht. Inhaltsduplikate werden beim Speichern auch über
 Herkunftsmandanten hinweg erkannt. Bereits importierte Datensätze werden durch
 dieses Codeupdate nicht rückwirkend geändert oder erneut eingelesen.
 
+## Freigabe eingehender Optionen
+
+Neue Optionen sind bis zur Freigabe ausschließlich in „Zu prüfen“ sichtbar.
+PBO, KMU, TBR, AKI, MFR und NSC können Originalbelege öffnen und die Option
+bearbeiten. Beim Wechsel des Mandanten sind alle Artikel neu zu bestätigen.
+Pro Position ist die Artikelbestätigung erforderlich. Nur Korrekturen an
+den gelieferten Angaben oder dem Zielmandanten benötigen eine Begründung.
+„Freigeben“ bestätigt alle Positionen zusammen. Die bisherigen Gültigkeits- und Mengenregeln gelten anschließend weiter.
+
+Vor Inbetriebnahme das Upgrade `apps/backend/sql/upgrades/option-review.sql`
+mit Windows-Anmeldung ausführen. Bestehende Freigaben bleiben unverändert.
+Der Reader setzt für neue Einträge `pending/review` und stellt die Eingangsmails an PBO, KMU und TBR in die gemeinsame Warteschlange. Die BMS-App
+versendet über den bestehenden Maildienst. Die lokale Testinstanz versendet
+keine Optionsmails. Der Verteiler wird aus `BMS_MANDANT_MAIL_DISTRIBUTORS`
+ermittelt. Fehlende Verteiler vor Nutzung weiterer Mandanten ergänzen.
+
+Die App speichert Freigabe, Artikelbestätigungen, Änderungsprotokoll und
+Verteilerauftrag in einer Transaktion. `BMSApp.tblOptionenAenderungen` hält die
+Feldwerte vorher und nachher sowie alle Artikelbestätigungen fest.
+`BMSApp.tblOptionenMailOutbox` speichert pro Option und Empfänger einen
+Auftrag. Bei Fehlern folgen nach fünf Minuten weitere Versuche bis zur
+konfigurierten Grenze. „Gesendet“ bezeichnet die Annahme durch den Transport.
+
 ## Datenvertrag des OptionReaders
 
-- `op_MandantID` dokumentiert die technische Importherkunft; Optionen sind gemeinsam sichtbar.
+- `op_MandantID` bestimmt den Zielmandanten. `op_EingangsMandantID` erhält die ursprüngliche Zuordnung. Für Altbestand gilt der bisherige Mandant.
 - `op_QuelleSchluessel` und der Inhaltsfingerabdruck dienen der Wiederholungssicherung.
 - Lieferant, Originaleingang und mindestens eine Position gehören zum Angebot.
 - Eine ausdrücklich genannte Lieferantenfrist bleibt erhalten; sonst gelten drei

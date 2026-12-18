@@ -31,7 +31,7 @@ async function loadOptionPurchaseCommitments(database, identity, optionId, posit
       GROUP BY b.tb_id, b.tb_company_id, b.tb_created_by, b.tb_status
       HAVING ${SUM_PURCHASE_KG_SQL} > 0
     ) purchase
-    WHERE o.op_id = ? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
+    WHERE o.op_id = ? AND o.op_GeloeschtAm IS NULL AND o.op_Pruefstatus=N'approved' AND o.op_Geschaeftsstatus=N'open'
     ORDER BY purchase.id`, [...params, position.id, optionId]);
 
   if (!rows.length) return null;

@@ -78,7 +78,7 @@ async function loadOffers(companyIds = [], { optionId = null, includeAllocated =
     CASE WHEN DATALENGTH(o.op_QuelleDatei)>0 THEN 1 ELSE 0 END AS hasSourceFile,
     o.op_QuelleDateiname AS sourceFileName,o.op_QuelleDateiMime AS sourceFileMime
     FROM ${appTableSql('options')} o WHERE ${scope}
-      AND o.op_Pruefstatus IN (N'approved',N'pending') AND o.op_Geschaeftsstatus=N'open'
+      AND o.op_Pruefstatus=N'approved' AND o.op_Geschaeftsstatus=N'open'
       AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0 AND o.op_GueltigAb<=? ${optionId == null ? '' : 'AND o.op_id=?'}
       ${excludeTestMandantSql(identity, 'o.op_MandantID')}
     ORDER BY o.op_GueltigBis,o.op_id DESC`, [...scopeParams, today, ...(optionId == null ? [] : [optionId])]);
@@ -123,7 +123,7 @@ async function loadOffers(companyIds = [], { optionId = null, includeAllocated =
     FROM ${appTableSql('optionPositions')} p JOIN ${appTableSql('options')} o ON o.op_id=p.opp_op_id
     LEFT JOIN BMSApp.tblOptionenAbgleich r ON r.oab_id=p.opp_AktuellerAbgleichID AND r.oab_opp_id=p.opp_id AND r.oab_MandantID=o.op_MandantID
     LEFT JOIN BMSApp.tblOptionenAbgleichAuftrag j ON j.oaa_MandantID=o.op_MandantID
-    WHERE ${scope} AND o.op_Pruefstatus IN (N'approved',N'pending') AND o.op_Geschaeftsstatus=N'open'
+    WHERE ${scope} AND o.op_Pruefstatus=N'approved' AND o.op_Geschaeftsstatus=N'open'
       AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0 AND o.op_GueltigAb<=? ${optionId == null ? '' : 'AND o.op_id=?'}
       ${excludeTestMandantSql(identity, 'o.op_MandantID')}
       AND p.opp_GeloeschtAm IS NULL AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?

@@ -184,7 +184,7 @@ async function scopedPosition(req,database=req.database){
   LEFT JOIN BMSApp.tblOptionenAbgleich r ON r.oab_id=p.opp_AktuellerAbgleichID AND r.oab_opp_id=p.opp_id AND r.oab_MandantID=o.op_MandantID
   LEFT JOIN BMSApp.tblOptionenAbgleichAuftrag j ON j.oaa_MandantID=o.op_MandantID
   WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_MandantID=? AND o.op_GeloeschtAm IS NULL
-  AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus IN(N'approved',N'pending')
+  AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus=N'approved'
   AND o.op_IstDemo=0 AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?`,
   [positiveId(req.params.id),positiveId(req.params.positionId),Number(database.firmaId),berlinDate(),berlinDate()]);
  if(!rows.length)throw createHttpError(404,'Position nicht gefunden.',{code:'OPTION_POSITION_NOT_FOUND'});
@@ -254,7 +254,7 @@ router.post('/options/:id/positions/:positionId/article',requireMandant,requireP
    opp_BestaetigtKunststoff=?,opp_BestaetigtUntergruppe=?,opp_ZuordnungRevision=opp_ZuordnungRevision+1,
    opp_LernenAngefordert=1,opp_LernregelHinweis=NULL
    FROM ${POSITIONS} p JOIN ${OPTIONS} o WITH(UPDLOCK,HOLDLOCK) ON o.op_id=p.opp_op_id
-   WHERE p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_id=? AND o.op_MandantID=? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
+   WHERE p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_id=? AND o.op_MandantID=? AND o.op_GeloeschtAm IS NULL AND o.op_Pruefstatus=N'approved' AND o.op_Geschaeftsstatus=N'open'
    AND p.opp_GeaendertAm=CONVERT(DATETIME2(7),?) AND o.op_IstDemo=0
    AND o.op_GueltigAb<=? AND COALESCE(p.opp_GueltigBis,o.op_GueltigBis)>=?`,
    [index,article.articleName,actor,article.polymerCategory||'Optionen',sub??'',Number(position.id),positiveId(req.params.id),Number(req.database.firmaId),position.originalChanged,berlinDate(),berlinDate()]);
@@ -268,7 +268,7 @@ router.delete('/options/:id',requireMandant,requirePilotFeature('options'),async
  const sourceMandant=optionSourceMandant(req.userIdentity,req.database);
  const rows=await runSQLQuerySqlServer(config.sql.database,`UPDATE o SET op_GeloeschtAm=SYSUTCDATETIME(),op_GeloeschtVon=?,
   op_GeaendertVon=?,op_GeaendertAm=SYSUTCDATETIME() OUTPUT inserted.op_id AS id
-  FROM ${OPTIONS} o WHERE o.op_id=? AND o.op_GeloeschtAm IS NULL AND o.op_Geschaeftsstatus=N'open'
+  FROM ${OPTIONS} o WHERE o.op_id=? AND o.op_GeloeschtAm IS NULL AND o.op_Pruefstatus=N'approved' AND o.op_Geschaeftsstatus=N'open'
    AND ${deletionAllowedSql(false)}
    ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
    ${excludeTestMandantSql(req.userIdentity, 'op_MandantID')}`,
@@ -284,7 +284,7 @@ router.delete('/options/:id/positions/:positionId',requireMandant,requirePilotFe
   opp_GeaendertVon=?,opp_GeaendertAm=SYSUTCDATETIME() OUTPUT inserted.opp_id AS id
   FROM ${POSITIONS} p JOIN ${OPTIONS} o ON o.op_id=p.opp_op_id
   WHERE o.op_id=? AND p.opp_id=? AND p.opp_GeloeschtAm IS NULL AND o.op_GeloeschtAm IS NULL AND o.op_IstDemo=0
-   AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus IN(N'approved',N'pending')
+   AND o.op_Geschaeftsstatus=N'open' AND o.op_Pruefstatus=N'approved'
    AND ${deletionAllowedSql(true)}
    ${sourceMandant === null ? '' : 'AND o.op_MandantID=?'}
    ${excludeTestMandantSql(req.userIdentity, 'o.op_MandantID')}`,

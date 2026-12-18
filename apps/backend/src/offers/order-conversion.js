@@ -88,6 +88,7 @@ async function readOfferForOrder(query, req, offerId, owner, locked = false) {
           AND (SELECT COUNT(*) FROM ${P} x WHERE x.tagp_offer_id=p.tagp_offer_id)=1
       ) stock
       LEFT JOIN ${appTableSql('optionPositions')} op ON op.opp_id=COALESCE(p.tagp_option_position_id,legacy.optionPositionId)
+        AND EXISTS(SELECT 1 FROM ${appTableSql('options')} o WHERE o.op_id=op.opp_op_id AND o.op_Pruefstatus=N'approved')
       WHERE p.tagp_offer_id=?
     `, [req.database.firmaId, req.database.firmaId, offer.id])).rows;
     const sources = new Map(rows.map((row) => [Number(row.id), row]));
