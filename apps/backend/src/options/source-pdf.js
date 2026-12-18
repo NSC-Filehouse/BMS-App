@@ -9,21 +9,30 @@ const children=node=>Array.from(node?.childNodes || []).filter(child=>child.node
 const child=(node,name)=>children(node).find(item=>item.localName===name);
 const value=(node,name)=>clean(child(node,name)?.textContent);
 
-function xfaXml(pdf) {
+function xfaPacket(pdf, packet = 'datasets') {
   const form=pdf.context.lookup(pdf.catalog.get(PDFName.of('AcroForm')));
   const ref=form?.get(PDFName.of('XFA'));
   if(!ref)return null;
   const xfa=pdf.context.lookup(ref);
-  let stream=xfa instanceof PDFRawStream?xfa:null;
+  let stream=xfa instanceof PDFRawStream && packet==='datasets'?xfa:null;
+  let reference;
   if(xfa instanceof PDFArray)for(let i=0;i+1<xfa.size();i+=2) {
-    if(pdf.context.lookup(xfa.get(i))?.decodeText?.()==='datasets')stream=pdf.context.lookup(xfa.get(i+1));
+    if(pdf.context.lookup(xfa.get(i))?.decodeText?.()===packet) {
+      if(reference)throw Error('Mehrdeutige XFA-Daten.');
+      reference=xfa.get(i+1);
+      stream=pdf.context.lookup(reference);
+    }
   }
   if(!(stream instanceof PDFRawStream))throw Error('XFA-Formulardaten fehlen.');
   const filter=stream.dict.get(PDFName.of('Filter'))?.toString();
   if(filter && filter!=='/FlateDecode')throw Error('XFA-Kompression wird nicht unterstützt.');
   const decoded=filter?zlib.inflateSync(Buffer.from(stream.contents),{maxOutputLength:4*1024*1024}):Buffer.from(stream.contents);
   if(decoded.length>4*1024*1024)throw Error('XFA-Formulardaten sind zu groß.');
-  return decoded.toString('utf8');
+  return { reference, decoded };
+}
+
+function xfaXml(pdf) {
+  return xfaPacket(pdf)?.decoded.toString('utf8') ?? null;
 }
 
 function offerLines(xml) {
@@ -85,4 +94,4 @@ async function readableSourcePdf(content) {
     throw createHttpError(422,`Das Angebot kann nicht als lesbare PDF dargestellt werden: ${error.message} Bitte die Originaldatei herunterladen.`,{code:'OPTION_PDF_PREVIEW_FAILED'});
   }
 }
-module.exports={readableSourcePdf,offerLines,xfaXml};
+module.exports={readableSourcePdf,offerLines,xfaXml,xfaPacket};

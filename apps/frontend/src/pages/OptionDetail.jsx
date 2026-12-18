@@ -243,6 +243,8 @@ export function OptionPositionDetails({ offer, position, supplierField, purchase
             {offer.contact.phone && <Tooltip title={offer.contact.phone}><IconButton component="a" href={`tel:${offer.contact.phone.replace(/[^+\d*#]/g,'')}`} size="small" color="primary" aria-label={`${t('phone_label')}: ${offer.contact.name}`}><PhoneIcon fontSize="small" /></IconButton></Tooltip>}
           </Box>}
         </>} />
+        {offer.supplierKey === 'totalenergies' && offer.externalOfferNo &&
+          <InfoRow label={t('total_reference')} value={offer.externalOfferNo} />}
         {supplierField}
         {offer.isDemo && <Alert severity="warning" sx={{ mb: 1 }}>{t('option_demo_notice')}</Alert>}
         <InfoRow label={t('option_valid_until')} value={optionDate(offer.validUntil)} />

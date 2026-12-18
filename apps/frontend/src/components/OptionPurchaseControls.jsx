@@ -5,6 +5,7 @@ import { apiRequest } from '../api/client.js';
 import { useI18n } from '../utils/i18n.jsx';
 import { optionArticleBlocked } from '../utils/optionDisplay.js';
 import OptionPurchaseDialog from './OptionPurchaseDialog.jsx';
+import TotalProposal from './TotalProposal.jsx';
 
 const listboxProps = { sx: { '& .MuiAutocomplete-option': { overflowWrap: 'anywhere' } } };
 
@@ -257,7 +258,8 @@ export default function OptionPurchaseControls({ enabled, offer, position, prefe
           onChange={(_event, checked) => changeArticleConfirmation(checked)} />} />
       {articleConfirmationError && <Alert severity="error">{articleConfirmationError}</Alert>}
     </Box>}
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2 }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, mt: 2 }}>
+      {enabled && offer.canProposeToTotal && <TotalProposal offer={offer} position={position} />}
       {onCustomerOrder && <Button variant="outlined" sx={{ display: 'none' }} onClick={() => onCustomerOrder(article, supplier)}
         disabled={checkingStock || !article || optionArticleBlocked(article)}>{t('procurement_customer_order')}</Button>}
       <Button variant="contained" onClick={() => setPurchaseOpen(true)}

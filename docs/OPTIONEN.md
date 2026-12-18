@@ -46,6 +46,30 @@ Die API lädt Inhalte erst bei Bedarf über
 Mandantenprüfungen sowie dieselbe gemeinsame Sichtbarkeit aktueller Optionen wie
 für die Optionsdetails. Der gezielte Nachimport über OptionReader ist unten beschrieben.
 
+## Gegenoption für TotalEnergies im Testbetrieb
+
+Bei TotalEnergies steht die Total-Referenz aus `op_Angebotsnummer` in den
+Optionsdetails. „Gegenoption“ ist für FRU mit Schreibzugriff bei Angeboten
+mit Referenz und Quelldatei vorgesehen. Das Backend prüft vor dem Öffnen,
+der Vorschau und dem Versand das freigegebene Original, die Lieferantenkennung,
+das FRU-Käuferkonto, die Frist und die verfügbaren Mengen aller Chargen.
+Eine unbekannte XFA-Vorlage oder widersprüchliche Daten stoppen den Vorgang.
+
+Die aktuelle Charge ist vorausgewählt, weitere Chargen derselben Referenz
+können hinzugenommen werden. Mengen in ganzen kg, Preis in EUR/t, Incoterm,
+Warenempfänger und Datum prüfen. Eine unveränderte Vollannahme ist gesperrt.
+Auch die Teilauswahl bei gleichem Preis gilt als Gegenangebot. Erst nach
+„Gegenangebot prüfen“ und der eigenen Bestätigung über „Testmail an mich senden“
+wird eine Kopie des ausgefüllten XFA-Formulars an den MailService übergeben.
+Für die Sichtprüfung der PDF ist ein XFA-fähiger Reader erforderlich.
+
+Einziger Empfänger ist die serverseitig aufgelöste E-Mail-Adresse des Erstellers.
+Die Total-Adresse dient nur zum Abgleich mit dem Original. Es gibt keinen
+CC, BCC, externen Versandmodus oder Nachversand. Die lokale Testinstanz mit
+deaktiviertem Mailversand erlaubt nur die Vorschau. Die Übergabe an den
+MailService ist kein Zustellnachweis. Ein Test legt keine Bestellung oder
+Reservierung an und ändert weder die Option noch den Bestellablauf.
+
 ## Positionsansicht und Quellen (16.11.2026)
 
 ### Ansprechpartner
@@ -101,9 +125,9 @@ und Mandantenprüfungen gelten unverändert. Quellen werden nur bei Bedarf gelad
 Für die PDF-Ansicht nach dem Pull `npm ci` und `npm run build` im Hauptverzeichnis
 ausführen. Der Build kopiert die PDF.js-Schriften, Zeichentabellen und WASM-Dateien
 in die statischen Assets. Die Ansicht benötigt keinen nativen PDF-Browser-Plugin.
-Die unveränderten Original-PDFs bleiben für einen späteren Bearbeitungs- und
-Bestellanhang-Ablauf erhalten. Dieser Schritt enthält ausschließlich die Anzeige;
-Formulare werden nicht als bearbeitet oder an Bestellungen angehängt gespeichert.
+Die Original-PDFs bleiben unverändert gespeichert. Die Gegenoption verwendet
+eine eigene Kopie des Originalformulars, unabhängig von der Anzeige und der
+internen Bestellanlage.
 
 Im OptionReader prüft `node scripts/backfill-mail-images.js`
 die Originalmails der aktuell gültigen Optionen im konfigurierten Mailarchiv.
